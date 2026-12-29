@@ -3639,6 +3639,10 @@
         <source>Server user ID</source>
         <translation>ID пользователя на сервере</translation>
     </message>
+    <message>
+        <source>Add bookmark…</source>
+        <translation>Добавить закладку…</translation>
+    </message>
 </context>
 <context>
     <name>MainWindow</name>
@@ -13792,6 +13796,179 @@ Failed to change plugin state.</source>
     <message>
         <source>Work profile</source>
         <translation>Рабочий профиль</translation>
+    </message>
+</context>
+<context>
+    <name>ChannelBookmarkDialog</name>
+    <message>
+        <source>Add bookmark</source>
+        <translation>Добавить закладку</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Отмена</translation>
+    </message>
+    <message>
+        <source>Change file…</source>
+        <translation>Изменить файл…</translation>
+    </message>
+    <message>
+        <source>Channel bookmarks</source>
+        <translation>Закладки канала</translation>
+    </message>
+    <message>
+        <source>Choose file…</source>
+        <translation>Выбрать файл…</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>Удалить</translation>
+    </message>
+    <message>
+        <source>Delete…</source>
+        <translation>Удалить…</translation>
+    </message>
+    <message>
+        <source>Edit bookmark</source>
+        <translation>Изменить закладку</translation>
+    </message>
+    <message>
+        <source>Optional emoji or :name:</source>
+        <translation>Эмодзи или :имя: (необязательно)</translation>
+    </message>
+    <message>
+        <source>Remove this bookmark for everyone in the channel?</source>
+        <translation>Удалить эту закладку у всех участников канала?</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Сохранить</translation>
+    </message>
+    <message>
+        <source>Title</source>
+        <translation>Название</translation>
+    </message>
+</context>
+<context>
+    <name>Mattermost::BookmarkBar</name>
+    <message>
+        <source>Add bookmark</source>
+        <translation>Добавить закладку</translation>
+    </message>
+    <message>
+        <source>Add bookmark…</source>
+        <translation>Добавить закладку…</translation>
+    </message>
+    <message>
+        <source>Channel bookmarks</source>
+        <translation>Закладки канала</translation>
+    </message>
+    <message>
+        <source>Choose file</source>
+        <translation>Выбрать файл</translation>
+    </message>
+    <message>
+        <source>Choose file…</source>
+        <translation>Выбрать файл…</translation>
+    </message>
+    <message>
+        <source>Copy link</source>
+        <translation>Копировать ссылку</translation>
+    </message>
+    <message>
+        <source>Delete bookmark</source>
+        <translation>Удаление закладки</translation>
+    </message>
+    <message>
+        <source>Delete…</source>
+        <translation>Удалить…</translation>
+    </message>
+    <message>
+        <source>Edit bookmark</source>
+        <translation>Изменить закладку</translation>
+    </message>
+    <message>
+        <source>Edit…</source>
+        <translation>Изменить…</translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation>Файл</translation>
+    </message>
+    <message>
+        <source>Icon</source>
+        <translation>Значок</translation>
+    </message>
+    <message>
+        <source>Link</source>
+        <translation>Ссылка</translation>
+    </message>
+    <message>
+        <source>More bookmarks</source>
+        <translation>Другие закладки</translation>
+    </message>
+    <message>
+        <source>Move left</source>
+        <translation>Переместить влево</translation>
+    </message>
+    <message>
+        <source>Move right</source>
+        <translation>Переместить вправо</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Открыть</translation>
+    </message>
+    <message>
+        <source>Optional emoji or :name:</source>
+        <translation>Эмодзи или :имя: (необязательно)</translation>
+    </message>
+    <message>
+        <source>Or attach</source>
+        <translation>Или вложение</translation>
+    </message>
+    <message>
+        <source>Remove this bookmark for everyone in the channel?</source>
+        <translation>Удалить эту закладку у всех участников канала?</translation>
+    </message>
+    <message>
+        <source>Save bookmark file</source>
+        <translation>Сохранить файл из закладки</translation>
+    </message>
+    <message>
+        <source>Title</source>
+        <translation>Название</translation>
+    </message>
+</context>
+<context>
+    <name>Mattermost::ChannelBookmarks</name>
+    <message>
+        <source>Cannot open the selected file.</source>
+        <translation>Не удалось открыть выбранный файл.</translation>
+    </message>
+    <message>
+        <source>Could not change channel bookmarks.</source>
+        <translation>Не удалось изменить закладки канала.</translation>
+    </message>
+    <message>
+        <source>Enter a title of up to 64 characters.</source>
+        <translation>Введите название длиной до 64 символов.</translation>
+    </message>
+    <message>
+        <source>Enter a valid HTTP, HTTPS or Mattermost link.</source>
+        <translation>Введите корректную ссылку HTTP, HTTPS или Mattermost.</translation>
+    </message>
+    <message>
+        <source>File upload failed.</source>
+        <translation>Не удалось загрузить файл.</translation>
+    </message>
+    <message>
+        <source>This bookmark is unavailable.</source>
+        <translation>Эта закладка недоступна.</translation>
+    </message>
+    <message>
+        <source>This bookmark no longer exists.</source>
+        <translation>Эта закладка больше не существует.</translation>
     </message>
 </context>
 </TS>

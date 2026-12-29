@@ -1,0 +1,309 @@
+// SPDX-License-Identifier: MIT
+#include "BookmarkBar.h"
+#include "backend/Account.h"
+#include "backend/AttachmentService.h"
+#include "navigation/AppNavigationService.h"
+#include <QApplication>
+#include <QClipboard>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDrag>
+#include <QDropEvent>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMenu>
+#include <QMessageBox>
+#include <QMimeData>
+#include <QMouseEvent>
+#include <QPushButton>
+#include <QStyle>
+#include <QToolButton>
+
+namespace Mattermost {
+namespace {
+QString label(const QVariantMap& row)
+{
+    QString text = row.value("display_name").toString();
+    text.replace('&', "&&");
+    return text;
+}
+constexpr auto dragFormat = "application/x-matterleast-channel-bookmark";
+}
+
+BookmarkBar::BookmarkBar(Account& owner, QWidget* chat)
+    : QWidget(chat), account_(owner), more_(new QToolButton(this)), plus_(new QToolButton(this))
+{
+    setObjectName("channelBookmarkBar");
+    setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    auto* box = new QHBoxLayout(this);
+    box->setContentsMargins(4, 0, 4, 0);
+    box->setSpacing(2);
+    for (auto* button : {more_, plus_}) {
+        button->setAutoRaise(true);
+        box->addWidget(button);
+    }
+    box->addStretch();
+    plus_->setText("+");
+    plus_->setToolTip(tr("Add bookmark"));
+    plus_->setAccessibleName(plus_->toolTip());
+    connect(plus_, &QToolButton::clicked, this, [this] { edit(); });
+    more_->setText(QStringLiteral("…"));
+    more_->setToolTip(tr("More bookmarks"));
+    more_->setAccessibleName(more_->toolTip());
+    more_->setPopupMode(QToolButton::InstantPopup);
+    auto* menu = new QMenu(more_);
+    more_->setMenu(menu);
+    connect(menu, &QMenu::aboutToShow, this, [this, menu] {
+        menu->clear();
+        for (int i = 0; i < buttons_.size(); ++i) {
+            if (!buttons_[i]->isHidden()) continue;
+            const auto row = rows_[i].toMap();
+            auto* sub = menu->addMenu(label(row));
+            addActions(sub, row, i);
+        }
+    });
+    connect(&model_, &ChannelBookmarks::changed, this, &BookmarkBar::rebuild);
+    connect(&model_, &ChannelBookmarks::linkRequested, this, [this](const QUrl& url) {
+        account_.navigation().openUrl(url);
+    });
+    connect(&model_, &ChannelBookmarks::fileRequested, this, &BookmarkBar::saveFile);
+    connect(&model_, &ChannelBookmarks::failed, this, &BookmarkBar::report);
+    connect(&model_, &ChannelBookmarks::reset, this, [this] {
+        if (editor_) editor_->reject();
+        more_->menu()->close();
+    });
+    hide();
+    chat->installEventFilter(this);
+}
+
+void BookmarkBar::bind(Backend* session, const QString& channel)
+{
+    model_.bind(session, channel);
+}
+
+void BookmarkBar::installMenu(QMenu* menu)
+{
+    auto* add = menu->addAction(tr("Add bookmark…"), this, [this] { edit(); });
+    add->setObjectName("addChannelBookmark");
+    auto update = [this, add] {
+        add->setVisible(model_.available());
+        add->setEnabled(!model_.busy() && rows_.size() < 50);
+    };
+    connect(&model_, &ChannelBookmarks::changed, add, update);
+    update();
+}
+
+void BookmarkBar::report(const QString& message)
+{
+    auto* dialog = new QMessageBox(QMessageBox::Warning, tr("Channel bookmarks"), message,
+                                   QMessageBox::Ok, editor_ ? static_cast<QWidget*>(editor_.data()) : this);
+    dialog->setTextFormat(Qt::PlainText);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->open();
+}
+
+void BookmarkBar::saveFile(const QVariantMap& file)
+{
+    auto* dialog = new QFileDialog(this, tr("Save bookmark file"));
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setAcceptMode(QFileDialog::AcceptSave);
+    dialog->selectFile(QFileInfo(file.value("name").toString()).fileName());
+    connect(&model_, &ChannelBookmarks::reset, dialog, &QDialog::reject);
+    connect(dialog, &QFileDialog::fileSelected, this, [this, file](const QString& path) {
+        account_.attachments().downloadToFile(file.value("id").toString(), path, {},
+            [self = QPointer<BookmarkBar>(this)](const QString& error) {
+                if (self && !error.isEmpty()) self->report(error);
+            });
+    });
+    dialog->open();
+}
+
+void BookmarkBar::addActions(QMenu* menu, const QVariantMap& row, int index)
+{
+    const auto id = row.value("id").toString();
+    menu->addAction(tr("Open"), this, [this, id] { model_.open(id); });
+    if (row.value("type") == "link")
+        menu->addAction(tr("Copy link"), this, [row] {
+            QApplication::clipboard()->setText(row.value("link_url").toString());
+        });
+    menu->addSeparator();
+    menu->addAction(tr("Edit…"), this, [this, row] { edit(row); });
+    if (index > 0)
+        menu->addAction(tr("Move left"), this, [this, id, index] { model_.move(id, index - 1); });
+    if (index + 1 < rows_.size())
+        menu->addAction(tr("Move right"), this, [this, id, index] { model_.move(id, index + 1); });
+    menu->addAction(tr("Delete…"), this, [this, id] {
+        auto* confirm = new QMessageBox(QMessageBox::Question, tr("Delete bookmark"),
+            tr("Remove this bookmark for everyone in the channel?"),
+            QMessageBox::Yes | QMessageBox::Cancel, this);
+        confirm->setDefaultButton(QMessageBox::Cancel);
+        confirm->setAttribute(Qt::WA_DeleteOnClose);
+        connect(&model_, &ChannelBookmarks::reset, confirm, &QDialog::reject);
+        connect(confirm, &QDialog::finished, this, [this, id](int answer) {
+            if (answer == QMessageBox::Yes) model_.remove(id);
+        });
+        confirm->open();
+    });
+}
+
+void BookmarkBar::rebuild()
+{
+    plus_->setEnabled(!model_.busy() && model_.rows().size() < 50);
+    if (rows_ == model_.rows()) return;
+    rows_ = model_.rows();
+    more_->menu()->close();
+    for (auto* button : buttons_) {
+        layout()->removeWidget(button);
+        button->hide();
+        button->deleteLater();
+    }
+    buttons_.clear();
+    for (const auto& value : rows_) {
+        const auto row = value.toMap();
+        auto* button = new QToolButton(this);
+        const auto title = row.value("display_name").toString();
+        const auto glyph = row.value("glyph").toString();
+        const auto caption = fontMetrics().elidedText(title, Qt::ElideRight, 180);
+        button->setText((glyph.isEmpty() ? QString() : glyph + " ") + QString(caption).replace('&', "&&"));
+        if (glyph.isEmpty())
+            button->setIcon(style()->standardIcon(row.value("type") == "file" ? QStyle::SP_FileIcon : QStyle::SP_FileLinkIcon));
+        button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        button->setAutoRaise(true);
+        button->setAccessibleName(title);
+        button->setToolTip((title + "\n" + row.value("link_url").toString()).trimmed().toHtmlEscaped());
+        button->setAcceptDrops(true);
+        button->installEventFilter(this);
+        const int i = buttons_.size();
+        static_cast<QHBoxLayout*>(layout())->insertWidget(i, button);
+        buttons_.append(button);
+        connect(button, &QToolButton::clicked, this, [this, row] { model_.open(row.value("id").toString()); });
+        button->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(button, &QWidget::customContextMenuRequested, button, [this, button, row, i](QPoint point) {
+            auto* menu = new QMenu(button);
+            menu->setAttribute(Qt::WA_DeleteOnClose);
+            addActions(menu, row, i);
+            menu->popup(button->mapToGlobal(point));
+        });
+    }
+    setVisible(!rows_.isEmpty());
+    arrange();
+}
+
+void BookmarkBar::resizeEvent(QResizeEvent*) { arrange(); }
+
+void BookmarkBar::arrange()
+{
+    int remaining = width() - 10 - plus_->sizeHint().width();
+    int total = 0;
+    for (auto* b : buttons_) total += b->sizeHint().width() + 2;
+    more_->setVisible(total > remaining);
+    if (total > remaining) remaining -= more_->sizeHint().width() + 2;
+    for (auto* b : buttons_) {
+        remaining -= b->sizeHint().width() + 2;
+        b->setVisible(remaining >= 0);
+    }
+}
+
+bool BookmarkBar::eventFilter(QObject* target, QEvent* event)
+{
+    if (target == parentWidget()) {
+        if (event->type() == QEvent::Show) model_.setActive(true);
+        if (event->type() == QEvent::Hide) model_.setActive(false);
+        return false;
+    }
+    auto* button = qobject_cast<QToolButton*>(target);
+    const int i = buttons_.indexOf(button);
+    if (i < 0 || model_.busy()) return false;
+    if (event->type() == QEvent::MouseButtonPress)
+        press_ = static_cast<QMouseEvent*>(event)->pos();
+    if (event->type() == QEvent::MouseMove) {
+        auto* mouse = static_cast<QMouseEvent*>(event);
+        if ((mouse->buttons() & Qt::LeftButton) && button->isDown()
+            && (mouse->pos() - press_).manhattanLength() >= QApplication::startDragDistance()) {
+            button->setDown(false);
+            auto* drag = new QDrag(this);
+            auto* data = new QMimeData;
+            data->setData(dragFormat, rows_[i].toMap().value("id").toByteArray());
+            drag->setMimeData(data);
+            drag->setPixmap(button->grab());
+            drag->exec(Qt::MoveAction);
+            return true;
+        }
+    }
+    if (event->type() == QEvent::DragEnter || event->type() == QEvent::Drop) {
+        auto* drop = static_cast<QDropEvent*>(event);
+        if (drop->source() == this && drop->mimeData()->hasFormat(dragFormat)) {
+            drop->acceptProposedAction();
+            if (event->type() == QEvent::Drop)
+                model_.move(QString::fromUtf8(drop->mimeData()->data(dragFormat)), i);
+            return true;
+        }
+    }
+    return false;
+}
+
+void BookmarkBar::edit(const QVariantMap& row)
+{
+    if (editor_ || model_.busy()) return;
+    const auto id = row.value("id").toString();
+    auto* dialog = new QDialog(parentWidget());
+    editor_ = dialog;
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle(id.isEmpty() ? tr("Add bookmark") : tr("Edit bookmark"));
+    auto* form = new QFormLayout(dialog);
+    auto* title = new QLineEdit(row.value("display_name").toString());
+    auto* link = new QLineEdit(row.value("link_url").toString());
+    auto* emoji = new QLineEdit(row.value("emoji").toString());
+    emoji->setPlaceholderText(tr("Optional emoji or :name:"));
+    auto* file = new QPushButton(tr("Choose file…"));
+    const bool isFile = row.value("type") == "file";
+    form->addRow(tr("Title"), title);
+    if (!isFile) {
+        link->setPlaceholderText("https://");
+        form->addRow(tr("Link"), link);
+    } else {
+        link->setParent(dialog);
+        link->hide();
+        file->setText(row.value("file").toMap().value("name").toString());
+    }
+    if (id.isEmpty() || isFile) form->addRow(isFile ? tr("File") : tr("Or attach"), file);
+    else {
+        file->setParent(dialog);
+        file->hide();
+    }
+    form->addRow(tr("Icon"), emoji);
+    auto* box = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
+    form->addRow(box);
+    connect(file, &QPushButton::clicked, dialog, [dialog, file, title, link] {
+        auto* picker = new QFileDialog(dialog, tr("Choose file"));
+        picker->setAttribute(Qt::WA_DeleteOnClose);
+        picker->setFileMode(QFileDialog::ExistingFile);
+        connect(picker, &QFileDialog::fileSelected, dialog, [file, title, link](const QString& path) {
+            const auto name = QFileInfo(path).fileName();
+            file->setProperty("selectedFile", QUrl::fromLocalFile(path));
+            file->setText(file->fontMetrics().elidedText(name, Qt::ElideMiddle, 260));
+            if (title->text().isEmpty()) title->setText(name);
+            link->clear();
+        });
+        picker->open();
+    });
+    connect(link, &QLineEdit::textEdited, dialog, [file] {
+        file->setProperty("selectedFile", QUrl());
+        file->setText(tr("Choose file…"));
+    });
+    connect(box, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    connect(box, &QDialogButtonBox::accepted, dialog, [this, id, title, link, emoji, file] {
+        model_.save(id, title->text(), link->text(), emoji->text(), file->property("selectedFile").toUrl());
+    });
+    connect(&model_, &ChannelBookmarks::changed, dialog, [this, box] {
+        box->button(QDialogButtonBox::Save)->setEnabled(!model_.busy());
+    });
+    connect(&model_, &ChannelBookmarks::saved, dialog, &QDialog::accept);
+    dialog->resize(400, dialog->sizeHint().height());
+    dialog->open();
+}
+}

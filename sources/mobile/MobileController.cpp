@@ -118,6 +118,16 @@ MobileController::MobileController(AccountManager& manager)
         [this](const QString&, const BackendUser&) { scheduleAvatarRefresh(); })
     , _unreadFilters(SidebarQueueSources::loadUnreadFilters())
 {
+    const auto bindBookmarks = [this] {
+        const bool show = _account && _channel && _rootId.isEmpty()
+            && &_channel->storage == _account->storage() && !personalConversation();
+        _bookmarks.bind(show ? _account->backend() : nullptr, show ? _channel->id : QString());
+    };
+    connect(this, &MobileController::accountChanged, this, bindBookmarks);
+    connect(this, &MobileController::channelChanged, this, bindBookmarks);
+    connect(&_bookmarks, &ChannelBookmarks::linkRequested, this, [this](const QUrl& url) {
+        if (_account) _account->navigation().openUrl(url);
+    });
     connect(&_profileModel, &UserProfileModel::conversationReady, this,
         [this](const QString& account, const QString& channel) {
             if (bindVisibleAccount(account))

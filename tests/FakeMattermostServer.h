@@ -72,7 +72,9 @@ public:
                     const bool draftWrite = draftFixture && requestLine.startsWith("POST /api/v4/drafts ");
                     const bool postPatch = requestLine.startsWith("PUT /api/v4/posts/")
                         && requestLine.endsWith("/patch HTTP/1.1");
-                    if (requestLine.startsWith("POST /api/v4/uploads") || draftWrite || postPatch || requestLine.startsWith("POST /api/v4/posts ") || requestLine.startsWith("POST /api/v4/files ") || categoryOrderWrite
+                    const bool channelBookmarks = requestLine.contains("/bookmarks")
+                        && requestLine.contains("/api/v4/channels/");
+                    if (channelBookmarks || requestLine.startsWith("POST /api/v4/uploads") || draftWrite || postPatch || requestLine.startsWith("POST /api/v4/posts ") || requestLine.startsWith("POST /api/v4/files ") || categoryOrderWrite
                         || directPreferenceWrite || preferenceDelete || categoryWrite || groupMutation || dialogSubmit || reminderWrite || scheduleWrite || scheduleUpdate || receiptWrite
                         || tokenCreate || profileBatch || profileDelta || statusBatch) {
                         const auto headerEnd = incoming.indexOf("\r\n\r\n");
@@ -100,7 +102,11 @@ public:
                             + avatarCacheUserId + "/image?_=1 ");
                     const bool holdRejectedOrder = categoryOrderWrite && holdFirstCategoryOrder
                         && categoryOrderRequests == 0;
-                    if (tokenCreate) {
+                    if (channelBookmarks) {
+                        bookmarkRequests.append(requestLine);
+                        bookmarkBodies.append(incoming.mid(incoming.indexOf("\r\n\r\n") + 4));
+                        body = QJsonDocument(channelBookmarkRows).toJson(QJsonDocument::Compact);
+                    } else if (tokenCreate) {
                         tokenCreates.append(QJsonDocument::fromJson(incoming.mid(incoming.indexOf("\r\n\r\n") + 4)).object());
                         status = tokenStatus;
                         body = QJsonDocument(tokenResponse).toJson(QJsonDocument::Compact);
@@ -703,6 +709,9 @@ public:
     QJsonArray presenceRows;
     int statusRequests = 0;
     int changedProfileRequests = 0;
+    QJsonArray channelBookmarkRows;
+    QList<QByteArray> bookmarkRequests;
+    QList<QByteArray> bookmarkBodies;
     int historyRequests = 0;
     QJsonObject cachedPost;
     bool cachedPostMissing = false;

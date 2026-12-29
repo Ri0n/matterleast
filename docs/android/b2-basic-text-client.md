@@ -190,3 +190,23 @@ team IDs on different servers and late catalog arrival. CI and physical
 Android restart verification are pending.
 
 Quick uses the [shared account snapshot](a4-sidebar.md#restart-and-reconnect) during saved login, so the selected space can appear before the server responds. The application asks each account to flush pending changes when hidden or suspended. The local collapse preference participates in reconciliation, and batched profile completions share one avatar revision per event-loop turn. Quick smoke covers an unchanged refresh and removal of a top-level team. Device verification with slow catalog responses remains open.
+
+### Channel bookmarks
+
+Channel bookmarks are shared server data, separate from saved searches and
+personal saved messages. In the conversation menu, Add bookmark creates the
+first entry. An empty list takes no space. Quick uses a horizontal touch list
+under the channel header with a separate add button. Long press edits or
+removes a bookmark. Widgets offers a context menu, drag reordering and overflow.
+
+The visible channel requests the authoritative list on binding, reconnect,
+bookmark events and successful changes. Hidden views defer invalidations.
+A session or channel change clears rows and invalidates asynchronous completions,
+including document imports. The server enforces mutation permissions. Missing
+or disabled endpoints expose no actions. Bookmark metadata does not initiate
+attachment or external icon downloads. Android imports provider files off the
+GUI thread using the existing attachment limits.
+
+BackendMultiServerLoginTest exercises the list and write routes, event refresh,
+sorting, filtering, and link/file dispatch with synthetic data. Manual checks
+include narrow layouts, Android Back and a channel switch during file selection.

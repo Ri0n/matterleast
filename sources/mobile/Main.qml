@@ -12,6 +12,20 @@ ApplicationWindow {
     required property var settingsForm
     required property var fontCodec
     property var updater: null
+    ChannelBookmarkDialog {
+        id: bookmarkDialog
+        parent: window.contentItem
+        bookmarks: window.controller.bookmarks
+    }
+    Binding {
+        target: window.controller.bookmarks
+        property: "active"
+        value: window.chatVisible && window.active && !window.controller.rootId.length
+    }
+    Connections {
+        target: window.controller.bookmarks
+        function onFileRequested(file) { filePopup.showFile(window.controller.attachmentService, file) }
+    }
     UpdatePopup { id: updates; updater: window.updater }
     Connections {
         target: window.updater
@@ -1221,6 +1235,14 @@ ApplicationWindow {
                                 text: conversationMenu.thread ? qsTr("Copy link to thread") : qsTr("Copy link to chat")
                                 enabled: !!conversationMenu.state.copyLink
                                 onTriggered: window.controller.copyChannelLink()
+                            }
+                            HeaderActionItem {
+                                objectName: "addChannelBookmark"
+                                visible: !conversationMenu.thread && window.controller.bookmarks.available
+                                enabled: !window.controller.bookmarks.busy && window.controller.bookmarks.rows.length < 50
+                                text: qsTr("Add bookmark…")
+                                icon.source: "qrc:/sidebar-icons/link.svg"
+                                onTriggered: bookmarkDialog.edit({})
                             }
                             HeaderActionItem {
                                 objectName: "toggleConversationFavoriteAction"
@@ -3142,6 +3164,44 @@ ApplicationWindow {
                 return false
             }
             spacing: 0
+            RowLayout {
+                objectName: "channelBookmarkBar"
+                Layout.fillWidth: true
+                Layout.preferredHeight: 44
+                spacing: 0
+                visible: window.controller.bookmarks.rows.length > 0 && !window.controller.rootId.length
+                ListView {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    orientation: ListView.Horizontal
+                    boundsBehavior: Flickable.StopAtBounds
+                    model: window.controller.bookmarks.rows
+                    delegate: ToolButton {
+                        required property var modelData
+                        height: 44
+                        width: Math.min(implicitWidth, 200)
+                        text: (modelData.glyph ? modelData.glyph + "  " : "") + modelData.display_name
+                        contentItem: Label {
+                            text: parent.text
+                            textFormat: Text.PlainText
+                            color: MobileTheme.primaryText
+                            elide: Text.ElideRight
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                        onClicked: window.controller.bookmarks.open(modelData.id)
+                        onPressAndHold: bookmarkDialog.manage(modelData)
+                    }
+                }
+                ToolButton {
+                    Layout.preferredWidth: 44
+                    Layout.fillHeight: true
+                    text: "+"
+                    Accessible.name: qsTr("Add bookmark…")
+                    enabled: !window.controller.bookmarks.busy && window.controller.bookmarks.rows.length < 50
+                    onClicked: bookmarkDialog.edit({})
+                }
+            }
             Item {
                 id: timelineArea
                 LoggingCategory {

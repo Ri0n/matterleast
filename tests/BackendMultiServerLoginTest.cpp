@@ -27,6 +27,7 @@
 
 #include "AvatarTestData.h"
 #include "FakeMattermostServer.h"
+#include "backend/ChannelBookmarks.h"
 #include "graphics/AvatarImage.h"
 #include "graphics/AvatarService.h"
 #include "backend/Backend.h"
@@ -109,6 +110,66 @@ private slots:
     void init()
     {
         SessionTokenStore::useInMemoryBackendForTests();
+    }
+
+    void sharedChannelBookmarks()
+    {
+        FakeMattermostServer server("user-a");
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("account-a"));
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(server.origin());
+        const QString channel(26, 'a'), id(26, 'b'), file(26, 'c');
+        ChannelBookmarks model;
+        QSignalSpy saved(&model, &ChannelBookmarks::saved);
+        QSignalSpy links(&model, &ChannelBookmarks::linkRequested);
+        QSignalSpy files(&model, &ChannelBookmarks::fileRequested);
+        QSignalSpy errors(&model, &ChannelBookmarks::failed);
+        model.bind(&backend, channel);
+        QVERIFY(server.bookmarkRequests.isEmpty());
+        model.setActive(true);
+        QTRY_VERIFY(model.available());
+        QVERIFY(model.rows().isEmpty());
+        model.save({}, "Invalid", "file:///example", {}, {});
+        QCOMPARE(errors.size(), 1);
+        QCOMPARE(server.bookmarkRequests.size(), 1);
+        const QJsonObject link{{"channel_id", channel}, {"id", id}, {"display_name", "Link A"},
+                               {"type", "link"}, {"sort_order", 1}, {"link_url", "https://a.invalid/"}};
+        server.channelBookmarkRows = QJsonArray{
+            link, link,
+            QJsonObject{{"channel_id", channel}, {"id", file}, {"type", "file"},
+                        {"sort_order", 0}, {"file_id", QString(26, 'd')}, {"display_name", "File A"}},
+            QJsonObject{{"channel_id", channel}, {"id", QString(26, 'e')}, {"type", "link"}, {"delete_at", 1}},
+            QJsonObject{{"channel_id", QString(26, 'f')}, {"id", QString(26, 'g')}, {"type", "link"}}};
+        model.save({}, "Link A", "https://a.invalid/", ":eyes:", {});
+        QTRY_COMPARE(model.rows().size(), 2);
+        QCOMPARE(model.rows().first().toMap().value("id").toString(), file);
+        QVERIFY(server.bookmarkRequests.at(1).startsWith("POST /api/v4/channels/" + channel.toUtf8() + "/bookmarks "));
+        QCOMPARE(QJsonDocument::fromJson(server.bookmarkBodies.at(1)).object().value("emoji").toString(), QString("eyes"));
+        model.open(id);
+        model.open(file);
+        QCOMPARE(links.size(), 1);
+        QCOMPARE(files.size(), 1);
+        model.save(id, "Link B", "https://b.invalid/", {}, {});
+        QTRY_COMPARE(saved.size(), 2);
+        QVERIFY(server.bookmarkRequests.at(3).startsWith("PATCH "));
+        QTRY_COMPARE(server.bookmarkRequests.size(), 5);
+        model.move(id, 0);
+        QTRY_COMPARE(saved.size(), 3);
+        QVERIFY(server.bookmarkRequests.at(5).contains("/sort_order "));
+        QCOMPARE(server.bookmarkBodies.at(5), QByteArray("0"));
+        QTRY_COMPARE(server.bookmarkRequests.size(), 7);
+        model.remove(id);
+        QTRY_COMPARE(saved.size(), 4);
+        QVERIFY(server.bookmarkRequests.at(7).startsWith("DELETE "));
+        QTRY_COMPARE(server.bookmarkRequests.size(), 9);
+        model.setActive(false);
+        server.channelBookmarkRows = QJsonArray{};
+        emit backend.channelBookmarksChanged(channel);
+        model.setActive(true);
+        QTRY_VERIFY(model.rows().isEmpty());
+        model.bind(nullptr, {});
+        QVERIFY(!model.available());
     }
 
     void personalAccessTokenCreation_data()

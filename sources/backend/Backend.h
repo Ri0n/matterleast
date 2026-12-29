@@ -482,6 +482,7 @@ signals:
     void realtimeGapCatalogRecovered();
     /** Socket reconnection warrants bounded recovery for materialized thread timelines. */
     void onRealtimeRecovered();
+    void channelBookmarksChanged(const QString& channelId);
     void onWebSocketDisconnect ();
     void sessionEnding();
     void callsSupportChanged();

@@ -35,6 +35,7 @@
 #include <QSharedPointer>
 
 #include "backend/HttpResponseCallback.h"
+#include <QJsonObject>
 #include "backend/types/BackendError.h"
 
 class QHttpMultiPart;
@@ -79,6 +80,7 @@ public:
 	void post(QNetworkRequest& request, QSharedPointer<QHttpMultiPart> data,
 	          HttpResponseCallback responseHandler,
 	          UploadProgressHandler uploadProgressHandler = {});
+    void patch(QNetworkRequest& request, const QJsonObject& data, HttpResponseCallback handler);
 	void put (QNetworkRequest &request, const QByteArrayCreator &data, HttpResponseCallback responseHandler);
 	void del (QNetworkRequest &request);
     void del(QNetworkRequest& request,
@@ -94,6 +96,7 @@ private:
 		Get,
 		Post,
 		Put,
+        Patch,
 		Delete,
 	};
 
