@@ -3288,6 +3288,12 @@ private slots:
         QTRY_VERIFY(changes.size() >= 2);
         QCOMPARE(server.sidebarMutations.last().array(), (QJsonArray{"target", "source"}));
         QCOMPARE(sidebar.teamState("team")->order, (QStringList{"target", "source"}));
+
+        server.rejectSidebarMutation = true;
+        sidebar.setCategoryCollapsed("team", "target", true);
+        QVERIFY(sidebar.teamState("team")->category("target")->collapsed);
+        QTRY_VERIFY(!sidebar.teamState("team")->category("target")->collapsed);
+        QCOMPARE(server.sidebarMutations.size(), 4);
     }
 
     void autoUnfollowChecksAllPagesAndRevalidatesBeforeDeletion()
@@ -5691,6 +5697,7 @@ private slots:
         QVERIFY(pin);
         QCOMPARE(pin->text(), QStringLiteral("Pin tab"));
 
+        QSignalSpy categoryChanges(&account.conversations(), &ConversationsManager::categoriesChanged);
         const auto toggleCategories = [&](QPointer<ChatArea> thread) {
             QVERIFY(thread && thread->isVisible());
             auto* composer = thread->findChild<OutgoingPostCreator*>();
@@ -5713,13 +5720,18 @@ private slots:
                         }
                     }
                     QVERIFY(header.isValid());
+                    const auto mutations = server.sidebarMutations.size();
+                    categoryChanges.clear();
+                    // Reopen before the collapse reply arrives.
                     for (bool collapsed : {true, false}) {
                         channels->scrollTo(header);
                         const auto point = channels->visualRect(header).center();
                         QCOMPARE(channels->indexAt(point), QModelIndex(header));
-                        const auto mutations = server.sidebarMutations.size();
                         QTest::mouseClick(channels->viewport(), Qt::LeftButton, Qt::NoModifier, point);
-                        QTRY_COMPARE(server.sidebarMutations.size(), mutations + 1);
+                        if (!collapsed) {
+                            QTRY_COMPARE(server.sidebarMutations.size(), mutations + 2);
+                            QCOMPARE(categoryChanges.count(), 2);
+                        }
                         QVERIFY(thread && thread->isVisible());
                         QVERIFY(header.isValid());
                         QCOMPARE(channels->categoryIsCollapsed(channels->itemFromIndex(header)), collapsed);

@@ -2146,6 +2146,8 @@ void ConversationsManager::setCategoryCollapsed(const QString& teamId, const QSt
     category->collapsed = collapsed;
     const auto requested = *category;
     emit categoriesChanged(teamId);
+    // The optimistic state is already visible. A successful PUT echoes the
+    // whole category and can arrive after a newer toggle or membership edit.
     updateCategory(requested, {}, [this, teamId, categoryId, previous, collapsed] {
         auto* current = teamState(teamId);
         auto* item = current ? current->category(categoryId) : nullptr;
@@ -2153,7 +2155,7 @@ void ConversationsManager::setCategoryCollapsed(const QString& teamId, const QSt
             item->collapsed = previous;
             emit categoriesChanged(teamId);
         }
-    });
+    }, /*storeResponse=*/false);
 }
 
 void ConversationsManager::updateCategory(const SidebarCategory& category,
