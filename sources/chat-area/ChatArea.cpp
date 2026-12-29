@@ -794,13 +794,9 @@ void ChatArea::refreshHeaderTitle(bool hovered)
     QString title = channel.display_name;
 #ifdef MATTERLEAST_HAS_DIRECTORY
     if (channel.type == BackendChannel::directChannel) {
-        auto* directory = ActiveDirectory::forSession(session());
-        const auto* peer = account_.storage()->getUserById(channel.name);
-        if (directory && directory->enabled() && peer) {
-            const auto login = directory->loginFor(*peer);
-            const auto local = directory->name(login);
+        if (const auto* peer = account_.storage()->getUserById(channel.name)) {
+            const auto local = account_.directoryName(*peer, session() && isVisible());
             if (!local.isEmpty()) title = local;
-            if (isVisible()) directory->request(login);
         }
     }
 #endif

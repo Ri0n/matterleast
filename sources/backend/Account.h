@@ -25,6 +25,8 @@ Q_MOC_INCLUDE("backend/Backend.h")
 #endif
 
 namespace Mattermost {
+class PluginCache;
+class BackendUser;
 class Backend;
 class BackendLoginData;
 class Storage;
@@ -94,6 +96,10 @@ public:
     int connectionStateInt() const { return static_cast<int>(_state); }
     bool rememberSessionLocally();
     void flushSidebarCache();
+    PluginCache* pluginCache() const;
+#ifdef MATTERLEAST_DIRECTORY_PLUGIN
+    QString directoryName(const BackendUser& user, bool request) const;
+#endif
     void recoverNotificationLabels();
 
 signals:

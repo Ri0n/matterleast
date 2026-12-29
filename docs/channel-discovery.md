@@ -172,7 +172,14 @@ directory values in labeled rows. Comparison ignores case, repeated spaces
 and reversed first/last name order. Apply this to a copy on each refresh
 so shared directory cache entries retain all fields. Manager and login
 provenance remain visible even if their text matches another field.
-Names and organization details stay in memory and never replace server fields.
+The sidebar cache stores only positive login-to-name entries (display name,
+common name and validated personal name) with the original four-hour expiry.
+The account identity, active provider and configured domain must match.
+Provisional peers may display names by cached username but cannot trigger
+directory requests. After login the same entries seed name resolution, with
+the current name format applied. They never count as complete profile cards.
+Organization details, phone, email, manual bindings and negative results stay
+in memory. Directory values never replace server fields.
 In-flight native calls can finish after disable, but their results are discarded.
 
 Optional conversation search sends prefixes to the domain after 850 ms and

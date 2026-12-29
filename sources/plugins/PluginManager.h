@@ -71,6 +71,7 @@ public:
     QList<HeaderMenuAction> headerMenuActions(const QVariantHash& context) const;
     void triggerHeaderMenuAction(const QString& pluginId, const QString& actionId,
                                  const QVariantHash& context, bool checked);
+    QString enabledPluginId(const QObject* object) const;
     QList<QObject*> enabledPluginObjects() const;
 
     QList<PluginInfo> pluginInfos() const;

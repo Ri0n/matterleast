@@ -645,3 +645,15 @@ the dedicated button. Treat that URL as a secret. Never log it. Match state,
 origin and subpath before consuming a code once. Exchange it over HTTPS
 without redirects and pass the session through AccountManager's ordinary
 token verification. No server is saved on failed discovery or exchange.
+
+## Optional sidebar cache extensions
+
+The version 1 sidebar JSON accepts an optional `extensions` object alongside
+`catalog` and `sidebar`. The host owns `directory`. Native modules share
+`plugins` with separate keys derived from their metadata IDs. Older files
+without extensions remain valid. The existing account identity check, write
+queue, file permissions and logout cleanup apply to the entire snapshot.
+The provisional read scope must also match the identity confirmed at login.
+Only the host can show cached directory names before authentication. Plugin
+access waits for confirmation. If extensions would take the snapshot over
+8 MiB, retry serialization without them so the core sidebar still restores.

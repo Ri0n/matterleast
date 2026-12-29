@@ -6164,9 +6164,37 @@ private slots:
         link->linkHovered(QStringLiteral("channel"));
         QVERIFY(link->text().contains(local.toHtmlEscaped()));
         QCOMPARE(dm->display_name, original);
+        const auto snapshot = directory->nameSnapshot();
+        const auto bytes = QJsonDocument(snapshot).toJson();
+        QVERIFY(!bytes.contains("private-field"));
         directory->setConnected(false);
         QCOMPARE(title->text(), original);
         QVERIFY(!link->text().contains(local.toHtmlEscaped()));
+
+        // Simulate a fresh session with a provisional DM peer.
+        auto* peer = storage.getUserById("peer");
+        QVERIFY(peer);
+        peer->cachedSidebarProfile = true;
+        AccountTestSession::seedDirectoryName(*directory, "user-c", "User C");
+        auto other = snapshot;
+        other.insert("domain", "other.invalid");
+        directory->restoreNames(other);
+        QVERIFY(fixture.account.directoryName(*peer, true).isEmpty());
+        other = snapshot;
+        other.insert("provider", "other");
+        directory->restoreNames(other);
+        QVERIFY(fixture.account.directoryName(*peer, true).isEmpty());
+        other = snapshot;
+        other.insert("names", QJsonObject{{"user-b", QJsonObject{{"expires", 1}, {"display", "Expired"}}}});
+        directory->restoreNames(other);
+        QVERIFY(fixture.account.directoryName(*peer, true).isEmpty());
+        directory->restoreNames(QJsonDocument::fromJson(bytes).object());
+        QCOMPARE(fixture.account.directoryName(*peer, true), local);
+        directory->setPreferences(DirectoryPolicy::Russian, DirectoryPolicy::Initials, false, false);
+        QCOMPARE(fixture.account.directoryName(*peer, false), QStringLiteral("Фамилия И. О."));
+        QCOMPARE(directory->nameSnapshot().value("names").toObject().value("user-b"),
+                 snapshot.value("names").toObject().value("user-b"));
+        directory->setConnected(false);
     }
 #endif
 

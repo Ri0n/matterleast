@@ -1,4 +1,6 @@
 #include "PluginHost.h"
+#include "backend/PluginCache.h"
+#include <QThread>
 
 #include <utility>
 
@@ -18,13 +20,14 @@ PluginHost::PluginHost(
     MatterLeast::PluginApi::ConversationAccessingHost& conversationHost,
     MatterLeast::PluginApi::CallsHostInterface* callsHost,
     MatterLeast::PluginApi::WindowVisibilityAccessingHost* visibilityHost,
-    SettingsWriter settingsWriter)
+    SettingsWriter settingsWriter, CacheLookup cacheLookup)
     : filePath_(std::move(filePath))
     , loader_(filePath_)
     , conversationHost_(conversationHost)
     , callsHost_(callsHost)
     , visibilityHost_(visibilityHost)
     , settingsWriter_(std::move(settingsWriter))
+    , cacheLookup_(std::move(cacheLookup))
 {
     // QPluginLoader sets PreventUnloadHint by default since Qt 5.7. MatterLeast
     // deliberately supports a real disable/unload lifecycle, so do not leave a
@@ -65,6 +68,35 @@ void PluginHost::injectAccessors(QObject& object)
         accessor->setWindowVisibilityAccessingHost(visibilityHost_);
     if (auto* accessor = qobject_cast<MatterLeast::PluginApi::PluginSettingsAccessor*>(&object))
         accessor->setPluginSettingsAccessingHost(settingsWriter_ ? this : nullptr);
+    if (auto* accessor = qobject_cast<MatterLeast::PluginApi::AccountCacheAccessor*>(&object))
+        accessor->setAccountCacheHost(cacheLookup_ ? this : nullptr);
+}
+
+void PluginHost::detachAccessors(QObject& object)
+{
+    if (auto* accessor = qobject_cast<MatterLeast::PluginApi::AccountCacheAccessor*>(&object))
+        accessor->setAccountCacheHost(nullptr);
+    if (auto* accessor = qobject_cast<MatterLeast::PluginApi::PluginSettingsAccessor*>(&object))
+        accessor->setPluginSettingsAccessingHost(nullptr);
+}
+
+PluginCache* PluginHost::cacheFor(const QString& accountId) const
+{
+    if (QThread::currentThread() != loader_.thread() || !enabled_ || !cacheLookup_ || accountId.isEmpty())
+        return nullptr;
+    return cacheLookup_(accountId);
+}
+
+QJsonObject PluginHost::read(const QString& accountId) const
+{
+    auto* cache = cacheFor(accountId);
+    return cache ? cache->read(id_) : QJsonObject{};
+}
+
+bool PluginHost::replace(const QString& accountId, const QJsonObject& data)
+{
+    auto* cache = cacheFor(accountId);
+    return cache && cache->replace(id_, data);
 }
 
 bool PluginHost::setValues(const QVariantHash& values)
@@ -101,8 +133,7 @@ bool PluginHost::loadAndEnable(const std::function<void(QObject&)>& prepare)
     }
     if (!plugin->enable()) {
         qWarning() << "Plugin enable failed:" << id_;
-        if (auto* accessor = qobject_cast<MatterLeast::PluginApi::PluginSettingsAccessor*>(object))
-            accessor->setPluginSettingsAccessingHost(nullptr);
+        detachAccessors(*object);
         loader_.unload();
         return false;
     }
@@ -120,8 +151,7 @@ bool PluginHost::disableAndUnload()
             return false;
         }
         enabled_ = false;
-        if (auto* accessor = qobject_cast<MatterLeast::PluginApi::PluginSettingsAccessor*>(pluginObject_))
-            accessor->setPluginSettingsAccessingHost(nullptr);
+        detachAccessors(*pluginObject_);
     }
 
     pluginObject_ = nullptr;

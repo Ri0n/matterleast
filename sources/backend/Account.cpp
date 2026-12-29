@@ -1,4 +1,6 @@
 #include "ActiveDirectory.h"
+#include "PluginCache.h"
+#include "backend/types/BackendUser.h"
 #include "Account.h"
 #include "options/MLOptions.h"
 #include "options/StorageProfile.h"
@@ -165,7 +167,12 @@ struct Account::SidebarCache : QObject {
         // Coalesce waiting snapshots even when the filesystem is slow.
         io.clear();
         io.start(QRunnable::create([this, snapshot] {
-            const auto bytes = QJsonDocument(snapshot).toJson(QJsonDocument::Compact);
+            auto bytes = QJsonDocument(snapshot).toJson(QJsonDocument::Compact);
+            if (bytes.size() > MaxSidebarCacheBytes && snapshot.contains("extensions")) {
+                auto core = snapshot;
+                core.remove("extensions");
+                bytes = QJsonDocument(core).toJson(QJsonDocument::Compact);
+            }
             if (bytes.size() > MaxSidebarCacheBytes)
                 return;
             const auto next = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
@@ -187,6 +194,12 @@ struct Account::SidebarCache : QObject {
     bool seedConsumed = false;
     QJsonObject seed;
     QThreadPool io;
+    QString scope;
+    PluginCache plugins;
+#ifdef MATTERLEAST_HAS_DIRECTORY
+    QString directoryKey;
+    QJsonObject directorySeed;
+#endif
     bool captured = false; // Account thread only.
 };
 
@@ -917,10 +930,16 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
         return false;
 
     if (persistToken) forgetLocalSession();
-    loadSidebarCache(accountIdentityKey(server, userId));
+    const auto identity = accountIdentityKey(server, userId);
+    loadSidebarCache(identity);
     bindSessionServices(session);
 #ifdef MATTERLEAST_HAS_DIRECTORY
-    new ActiveDirectory(*session, id(), accountIdentityKey(server, userId));
+    auto* directory = new ActiveDirectory(*session, id(), identity);
+    if (_sidebarCache) {
+        directory->restoreNames(_sidebarCache->directorySeed);
+        _sidebarCache->directorySeed = {};
+    }
+    connect(directory, &ActiveDirectory::changed, this, &Account::scheduleSidebarCache);
 #endif
     _manuallyDisconnected = false;
     cancelRetry();
@@ -965,20 +984,26 @@ void Account::loadSidebarCache(const QString& identity, const QString& savedUser
         return;
     const auto scope = QString::fromLatin1(
         QCryptographicHash::hash(identity.toUtf8(), QCryptographicHash::Sha256).toHex());
-    if (!_sidebarCacheIdentity.isEmpty() && scope != _sidebarCacheIdentity)
+    if (_sidebarCache && !_sidebarCache->scope.isEmpty() && scope != _sidebarCache->scope)
         clearSidebarCache();
     if (!provisional)
         _sidebarCacheIdentity = scope;
-    if (!_sidebarCache) {
+    if (!_sidebarCache)
         _sidebarCache = std::make_unique<SidebarCache>(id());
-        return; // New local account, no saved workspace identity to restore.
-    }
+    _sidebarCache->scope = scope;
+    _sidebarCache->plugins.changed = [this] { scheduleSidebarCache(); };
     if (!_storage->teams.empty() || !_storage->channels.isEmpty())
         return;
     const auto snapshot = _sidebarCache->takeSeed();
     if (snapshot.value("version").toInt() != 1
         || snapshot.value("identity").toString() != scope || !snapshot.value("sidebar").isObject())
         return;
+    const auto extensions = snapshot.value("extensions").toObject();
+    _sidebarCache->plugins.restore(extensions.value("plugins").toObject());
+#ifdef MATTERLEAST_HAS_DIRECTORY
+    _sidebarCache->directoryKey = ActiveDirectory::settingsKey(id(), identity);
+    _sidebarCache->directorySeed = extensions.value("directory").toObject();
+#endif
     conversations().restoreSidebarSnapshot(snapshot.value("sidebar").toObject(),
                                              snapshot.value("catalog").toObject(), savedUserId);
     if (provisional && (!_storage->teams.empty() || !_storage->channels.isEmpty()))
@@ -1025,6 +1050,32 @@ void Account::recoverNotificationLabels()
         }));
 }
 
+PluginCache* Account::pluginCache() const
+{
+    auto* session = backend();
+    return _sidebarCache && !_sidebarCacheIdentity.isEmpty() && session && session->loggedIn()
+        ? &_sidebarCache->plugins : nullptr;
+}
+
+#ifdef MATTERLEAST_HAS_DIRECTORY
+QString Account::directoryName(const BackendUser& user, bool request) const
+{
+    if (user.delete_at) return {};
+    auto* directory = ActiveDirectory::forSession(backend());
+    if (!directory) {
+        if (!_sidebarCache || !user.cachedSidebarProfile) return {};
+        return ActiveDirectory::provisionalName(_sidebarCache->directorySeed,
+            _sidebarCache->directoryKey, user.username.toLower());
+    }
+    if (!directory->enabled()) return {};
+    // Cached peers can consume an existing name, never initiate LDAP traffic.
+    if (user.cachedSidebarProfile) return directory->name(user.username);
+    const auto login = directory->loginFor(user);
+    if (request) directory->request(login);
+    return directory->name(login);
+}
+#endif
+
 void Account::flushSidebarCache()
 {
     if (_sidebarCacheTimer.isActive()) {
@@ -1051,7 +1102,16 @@ void Account::saveSidebarCache()
     const auto sidebar = _conversations->sidebarSnapshot();
     if (sidebar.isEmpty())
         return;
-    _sidebarCache->save({{"version", 1}, {"identity", _sidebarCacheIdentity},
+    QJsonObject extensions;
+    const auto plugins = _sidebarCache->plugins.snapshot();
+    if (!plugins.isEmpty()) extensions.insert("plugins", plugins);
+#ifdef MATTERLEAST_HAS_DIRECTORY
+    if (auto* directory = ActiveDirectory::forSession(backend())) {
+        const auto names = directory->nameSnapshot();
+        if (!names.isEmpty()) extensions.insert("directory", names);
+    }
+#endif
+    _sidebarCache->save({{"version", 1}, {"identity", _sidebarCacheIdentity}, {"extensions", extensions},
                           {"catalog", _storage->sidebarCatalog()}, {"sidebar", sidebar}});
     _sidebarCache->captured = true;
 }

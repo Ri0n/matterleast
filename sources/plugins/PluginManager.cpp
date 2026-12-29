@@ -507,6 +507,13 @@ QStringList PluginManager::pluginSearchPaths() const
     return paths;
 }
 
+QString PluginManager::enabledPluginId(const QObject* object) const
+{
+    for (const auto& host : plugins_)
+        if (host && host->isEnabled() && host->instance() == object) return host->id();
+    return {};
+}
+
 QList<QObject*> PluginManager::enabledPluginObjects() const
 {
     QList<QObject*> result;
@@ -560,6 +567,10 @@ bool PluginManager::loadPluginFile(const QString& filePath)
         loadPath, *conversationHost_, callsHost_.get(), visibilityHost_.get(),
         [this](const QString& id, const QVariantHash& values) {
             return setPluginSettings(id, values);
+        },
+        [this](const QString& id) -> PluginCache* {
+            auto* account = accounts().account(id);
+            return account && !accounts().isRetiring(account->backend()) ? account->pluginCache() : nullptr;
         });
     if (!host->hasValidMetadata()) {
         return false;

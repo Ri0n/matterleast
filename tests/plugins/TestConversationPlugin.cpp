@@ -1,4 +1,5 @@
 #include <QObject>
+#include "plugins/api/AccountCacheAccessor.h"
 
 #include "plugins/api/ConversationAccessor.h"
 #include "plugins/api/ConversationAccessingHost.h"
@@ -13,6 +14,7 @@
 class TestConversationPlugin final
     : public QObject
     , public MatterLeast::PluginApi::PluginInterface
+    , public MatterLeast::PluginApi::AccountCacheAccessor
     , public MatterLeast::PluginApi::ConversationAccessor
     , public MatterLeast::PluginApi::ConversationMenuInterface
     , public MatterLeast::PluginApi::HeaderMenuInterface
@@ -24,6 +26,7 @@ class TestConversationPlugin final
     Q_OBJECT
     Q_PLUGIN_METADATA(IID MATTERLEAST_PLUGIN_IID FILE "TestConversationPlugin.json")
     Q_INTERFACES(MatterLeast::PluginApi::PluginInterface)
+    Q_INTERFACES(MatterLeast::PluginApi::AccountCacheAccessor)
     Q_INTERFACES(MatterLeast::PluginApi::ConversationAccessor)
     Q_INTERFACES(MatterLeast::PluginApi::ConversationMenuInterface)
     Q_INTERFACES(MatterLeast::PluginApi::HeaderMenuInterface)
@@ -32,7 +35,18 @@ class TestConversationPlugin final
     Q_INTERFACES(MatterLeast::PluginApi::PluginSettingsAccessor)
     Q_INTERFACES(MatterLeast::PluginApi::WindowVisibilityAccessor)
 
+    MatterLeast::PluginApi::AccountCacheHost* cache_ = nullptr;
 public:
+    void setAccountCacheHost(MatterLeast::PluginApi::AccountCacheHost* host) override { cache_ = host; }
+
+    Q_INVOKABLE bool cacheProbe()
+    {
+        const QString id = QStringLiteral("account-a");
+        const QJsonObject value{{"version", 1}, {"item", QStringLiteral("item-a")}};
+        return cache_ && !cache_->replace("account-b", value) && cache_->replace(id, value)
+            && cache_->read(id) == value && cache_->read("account-b").isEmpty();
+    }
+
     void setPluginSettingsAccessingHost(MatterLeast::PluginApi::PluginSettingsAccessingHost* host) override
     {
         settingsHost_ = host;

@@ -1,6 +1,7 @@
 #include <QtTest/QtTest>
 
 #include "plugins/PluginHost.h"
+#include "backend/PluginCache.h"
 #include "plugins/api/CallsHostInterface.h"
 #include "plugins/api/CallsProviderInterface.h"
 #include "plugins/api/ConversationAccessingHost.h"
@@ -214,6 +215,32 @@ private slots:
         QVERIFY(withoutHost.loadAndEnable());
         QVERIFY(!withoutHost.instance()->property("visibilityHostAtEnable").toBool());
         QVERIFY(withoutHost.disableAndUnload());
+    }
+
+    void accountCacheIsScopedAndSurvivesPluginUnload()
+    {
+        FakeConversationHost conversation;
+        Mattermost::PluginCache cache;
+        int changes = 0;
+        cache.changed = [&] { ++changes; };
+        Mattermost::PluginHost host(qEnvironmentVariable("MATTERLEAST_TEST_PLUGIN_PATH"),
+            conversation, nullptr, nullptr, {}, [&](const QString& id) {
+                return id == QLatin1String("account-a") ? &cache : nullptr;
+            });
+        QVERIFY(host.loadAndEnable());
+        bool ok = false;
+        QVERIFY(QMetaObject::invokeMethod(host.instance(), "cacheProbe", Q_RETURN_ARG(bool, ok)));
+        QVERIFY(ok);
+        QVERIFY(host.disableAndUnload());
+        QCOMPARE(changes, 1);
+        Mattermost::PluginCache restored;
+        restored.restore(QJsonDocument::fromJson(QJsonDocument(cache.snapshot()).toJson()).object());
+        QCOMPARE(restored.read(host.id()).value("item").toString(), QStringLiteral("item-a"));
+        QVERIFY(restored.read("another-plugin").isEmpty());
+        QVERIFY(!restored.replace(host.id(), {{"large", QString(140000, QLatin1Char('x'))}}));
+        QCOMPARE(restored.snapshot(), cache.snapshot());
+        QVERIFY(restored.replace(host.id(), {}));
+        QVERIFY(restored.snapshot().isEmpty());
     }
 
     void supportsEnableDisableAndReenableLifecycle()

@@ -4,6 +4,7 @@
 #define MATTERLEAST_HAS_DIRECTORY
 #include "DirectoryPolicy.h"
 #include <QCache>
+#include <QJsonObject>
 #include <QMap>
 #include <QStringList>
 #include <QTimer>
@@ -42,6 +43,10 @@ public:
     void setLogin(const BackendUser& user, const QString& login);
     bool mailEnabled() const { return allowMail; }
     QString name(const QString& login) const;
+    QJsonObject nameSnapshot() const;
+    void restoreNames(const QJsonObject& snapshot);
+    static QString provisionalName(const QJsonObject& snapshot, const QString& key, const QString& login);
+    static QString settingsKey(const QString& account, const QString& identity);
     DirectoryPolicy::Profile profile(const BackendUser& user) const;
     void request(QString login, bool full = false, const QString& mail = {});
     void setConnected(bool enable);
@@ -56,7 +61,7 @@ private:
     QObject* provider = nullptr;
     void flush();
     void reset();
-    QString key, realm;
+    QString key, realm, providerId;
     QMap<QString, QString> profiles;
     QHash<QString, QString> bindings;
     bool allowMail = false;

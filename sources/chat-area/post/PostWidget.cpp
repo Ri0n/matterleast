@@ -686,7 +686,8 @@ void PostWidget::bindSession(Backend* transport)
     sessionConnections_ = nullptr;
     session_ = transport;
 #ifdef MATTERLEAST_HAS_DIRECTORY
-    ui->authorName->setText(post.getDisplayAuthorName());
+    if (post.author && !post.poll) refreshDirectoryName(false);
+    else ui->authorName->setText(post.getDisplayAuthorName());
 #endif
     authorDialogPending_ = false;
     if (postThreadFollow_) postThreadFollow_->clear();
@@ -3027,20 +3028,18 @@ void PostWidget::setPendingDeliveryPresentation(
     });
 }
 
-void PostWidget::refreshDirectoryName()
+void PostWidget::refreshDirectoryName(bool request)
 {
 #ifdef MATTERLEAST_HAS_DIRECTORY
-    if (!post.author || post.poll) return;
-    auto* directory = ActiveDirectory::forSession(session());
-    if (!directory) return;
-    const auto login = directory->loginFor(*post.author);
-    const auto local = directory->name(login);
+    if (!_account || !post.author || post.poll) return;
+    const auto local = _account->directoryName(*post.author, request && session() && isVisible());
     const auto text = local.isEmpty() ? post.getDisplayAuthorName() : local;
     if (ui->authorName->text() != text) {
         ui->authorName->setText(text);
         updateBubbleWidth();
     }
-    if (directory->enabled() && isVisible()) directory->request(login);
+#else
+    Q_UNUSED(request);
 #endif
 }
 
@@ -3062,8 +3061,9 @@ void PostWidget::setAuthor(const BackendUser* user)
     ui->authorName->setText(post.getDisplayAuthorName());
 #ifdef MATTERLEAST_HAS_DIRECTORY
     ui->authorName->setTextFormat(Qt::PlainText);
+    refreshDirectoryName(false);
     if (auto* directory = ActiveDirectory::get(session()); directory && directory->enabled())
-        QTimer::singleShot(240, this, &PostWidget::refreshDirectoryName);
+        QTimer::singleShot(240, this, [this] { refreshDirectoryName(); });
 #endif
     updateBubbleWidth();
     updateAuthorStatusEmoji();

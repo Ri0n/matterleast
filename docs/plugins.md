@@ -77,7 +77,7 @@ Each capability has its own IID and version, for example:
 
 Do not mutate an incompatible published interface in place. Introduce a new IID/version and let the core support old and new versions in parallel while compatibility is required.
 
-The CMake package currently reports plugin API version `1.4.0`. This is deliberately not the same version namespace as the MatterLeast application release.
+The CMake package currently reports plugin API version `1.5.0`. This is deliberately not the same version namespace as the MatterLeast application release.
 
 The ABI guarantee is intentionally scoped to these interfaces and the compatible Qt/toolchain ABI used to build the plugin. It is not an ABI guarantee for MatterLeast internals.
 
@@ -269,6 +269,34 @@ Settings layout policy: keep PluginSettingsInterface/1.0 descriptors frontend-ne
 One core desktop `WindowVisibilityMonitor` per top-level widget follows its current QWindow handle and coalesces Qt show/hide/state/expose events, without polling. Hidden/minimized and compositor-reported non-exposed windows can suspend presentation work. Unknown must fail open; inactivity or partial overlap is not sufficient. Native X11/Win32 coverage can be added behind the monitor without another SDK change. Qt exposure is platform-dependent; compositor-level full occlusion is not guaranteed on all configurations.
 
 The monitor ignores redundant Expose events when the native exposure state has not changed, and logs transitions only with `QT_LOGGING_RULES=matterleast.window.visibility.debug=true`. KWin does not necessarily suspend a window merely because it is covered (KDE bug 492924). Pause only when Qt or the platform reports Hidden or Occluded.
+
+## Account cache (SDK 1.5)
+
+Implement `AccountCacheAccessor/1.0` and declare it in `Q_INTERFACES` to receive
+a borrowed `AccountCacheHost*`. Call it on the application thread after
+enable succeeds. Release the pointer when the host clears it on disable.
+Use the account ID from the action context. The host supplies the plugin ID
+from metadata. Only a connected, verified account can be accessed.
+
+```cpp
+const auto previous = cache->read(accountId);
+if (previous.value("version").toInt() == 1)
+    restoreLabels(previous.value("labels").toObject());
+cache->replace(accountId, {{"version", 1}, {"labels", labels}});
+```
+
+Each plugin owns one JSON object per account, including its schema version
+and any expiration policy. Empty reads mean unavailable or missing. An empty
+replacement deletes the entry. A successful replacement updates memory and
+schedules the normal sidebar save. A rejected write leaves the old value
+intact. Limits are 128 KiB of compact JSON per plugin and 512 KiB combined
+per account. Plugin disable preserves the cache for later reactivation.
+
+Use only disposable, non-secret data. The sidebar file is owner-only and
+unencrypted. Never store tokens, credentials, or authorization decisions.
+A cache miss is normal after cleanup, logout, a changed identity, or when
+the core snapshot needs the space. There is no synchronous disk access or
+durability guarantee.
 
 ## Directory provider (SDK 1.4)
 

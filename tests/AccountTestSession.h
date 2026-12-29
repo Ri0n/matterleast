@@ -66,9 +66,14 @@ public:
     static void seedDirectoryName(ActiveDirectory& directory, const QString& login, const QString& display)
     {
         directory.realm = QStringLiteral("test.invalid");
+        directory.providerId = QStringLiteral("test-provider");
         auto* entry = new ActiveDirectory::Entry;
         entry->login = login;
         entry->display = display;
+        entry->personal = QStringLiteral("Фамилия Имя Отчество");
+        entry->full = true;
+        entry->details.phone = QStringLiteral("private-field");
+        directory.source = DirectoryPolicy::Display;
         entry->expires = QDateTime::currentMSecsSinceEpoch() + 60000;
         directory.cache.insert(login, entry);
         emit directory.changed();
