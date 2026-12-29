@@ -114,8 +114,8 @@ media controls retain a translucent surface beneath the interaction tint.
 
 Channel and thread headers and the selected navigation tab use **Header**.
 The selected sidebar tab and the Channels and Activity toolbars use **Sidebar header**.
-Built-in schemes use **Window** for **Sidebar header**. Older custom schemes
-without `colors.sidebarHeader` retain their **Header** fallback.
+Built-in schemes use **Window** for both **Header** and **Sidebar header**.
+Older custom schemes without `colors.sidebarHeader` fall back to **Header**.
 For themed tabs, the selected interior uses the exact header fill without
 style shading. Qt draws the outline, corners and inner highlight with the
 normal tab palette. The fill preserves Fusion’s highlight along the top

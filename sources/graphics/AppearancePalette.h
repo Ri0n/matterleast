@@ -81,7 +81,7 @@ struct AppearancePalette {
         }
     };
 
-    QColor window, surface, header, headerText, text, muted, placeholder,
+    QColor window, surface, headerText, text, muted, placeholder,
         link, accent, accentText, divider, avatar;
     struct ChatDecoration {
         QColor background, incoming, outgoing;
@@ -90,6 +90,7 @@ struct AppearancePalette {
     ThreadColors threads{};
     QColor unreadChannel = text;
     QColor sidebarBackground = chat.background;
+    QColor header = window;
     QColor sidebarHeader = window;
 
     std::array<QColor*, 18> colorRoles()
@@ -159,44 +160,44 @@ struct AppearancePalette {
     {
         if (scheme == QLatin1String("nordic")) {
             return {
-                QColor("#202E3D"), QColor("#202E3D"), QColor("#26394A"), QColor("#E5EDF4"), QColor("#E5EDF4"), QColor("#9CAFC0"), QColor("#71889B"), QColor("#A2CDDA"), QColor("#417990"), QColor("#ffffff"), QColor("#354A5D"), QColor("#83BCCF"),
+                QColor("#202E3D"), QColor("#202E3D"), QColor("#E5EDF4"), QColor("#E5EDF4"), QColor("#9CAFC0"), QColor("#71889B"), QColor("#A2CDDA"), QColor("#417990"), QColor("#ffffff"), QColor("#354A5D"), QColor("#83BCCF"),
                 {QColor("#192531"), QColor("#304353"), QColor("#28556D"), 0.16}
             };
         }
         if (scheme == QLatin1String("forest")) {
             return {
-                QColor("#233830"), QColor("#233830"), QColor("#294438"), QColor("#E5F0E8"), QColor("#E5F0E8"), QColor("#A2BDAA"), QColor("#789987"), QColor("#B4DDBE"), QColor("#407C5C"), QColor("#ffffff"), QColor("#395346"), QColor("#9ACBA6"),
+                QColor("#233830"), QColor("#233830"), QColor("#E5F0E8"), QColor("#E5F0E8"), QColor("#A2BDAA"), QColor("#789987"), QColor("#B4DDBE"), QColor("#407C5C"), QColor("#ffffff"), QColor("#395346"), QColor("#9ACBA6"),
                 {QColor("#192D26"), QColor("#30473D"), QColor("#36644E"), 0.16}
             };
         }
         if (scheme == QLatin1String("twilight")) {
             return {
-                QColor("#17212B"), QColor("#17212B"), QColor("#242F3D"), QColor("#E5EDF4"), QColor("#E5EDF4"), QColor("#BCCBD8"), QColor("#B5C5D4"), QColor("#85C9FF"), QColor("#3675AA"), QColor("#ffffff"), QColor("#304050"), QColor("#5EB5F7"),
+                QColor("#17212B"), QColor("#17212B"), QColor("#E5EDF4"), QColor("#E5EDF4"), QColor("#BCCBD8"), QColor("#B5C5D4"), QColor("#85C9FF"), QColor("#3675AA"), QColor("#ffffff"), QColor("#304050"), QColor("#5EB5F7"),
                 // Cool dark-blue surfaces retain the shared chat wallpaper.
                 {QColor("#0E1621"), QColor("#182533"), QColor("#2B5278"), 0.16}
             };
         }
         if (scheme == QLatin1String("lagoon")) {
             return {
-                QColor("#D8EBE9"), QColor("#D8EBE9"), QColor("#CEE5E2"), QColor("#23433F"), QColor("#23433F"), QColor("#587B75"), QColor("#5B7974"), QColor("#1A625E"), QColor("#287C77"), QColor("#ffffff"), QColor("#A9CECA"), QColor("#287C77"),
+                QColor("#D8EBE9"), QColor("#D8EBE9"), QColor("#23433F"), QColor("#23433F"), QColor("#587B75"), QColor("#5B7974"), QColor("#1A625E"), QColor("#287C77"), QColor("#ffffff"), QColor("#A9CECA"), QColor("#287C77"),
                 {QColor("#E5F1EF"), QColor("#F8FDFC"), QColor("#B8DFD7"), 0.10}
             };
         }
         if (scheme == QLatin1String("sandstone")) {
             return {
-                QColor("#E8DFD1"), QColor("#E8DFD1"), QColor("#E8DCC9"), QColor("#4B3B2D"), QColor("#4B3B2D"), QColor("#88735E"), QColor("#78634F"), QColor("#794923"), QColor("#94613B"), QColor("#ffffff"), QColor("#C7B49A"), QColor("#94613B"),
+                QColor("#E8DFD1"), QColor("#E8DFD1"), QColor("#4B3B2D"), QColor("#4B3B2D"), QColor("#88735E"), QColor("#78634F"), QColor("#794923"), QColor("#94613B"), QColor("#ffffff"), QColor("#C7B49A"), QColor("#94613B"),
                 {QColor("#F2EBE0"), QColor("#FFF9F0"), QColor("#E6CFAD"), 0.10}
             };
         }
         if (scheme == QLatin1String("lavender")) {
             return {
-                QColor("#E2DEEF"), QColor("#E2DEEF"), QColor("#DCD5EC"), QColor("#433650"), QColor("#433650"), QColor("#827290"), QColor("#756582"), QColor("#6B4597"), QColor("#7958A5"), QColor("#ffffff"), QColor("#C6B9D9"), QColor("#7958A5"),
+                QColor("#E2DEEF"), QColor("#E2DEEF"), QColor("#433650"), QColor("#433650"), QColor("#827290"), QColor("#756582"), QColor("#6B4597"), QColor("#7958A5"), QColor("#ffffff"), QColor("#C6B9D9"), QColor("#7958A5"),
                 {QColor("#F0EDF6"), QColor("#FCFAFF"), QColor("#DDD0EF"), 0.10}
             };
         }
         if (scheme == QLatin1String("light") || scheme == QLatin1String("builtin-light")) {
             return {
-                QColor("#f0f5f1"), QColor("#ffffff"), QColor("#dcece3"), QColor("#203b31"),
+                QColor("#f0f5f1"), QColor("#ffffff"), QColor("#203b31"),
                 QColor("#20352e"), QColor("#536c61"), QColor("#6a8176"),
                 QColor("#17644e"), QColor("#22785d"), QColor("#ffffff"), QColor("#b8cec1"),
                 QColor("#d1e6da"),
@@ -204,7 +205,7 @@ struct AppearancePalette {
             };
         }
         return {
-            QColor("#15212d"), QColor("#203442"), QColor("#1d3548"), QColor("#f2f7fa"),
+            QColor("#15212d"), QColor("#203442"), QColor("#f2f7fa"),
             QColor("#f2f7fa"), QColor("#b7ced9"), QColor("#788d9e"),
             QColor("#94d9ef"), QColor("#2284a9"), QColor("#f2f7fa"), QColor("#365163"),
             QColor("#3b6578"),
