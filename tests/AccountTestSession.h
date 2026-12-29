@@ -63,6 +63,11 @@ public:
     }
 
 #ifdef MATTERLEAST_HAS_DIRECTORY
+    static bool directoryRequestPending(const ActiveDirectory& directory, const QString& login)
+    {
+        return directory.pending.contains(login);
+    }
+
     static void seedDirectoryName(ActiveDirectory& directory, const QString& login, const QString& display)
     {
         directory.realm = QStringLiteral("test.invalid");

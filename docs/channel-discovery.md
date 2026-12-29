@@ -173,7 +173,12 @@ and reversed first/last name order. Apply this to a copy on each refresh
 so shared directory cache entries retain all fields. Manager and login
 provenance remain visible even if their text matches another field.
 The sidebar cache stores only positive login-to-name entries (display name,
-common name and validated personal name) with the original four-hour expiry.
+common name and validated personal name). Version 1 stores the original
+four-hour profile deadline. Names refresh on demand after 24 hours and
+remain visible for up to 30 days from the last successful lookup, including
+during a background refresh or a transport failure. A confirmed missing
+login replaces the old name with a short negative entry. Saving the sidebar
+never extends these deadlines. Profile details still expire after four hours.
 The account identity, active provider and configured domain must match.
 Provisional peers may display names by cached username but cannot trigger
 directory requests. After login the same entries seed name resolution, with

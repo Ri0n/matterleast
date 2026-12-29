@@ -6184,16 +6184,33 @@ private slots:
         other.insert("provider", "other");
         directory->restoreNames(other);
         QVERIFY(fixture.account.directoryName(*peer, true).isEmpty());
-        other = snapshot;
-        other.insert("names", QJsonObject{{"user-b", QJsonObject{{"expires", 1}, {"display", "Expired"}}}});
-        directory->restoreNames(other);
+        const auto saved = QJsonDocument::fromJson(bytes).object();
+        const auto aged = [&](int hours) {
+            auto data = saved;
+            auto row = data.value("names").toObject().value("user-b").toObject();
+            row.insert("expires", double(QDateTime::currentMSecsSinceEpoch() + (4LL - hours) * 3600000));
+            data.insert("names", QJsonObject{{"user-b", row}});
+            return data;
+        };
+        directory->restoreNames(aged(31 * 24));
         QVERIFY(fixture.account.directoryName(*peer, true).isEmpty());
-        directory->restoreNames(QJsonDocument::fromJson(bytes).object());
+        directory->restoreNames(aged(16));
+        peer->cachedSidebarProfile = false;
         QCOMPARE(fixture.account.directoryName(*peer, true), local);
+        QVERIFY(!AccountTestSession::directoryRequestPending(*directory, "user-b"));
+
+        // A weekend-old name is visible even before the peer is confirmed.
+        const auto weekend = aged(72);
+        directory->restoreNames(weekend);
+        peer->cachedSidebarProfile = true;
+        QCOMPARE(fixture.account.directoryName(*peer, true), local);
+        QVERIFY(!AccountTestSession::directoryRequestPending(*directory, "user-b"));
         directory->setPreferences(DirectoryPolicy::Russian, DirectoryPolicy::Initials, false, false);
-        QCOMPARE(fixture.account.directoryName(*peer, false), QStringLiteral("Фамилия И. О."));
+        peer->cachedSidebarProfile = false;
+        QCOMPARE(fixture.account.directoryName(*peer, true), QStringLiteral("Фамилия И. О."));
+        QVERIFY(AccountTestSession::directoryRequestPending(*directory, "user-b"));
         QCOMPARE(directory->nameSnapshot().value("names").toObject().value("user-b"),
-                 snapshot.value("names").toObject().value("user-b"));
+                 weekend.value("names").toObject().value("user-b"));
         directory->setConnected(false);
     }
 #endif

@@ -113,7 +113,19 @@ void run(ActiveDirectory* owner, const std::shared_ptr<std::atomic_bool>& cancel
     provider->lookup(args, reply);
 }
 
-constexpr qint64 NameLifetime = 4 * 60 * 60 * 1000;
+constexpr qint64 Hour = 60 * 60 * 1000;
+constexpr qint64 ProfileLifetime = 4 * Hour;
+constexpr qint64 NameRefreshInterval = 24 * Hour;
+constexpr qint64 NameMaxAge = 30 * NameRefreshInterval;
+
+// Version 1 stores the four-hour profile deadline. Derive the original
+// lookup time so reading or saving the sidebar never renews a name.
+bool nameWithinAge(double expiry, qint64 time, qint64 maxAge)
+{
+    const auto fetched = expiry - ProfileLifetime;
+    return fetched <= time && fetched > time - maxAge;
+}
+
 qint64 now() { return QDateTime::currentMSecsSinceEpoch(); }
 
 bool matches(const QJsonObject& data, const QString& domain, const QString& provider)
@@ -126,7 +138,7 @@ bool matches(const QJsonObject& data, const QString& domain, const QString& prov
 Entry readName(const QString& login, const QJsonObject& data, qint64 time)
 {
     const double expiry = data.value("expires").toDouble();
-    if (!DirectoryPolicy::validLogin(login) || expiry <= time || expiry > time + NameLifetime) return {};
+    if (!DirectoryPolicy::validLogin(login) || !nameWithinAge(expiry, time, NameMaxAge)) return {};
     Entry entry;
     entry.login = login;
     entry.expires = qint64(expiry);
@@ -320,7 +332,7 @@ void ActiveDirectory::setLogin(const BackendUser& user, const QString& login)
 QString ActiveDirectory::name(const QString& login) const
 {
     const auto entry = cache.object(login.toLower());
-    if (!entry || entry->expires <= now()) return {};
+    if (!entry || entry->login.isEmpty() || !nameWithinAge(entry->expires, now(), NameMaxAge)) return {};
     return DirectoryPolicy::formatName(entry->personal, entry->display, entry->common, source, format);
 }
 
@@ -332,7 +344,7 @@ QJsonObject ActiveDirectory::nameSnapshot() const
     const auto keys = cache.keys();
     for (const auto& login : keys) {
         const auto* entry = cache.object(login);
-        if (!entry || entry->login != login || entry->expires <= time) continue;
+        if (!entry || entry->login != login || !nameWithinAge(entry->expires, time, NameMaxAge)) continue;
         names.insert(login, QJsonObject{{"expires", double(entry->expires)}, {"display", entry->display},
                                       {"common", entry->common}, {"personal", entry->personal}});
     }
@@ -389,7 +401,12 @@ void ActiveDirectory::request(QString login, bool full, const QString& mail)
     if (!enabled() || !DirectoryPolicy::validLogin(login)) return;
     login = login.toLower();
     const auto entry = cache.object(login);
-    if (entry && entry->expires > now() && (!full || entry->full)) return;
+    if (entry) {
+        const auto time = now();
+        if (entry->expires > time && (!full || entry->full)) return;
+        if (!full && !entry->login.isEmpty() && nameWithinAge(entry->expires, time, NameRefreshInterval))
+            return;
+    }
     if (full) {
         if (profiles.size() >= 12) return;
         profiles.insert(login, allowMail ? mail : QString());
@@ -432,7 +449,7 @@ void ActiveDirectory::flush()
                 fallback.expires = now() + 900000;
                 emailProfiles.insert(login + "/" + mail, new Entry(fallback));
             }
-            value.expires = now() + (value.login.isEmpty() ? 900000 : NameLifetime);
+            value.expires = now() + (value.login.isEmpty() ? 900000 : ProfileLifetime);
             cache.insert(login, new Entry(value));
         }
         if (!pending.isEmpty() || !profiles.isEmpty()) timer.start(1);
@@ -455,7 +472,7 @@ void ActiveDirectory::search(const QString& term, std::function<void(QStringList
             logins.append(row.login);
             const auto existing = cache.object(row.login);
             if (existing && existing->full && existing->expires > now()) continue;
-            row.expires = now() + NameLifetime;
+            row.expires = now() + ProfileLifetime;
             cache.insert(row.login, new Entry(row));
         }
         if (!logins.isEmpty()) emit changed();
