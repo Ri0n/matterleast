@@ -250,9 +250,9 @@ bool BookmarkBar::eventFilter(QObject* target, QEvent* event)
             && (mouse->pos() - press_).manhattanLength() >= QApplication::startDragDistance()) {
             button->setDown(false);
             auto* drag = new QDrag(this);
-            auto* data = new QMimeData;
-            data->setData(dragFormat, rows_[i].toMap().value("id").toByteArray());
-            drag->setMimeData(data);
+            auto* mimeData = new QMimeData;
+            mimeData->setData(dragFormat, rows_[i].toMap().value("id").toByteArray());
+            drag->setMimeData(mimeData);
             drag->setPixmap(button->grab());
             drag->exec(Qt::MoveAction);
             return true;
