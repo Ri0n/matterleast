@@ -2482,7 +2482,7 @@ BackendChannel* Backend::applyConvertedGroupChannel(const QJsonObject& channelDa
     if (!channel || !wasGroup) return channel.data();
     emit channel->onUpdated();
     if (!channel) return nullptr;
-    emit groupChannelConverted();
+    emit groupChannelConverted(channel->id);
     if (channel && channel->team)
         emit channel->team->onNewChannel(*channel);
     return channel.data();
@@ -2527,7 +2527,7 @@ void Backend::convertGroupMessageToChannel(const QString& channelId, const QStri
         // channel_updated may have preceded the server's category updates.
         // Refresh once more on REST success if the transition was applied early.
         if (alreadyConverted)
-            emit groupChannelConverted();
+            emit groupChannelConverted(channelId);
         if (callback) callback(true, {});
     }));
 }

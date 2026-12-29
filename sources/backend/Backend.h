@@ -437,7 +437,7 @@ signals:
     void serverThreadStateChanged();
     void serverPostDeleted(const QString& channelId, uint64_t createdAt,
                            const QString& authorId, bool threadReply);
-    void groupChannelConverted();
+    void groupChannelConverted(QString channelId);
 
 	/**
 	 * Called when new post arrives. Same notification as Channel::onNewPost

@@ -122,8 +122,11 @@ void ConversationsManager::setBackend(Backend* session)
                    const QString& authorId, bool threadReply) {
         reconcileDeletedUnreadPost(channelId, createdAt, authorId, threadReply);
     });
-    connect(session, &Backend::groupChannelConverted, context,
-            [this] { refreshAccountSnapshot(); });
+    connect(session, &Backend::groupChannelConverted, context, [this](const QString& id) {
+        refreshAccountSnapshot();
+        // Retire the GM attention row before the asynchronous catalog refresh.
+        emit channelActivityChanged(id);
+    });
     connect(session, &Backend::onNewPost, context,
             [this](BackendChannel& channel, const BackendPost& post) {
         recordChannelPost(channel, post);

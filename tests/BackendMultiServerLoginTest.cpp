@@ -233,9 +233,10 @@ private slots:
         };
         favorites(first->id, {"group-a", "group-b"}, false);
         favorites(second->id, {"group-b", "channel-b"}, false);
-        backend.serverChannelActivitySnapshot({
+        server.ownMemberships = QJsonArray{
             QJsonObject{{"channel_id", "group-a"}, {"last_viewed_at", 1000}, {"msg_count", 0}},
-            QJsonObject{{"channel_id", "channel-b"}, {"last_viewed_at", 1000}, {"msg_count", 0}}});
+            QJsonObject{{"channel_id", "channel-b"}, {"last_viewed_at", 1000}, {"msg_count", 0}}};
+        backend.serverChannelActivitySnapshot(server.ownMemberships);
         SidebarTreeModel model;
         SidebarQueueSources queue(nullptr, model, [] {}, [](const QString&, const BackendUser&) {});
         queue.setAccounts({{fixture.account.id(), &fixture.account}});
@@ -243,9 +244,10 @@ private slots:
         const auto project = [&] { return queue.projectUnread(filters, {}, nullptr); };
         QCOMPARE(project().rows.size(), 3);
         QCOMPARE(project().count, 2u);
-        QCOMPARE(storage.applyConvertedGroupChannel({{"id", "group-a"}, {"team_id", second->id},
+        QCOMPARE(backend.applyConvertedGroupChannel({{"id", "group-a"}, {"team_id", second->id},
             {"type", "P"}, {"name", "converted"}, {"display_name", "Converted"}}), group);
         QVERIFY(!sidebar.isChannelFavorite(*group));
+        QVERIFY(!fixture.account.following().findEntry(group->id));
         QCOMPARE(project().rows.size(), 2);
         QCOMPARE(project().count, 1u);
         QCOMPARE(queue.projectUnread(filters, {}, nullptr, false).count, 1u);

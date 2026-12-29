@@ -39,7 +39,8 @@ an unchecked filter.
 ConversationsManager indexes favorites by channel and team. A DM or GM
 can match any team in its account. After conversion to a private channel,
 only the destination team counts, even before old categories refresh.
-Activity projection and activation share the same eligibility and unread
+Conversion immediately re-evaluates the former GM's Following row without
+waiting for the membership refresh. Activity projection and activation share the same eligibility and unread
 decision. Bulk read uses the unread rows from that projection.
 
 Desktop saves Favorites under `sidebar/unreadView/favorites`. Overlapping sources count each conversation once per account.
