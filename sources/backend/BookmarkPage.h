@@ -59,7 +59,8 @@ private:
     void readDraft(const QVariantMap& row);
     QByteArray key_;
     QMap<QString, QJsonObject> memory_;
-    void persist();
+    bool persist();
+    void persistAfterMove(const QString& old);
     void remember(const QString& text);
     QString path(const QString& id) const;
     QVariantMap current(const QVariantList& rows) const;

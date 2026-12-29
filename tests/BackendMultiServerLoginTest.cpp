@@ -191,6 +191,11 @@ private slots:
         page->save();
         QVERIFY(!page->busy());
         QCOMPARE(server.pageUploads.size(), 2);
+        page->discard();
+        QCOMPARE(page->text(), QString("Y"));
+        // The server no longer has our edit. Local history must still have it.
+        page->restore(1);
+        QCOMPARE(page->text(), QString("A\nb\nC"));
         page->close();
         model.bind(nullptr, {});
         QVERIFY(page->text().isEmpty());

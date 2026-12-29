@@ -42,14 +42,14 @@ QString BookmarkPage::path(const QString& id) const
     return scope_ + (id.isEmpty() ? QStringLiteral("new") : id) + ".json";
 }
 
-void BookmarkPage::persist()
+bool BookmarkPage::persist()
 {
     autosave_.stop();
-    if (!active_) return;
+    if (!active_) return false;
     if (!dirty() && history_.isEmpty()) {
         memory_.remove(id_);
         if (!scope_.isEmpty()) QFile::remove(path(id_));
-        return;
+        return true;
     }
     QJsonObject data{{"history", history_}};
     if (dirty()) {
@@ -59,7 +59,7 @@ void BookmarkPage::persist()
     }
     if (scope_.isEmpty()) {
         memory_[id_] = data;
-        return;
+        return true;
     }
     QSaveFile file(path(id_));
     const auto bytes = LocalMessageCrypto::encrypt(QJsonDocument(data).toJson(QJsonDocument::Compact),
@@ -69,7 +69,16 @@ void BookmarkPage::persist()
         || file.write(bytes) != bytes.size() || !file.commit()) {
         notice_ = tr("Could not save the local draft.");
         emit stateChanged();
+        return false;
     }
+    return true;
+}
+
+void BookmarkPage::persistAfterMove(const QString& old)
+{
+    if (!persist() || old == id_) return;
+    memory_.remove(old);
+    if (!scope_.isEmpty()) QFile::remove(path(old));
 }
 
 void BookmarkPage::start(const QVariantMap& row)
@@ -188,7 +197,14 @@ void BookmarkPage::discard()
 
 void BookmarkPage::remember(const QString& text)
 {
-    if (text.isEmpty() || (!history_.isEmpty() && history_.first().toObject().value("text").toString() == text)) return;
+    if (text.isEmpty()) return;
+    for (int i = 0; i < history_.size(); ++i) {
+        if (history_.at(i).toObject().value("text").toString() == text) {
+            if (i == 0) return;
+            history_.removeAt(i);
+            break;
+        }
+    }
     history_.prepend(QJsonObject{{"time", QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss")},
                                  {"text", text}});
     while (history_.size() > 5) history_.removeLast();
@@ -276,9 +292,7 @@ void BookmarkPage::load(const QVariantMap& row, bool reconcile)
             self->base_ = remote;
             self->busy_ = false;
             self->active_ = true;
-            self->persist();
-            if (!self->scope_.isEmpty() && old != self->id_ && QFile::exists(self->path(self->id_)))
-                QFile::remove(self->path(old));
+            self->persistAfterMove(old);
             emit self->contentChanged();
             emit self->stateChanged();
             if (!reconcile) emit self->opened();
@@ -364,11 +378,10 @@ void BookmarkPage::finish(const QJsonObject& response)
     base_ = text_;
     busy_ = false;
     notice_.clear();
-    persist();
-    if (old != id_) {
-        memory_.remove(old);
-        if (!scope_.isEmpty()) QFile::remove(path(old));
-    }
+    // A simultaneous writer can win after our last check. Retain the exact
+    // submitted version even if we never see it again in the server list.
+    remember(text_);
+    persistAfterMove(old);
     emit contentChanged();
     emit stateChanged();
 }
