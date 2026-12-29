@@ -39,6 +39,7 @@ case "$format" in
     test -s "$stage/$translation"
     cmp "$stage/$translation" "$build_dir/locale/ru/LC_MESSAGES/matterleast.qm"
     if [[ "$format" = deb ]]; then
+      test ! -e "$stage/${plugin%/*}/ad-openldap.so"
       test ! -e "$stage/$sdk"
       test ! -e "$stage/usr/include/matterleast/plugin"
     else
@@ -57,6 +58,7 @@ case "$format" in
     fi
     files=$(rpm -qpl "$artifact")
     grep -Fxq "/$plugin" <<< "$files"
+    if grep -Fq '/ad-openldap.so' <<< "$files"; then exit 1; fi
     grep -Fxq "/$translation" <<< "$files"
     if grep -Eq '/cmake/MatterLeastPluginApi/|/include/matterleast/plugin/' <<< "$files"; then
       echo "Plugin SDK leaked into runtime RPM" >&2

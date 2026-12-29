@@ -1,6 +1,13 @@
 name: Packages
 
 on:
+  pull_request:
+    paths:
+      - ".github/workflows/packages.yml"
+      - "scripts/*appimage*.sh"
+      - "scripts/package-ad-plugin.sh"
+      - "scripts/package-deb-debug.sh"
+      - "plugins/ad-openldap/**"
   workflow_dispatch:
     inputs:
       version:
@@ -58,6 +65,7 @@ env:
 
 jobs:
   identity:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     outputs:
       install_id: ${{ steps.install-identity.outputs.install_id }}
@@ -159,6 +167,7 @@ jobs:
           if (( EUID != 0 )); then apt=(sudo apt-get); fi
           "${apt[@]}" update
           packages=(build-essential dpkg-dev fakeroot libxss-dev libwayland-dev libhunspell-dev pkg-config openssl)
+          packages+=(libldap-dev libkrb5-dev libsasl2-dev libsasl2-modules-gssapi-mit)
           if [[ "$PACKAGE_QT6" == "ON" ]]; then
             packages+=(qt6-base-dev qt6-tools-dev qt6-svg-dev qt6-multimedia-dev qt6-websockets-dev qtkeychain-qt6-dev libqca-qt6-dev libqca-qt6-plugins)
           else
@@ -184,6 +193,7 @@ jobs:
             -DMATTERLEAST_BUILD_CALLS_GSTREAMER="$PACKAGE_CALLS" \
             -DMATTERLEAST_USE_KEYCHAIN=ON \
             -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON \
+            -DMATTERLEAST_BUILD_AD_OPENLDAP=ON \
             -DBUILD_TESTING=ON -DBUILD_MULTIMEDIA=ON \
             -DWARNINGS_AS_ERRORS=ON \
             -DMATTERLEAST_DEBIAN_EXTRA_DEPENDS="$PACKAGE_EXTRA_DEPS"
@@ -276,6 +286,7 @@ jobs:
           fi
           symbols="package/matterleast-${version}-ubuntu-${{ matrix.ubuntu-version }}-amd64-dbgsym.deb"
           mv "$deb" "$output"
+          bash scripts/package-ad-plugin.sh "$output" build
           sdk_output="${output%.deb}-dev.deb"
           mv "$sdk" "$sdk_output"
           echo "sdk=$sdk_output" >> "$GITHUB_OUTPUT"
@@ -291,6 +302,8 @@ jobs:
             ${{ steps.package.outputs.path }}
             ${{ steps.package.outputs.symbols }}
             ${{ steps.package.outputs.sdk }}
+            ${{ steps.package.outputs.ad }}
+            ${{ steps.package.outputs.ad_symbols }}
             ${{ steps.package.outputs.calls }}
             ${{ steps.package.outputs.calls_symbols }}
           if-no-files-found: error
@@ -357,6 +370,7 @@ jobs:
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             ca-certificates git cmake ninja-build ccache build-essential dpkg-dev fakeroot file openssl \
+            libldap-dev libkrb5-dev libsasl2-dev libsasl2-modules-gssapi-mit \
             qt6-base-dev qt6-tools-dev qt6-svg-dev qt6-multimedia-dev qt6-websockets-dev libqt6sql6-sqlite libqt6svg6 qt6-svg-plugins qtkeychain-qt6-dev libqca-qt6-dev libqca-qt6-plugins libxss-dev libwayland-dev libhunspell-dev pkg-config \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
@@ -386,6 +400,7 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_INSTALL_PREFIX=/usr \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo -DQT_6=ON -DBUILD_TESTING=ON -DBUILD_MULTIMEDIA=ON \
+            -DMATTERLEAST_BUILD_AD_OPENLDAP=ON \
             -DMATTERLEAST_BUILD_CALLS_GSTREAMER=ON \
             -DMATTERLEAST_USE_KEYCHAIN=ON \
             -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON \
@@ -439,6 +454,7 @@ jobs:
           echo "calls_symbols=$calls_symbols" >> "$GITHUB_OUTPUT"
           symbols="package/matterleast-${version}-debian-13-amd64-dbgsym.deb"
           mv "$deb" "$output"
+          bash scripts/package-ad-plugin.sh "$output" build
           sdk_output="${output%.deb}-dev.deb"
           mv "$sdk" "$sdk_output"
           echo "sdk=$sdk_output" >> "$GITHUB_OUTPUT"
@@ -471,6 +487,8 @@ jobs:
             ${{ steps.package.outputs.path }}
             ${{ steps.package.outputs.symbols }}
             ${{ steps.package.outputs.sdk }}
+            ${{ steps.package.outputs.ad }}
+            ${{ steps.package.outputs.ad_symbols }}
             ${{ steps.package.outputs.calls }}
             ${{ steps.package.outputs.calls_symbols }}
           if-no-files-found: error
@@ -507,6 +525,7 @@ jobs:
             patchelf \
             pkg-config \
             libssl-dev openssl \
+            libldap-dev libkrb5-dev libsasl2-dev libsasl2-modules-gssapi-mit sasl2-bin \
             libxss-dev libwayland-dev \
             libxcb-cursor0 \
             libxcb-icccm4 \
@@ -554,6 +573,7 @@ jobs:
             -DQT_6=ON \
             -DMATTERLEAST_USE_KEYCHAIN=ON \
             -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON \
+            -DMATTERLEAST_BUILD_AD_OPENLDAP=ON \
             -DBUILD_TESTING=ON -DBUILD_MULTIMEDIA=ON \
             -DMATTERLEAST_BUNDLED_QCA=ON -DWARNINGS_AS_ERRORS=ON \
 
@@ -644,8 +664,19 @@ jobs:
             test -f "$library"
             keyring_libraries+=(--library "$library")
           done
+          # Cyrus discovers GSSAPI at runtime. Keep it out of the host SASL path.
+          lib=/usr/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)
+          patchelf --set-rpath '$ORIGIN/../../..' "AppDir$lib/matterleast/plugins/ad-openldap.so"
+          install -Dm755 "$lib/sasl2/libgssapiv2.so" AppDir/usr/lib/sasl2/libgssapiv2.so
+          patchelf --set-rpath '$ORIGIN/..' AppDir/usr/lib/sasl2/libgssapiv2.so
+          install -Dm644 scripts/appimage-directory.sh AppDir/apprun-hooks/directory.sh
+          directory_libraries=()
+          for name in ldap.so.2 lber.so.2 sasl2.so.2 krb5.so.3 gssapi_krb5.so.2 k5crypto.so.3 krb5support.so.0; do
+            directory_libraries+=(--library "$lib/lib$name")
+          done
           ./appimage-tools/linuxdeploy-x86_64.AppImage \
             --appdir AppDir \
+            "${directory_libraries[@]}" \
             "${keyring_libraries[@]}" \
             --plugin qt \
             --output appimage
@@ -704,6 +735,9 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+      - name: Test packaged directory provider and SASL mechanism
+        run: bash scripts/test-appimage-directory.sh "${{ steps.package.outputs.path }}" build/plugins/ad-openldap/ad-plugin-test
+
       - name: Test packaged QtKeychain on Ubuntu
         shell: bash
         env:
@@ -735,6 +769,7 @@ jobs:
             git \
             make \
             openssl \
+            openldap-devel krb5-devel cyrus-sasl-devel cyrus-sasl-gssapi \
             rpm-build \
             cpio \
             qt6-qtbase-devel qt6-qttools-devel \
@@ -766,6 +801,7 @@ jobs:
             -DQT_6=ON \
             -DMATTERLEAST_USE_KEYCHAIN=ON \
             -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON \
+            -DMATTERLEAST_BUILD_AD_OPENLDAP=ON \
             -DBUILD_TESTING=ON -DBUILD_MULTIMEDIA=ON \
             -DWARNINGS_AS_ERRORS=ON \
 
@@ -834,6 +870,7 @@ jobs:
 
           output="package/matterleast-${version}-fedora-44-x86_64.rpm"
           mv "$rpm_file" "$output"
+          bash scripts/package-ad-plugin.sh "$output" build
           sdk_output="${output%.rpm}-devel.rpm"
           mv "$sdk" "$sdk_output"
           echo "sdk=$sdk_output" >> "$GITHUB_OUTPUT"
@@ -846,6 +883,7 @@ jobs:
           path: |
             ${{ steps.package.outputs.path }}
             ${{ steps.package.outputs.sdk }}
+            ${{ steps.package.outputs.ad }}
           if-no-files-found: error
           compression-level: 0
 

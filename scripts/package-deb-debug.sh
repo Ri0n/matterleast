@@ -20,7 +20,7 @@ version=$(dpkg-deb -f "$runtime_deb" Version)
 arch=$(dpkg-deb -f "$runtime_deb" Architecture)
 package=$(dpkg-deb -f "$runtime_deb" Package)
 case "$package" in
-  matterleast|matterleast-calls-gstreamer) ;;
+  matterleast|matterleast-ad-openldap|matterleast-calls-gstreamer) ;;
   *) echo "Unsupported package: $package" >&2; exit 1 ;;
 esac
 
@@ -34,6 +34,7 @@ while IFS= read -r -d '' binary; do
   relative=${binary#"$runtime"}
   case "$package:$relative" in
     matterleast:/usr/bin/matterleast|matterleast:/usr/bin/plugins/*.so|matterleast:/usr/lib/matterleast/plugins/*.so|matterleast:/usr/lib/*/matterleast/plugins/*.so) ;;
+    matterleast-ad-openldap:/usr/lib/*/matterleast/plugins/ad-openldap.so) ;;
     matterleast-calls-gstreamer:/usr/lib/*/matterleast/plugins/calls-gstreamer.so) ;;
     *) continue ;;
   esac

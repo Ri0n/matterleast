@@ -16,6 +16,7 @@ URL = API + "/~rion4ik/+archive/ubuntu/matterleast"
 SERIES = {"jammy": "22.04", "noble": "24.04", "resolute": "26.04", "stonking": "26.10"}
 ARCHES = {"amd64", "arm64"}
 PACKAGES = {"matterleast", "matterleast-dev"}
+AD_PACKAGE = "matterleast-ad-openldap"
 CALLS_PACKAGE = "matterleast-calls-gstreamer"
 ACTIVE = {"Pending", "Published"}
 BUILDING = {"Needs building", "Currently building", "Uploading build", "Gathering build output"}
@@ -58,7 +59,13 @@ def active_source(records, minimum):
 
 def required_packages(series, version):
     # Calls exists in the released v3.1 sources and requires GStreamer 1.24+.
-    return PACKAGES | ({CALLS_PACKAGE} if series != "jammy" and compare(version, "ge", "3.1~") else set())
+    packages = PACKAGES.copy()
+    if series != "jammy" and compare(version, "ge", "3.1~"):
+        packages.add(CALLS_PACKAGE)
+    # Linux AD landed after v3.6. Ignore Debian rebuild revisions.
+    if compare(version.split("-", 1)[0], "gt", "3.6"):
+        packages.add(AD_PACKAGE)
+    return packages
 
 
 def published_packages(source, binaries, arch):
