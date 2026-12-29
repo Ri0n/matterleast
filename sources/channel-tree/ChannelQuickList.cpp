@@ -334,7 +334,7 @@ bool ChannelQuickList::activateItem(SidebarTreeNode* current)
         retainedFromFollowing_ = true;
     }
 
-    // A read DM/GM is a plain catalog destination, not an unread cursor.
+    // Read favorites and direct conversations open without an unread cursor.
     if (!modelEntry && threadId.isEmpty()
         && !current->data(SidebarItem::UnreadRole).toBool()) {
         retainedEntry_.reset();
@@ -351,11 +351,9 @@ bool ChannelQuickList::activateItem(SidebarTreeNode* current)
         && (unreadFilters_.channels || unreadFilters_.muted || unreadFilters_.favorites)) {
         BackendChannel* channel = account->storage()->getChannelById(channelId);
         auto& sidebar = account->conversations();
-        const bool favorite = channel && unreadFilters_.favorites && sidebar.isChannelFavorite(*channel);
-        const bool favoriteUnread = favorite && !channel->delete_at
-            && !account->storage()->channelMembershipUnconfirmed(channelId)
-            && (!sidebar.isChannelMuted(*channel) || unreadFilters_.muted)
-            && (sidebar.isChannelUnread(*channel) || sidebar.hasUnreadMention(channelId));
+        const bool favoriteUnread = channel && unreadFilters_.favorites
+            && sidebar.activityFavorite(*channel, unreadFilters_.muted)
+                == ConversationsManager::ActivityFavorite::Unread;
         if (favoriteUnread || (channel && includeChannelInUnread(
                 channel->type == BackendChannel::publicChannel
                     || channel->type == BackendChannel::privateChannel,

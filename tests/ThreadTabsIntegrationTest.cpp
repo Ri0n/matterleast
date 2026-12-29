@@ -4698,6 +4698,7 @@ private slots:
         }
         QTRY_COMPARE(tree->getCurrentPage()->getChannel().id, QStringLiteral("channel_other"));
         QTRY_VERIFY(tree->getCurrentPage()->isVisible());
+        QCOMPARE(tree->getCurrentPage()->account(), &account);
         QVERIFY(filter->text().isEmpty());
         QCOMPARE(tree->currentIndex().data(SidebarItem::IdRole).toString(), QStringLiteral("channel_other"));
         QVERIFY(tree->selectionModel()->isSelected(tree->currentIndex()));
@@ -5936,6 +5937,12 @@ private slots:
             QTest::mouseClick(channels->viewport(), Qt::LeftButton, Qt::NoModifier,
                               channels->visualItemRect(parent).center());
             QTRY_VERIFY(channels->getCurrentPage()->isVisible());
+            // Direct activation has no mouse release or MainWindow fallback.
+            emit channels->getCurrentPage()->threadInCurrentTabRequested(rootId(722));
+            QTRY_VERIFY(!channels->getCurrentPage()->isVisible());
+            QVERIFY(channels->activateChannelItem(channels->currentItem()));
+            QTRY_VERIFY(channels->getCurrentPage()->isVisible());
+            QCOMPARE(channels->getCurrentPage()->getChannel().id, QStringLiteral("channel"));
             return;
         }
 

@@ -402,11 +402,11 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
             const auto ids = sidebar.favoriteChannelIds();
             for (const auto& id : ids) {
                 const auto* channel = account->storage()->getChannelById(id);
-                if (!channel || channel->delete_at || channel == account->storage()->sidebarPersonalChannel()
-                    || account->storage()->channelMembershipUnconfirmed(id)) continue;
-                const bool muted = sidebar.isChannelMuted(*channel);
-                if (muted && !filters.muted) continue;
-                addConversation(*channel, sidebar.isChannelUnread(*channel) || sidebar.hasUnreadMention(id), muted);
+                if (!channel) continue;
+                const auto favorite = sidebar.activityFavorite(*channel, filters.muted);
+                if (favorite != ConversationsManager::ActivityFavorite::Hidden)
+                    addConversation(*channel, favorite == ConversationsManager::ActivityFavorite::Unread,
+                                    sidebar.isChannelMuted(*channel));
             }
         }
 

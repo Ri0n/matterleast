@@ -108,7 +108,9 @@ public:
 
     // Candidate index only. Recheck channel lifetime, visibility and read policy at use.
     const QSet<QString>& unreadCandidates() const { return unreadIds_; }
-    QSet<QString> favoriteChannelIds() const;
+    QStringList favoriteChannelIds() const { return favoriteTeams_.uniqueKeys(); }
+    enum class ActivityFavorite { Hidden, Read, Unread };
+    ActivityFavorite activityFavorite(const BackendChannel& channel, bool includeMuted) const;
     bool isChannelTracked(const QString& channelId) const;
     bool isChannelUnread(const BackendChannel& channel) const;
     /** True when parent-channel unread state intentionally excludes CRT replies. */
@@ -265,6 +267,7 @@ private:
     ChannelActivityTracker activityTracker;
     QSet<QString> unreadIds_;
     QMultiHash<QString, QString> nonDirectCategoryTeams_;
+    QMultiHash<QString, QString> favoriteTeams_;
     // Only the latest server verification may issue a read receipt. Incoming
     // posts, explicit read/unread actions, and session resets invalidate it.
     QHash<QString, quint64> _pendingDeletedUnreadChecks;

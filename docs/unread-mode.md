@@ -36,6 +36,12 @@ an unchecked filter.
 | **Favorites** | Off | Adds read and unread favorite channels, DMs and group conversations across teams. Muted favorites require Muted. Other sources remain independent. |
 | **Muted** | Off | An independent source of unread muted conversations (including DMs/GMs), even with Channels turned off. The old explicit-followed-thread exception remains unchanged. |
 
+ConversationsManager indexes favorites by channel and team. A DM or GM
+can match any team in its account. After conversion to a private channel,
+only the destination team counts, even before old categories refresh.
+Activity projection and activation share the same eligibility and unread
+decision. Bulk read uses the unread rows from that projection.
+
 Desktop saves Favorites under `sidebar/unreadView/favorites`. Overlapping sources count each conversation once per account.
 
 Desktop saves the direct switch under `sidebar/unreadView/direct`. It inherits

@@ -1056,9 +1056,6 @@ void MainWindow::openSidebarResult(SidebarTreeView* tree, const QModelIndex& ind
         : tree == ui->channelList && (newTab ? ui->channelList->openItemInTab(item)
                                              : ui->channelList->activateChannelItem(item));
     if (!opened) return;
-    // Keyboard activation has no mouse release to uncover the channel stack.
-    if (!newTab && tree == ui->channelList)
-        NavigationUiController::instance(*this).presentChannel(ui->channelList->getCurrentPage());
     // Update unread retention before clearing the filter can hide the row.
     if (!newTab && target.isValid()) {
         auto* row = tree->itemFromIndex(target);

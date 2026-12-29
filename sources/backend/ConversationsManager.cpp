@@ -355,6 +355,7 @@ void ConversationsManager::clear()
     activityTracker.clear();
     unreadIds_.clear();
     nonDirectCategoryTeams_.clear();
+    favoriteTeams_.clear();
     _pendingDeletedUnreadChecks.clear();
     pendingReadCheckpoints_.clear();
     recentReadCheckpointIds_.clear();
@@ -389,25 +390,23 @@ QString ConversationsManager::categoriesPath(const QString& teamId) const
 bool ConversationsManager::isChannelFavorite(const BackendChannel& channel,
                                        const QString& teamId) const
 {
-    // DM and GM BackendChannel objects do not necessarily have a team, but
-    // they can be favorites in each team's server-owned sidebar.
-    const QString preferred = !teamId.isEmpty() ? teamId
-        : channel.team ? channel.team->id : QString();
-    const SidebarTeamState* preferredState = teamState(preferred);
-    if (preferredState) {
-        const SidebarCategory* favorites =
-            preferredState->categoryByType(QStringLiteral("favorites"));
-        return favorites && favorites->channelIds.contains(channel.id);
-    }
+    // A GM can become a private channel before old category snapshots expire.
+    // Resolve its current team at lookup time, not when indexing the snapshot.
+    if (channel.type != BackendChannel::directChannel && channel.type != BackendChannel::groupChannel)
+        return channel.team && (teamId.isEmpty() || teamId == channel.team->id)
+            && favoriteTeams_.contains(channel.id, channel.team->id);
+    return teamId.isEmpty() ? favoriteTeams_.contains(channel.id)
+                            : favoriteTeams_.contains(channel.id, teamId);
+}
 
-    for (auto it = categoriesByTeam.cbegin(); it != categoriesByTeam.cend(); ++it) {
-        const SidebarCategory* favorites =
-            it.value().categoryByType(QStringLiteral("favorites"));
-        if (favorites && favorites->channelIds.contains(channel.id)) {
-            return true;
-        }
-    }
-    return false;
+ConversationsManager::ActivityFavorite ConversationsManager::activityFavorite(
+    const BackendChannel& channel, bool includeMuted) const
+{
+    if (!isChannelFavorite(channel) || channel.delete_at || &channel == storage_.sidebarPersonalChannel()
+        || storage_.channelMembershipUnconfirmed(channel.id) || (!includeMuted && isChannelMuted(channel)))
+        return ActivityFavorite::Hidden;
+    return isChannelUnread(channel) || hasUnreadMention(channel.id)
+        ? ActivityFavorite::Unread : ActivityFavorite::Read;
 }
 
 void ConversationsManager::setChannelFavorite(
@@ -787,6 +786,7 @@ void ConversationsManager::rebuildCategoryIndexes()
 {
     inheritedRules.clear();
     nonDirectCategoryTeams_.clear();
+    favoriteTeams_.clear();
     QSet<QString> next;
     for (auto teamIt = categoriesByTeam.cbegin(); teamIt != categoriesByTeam.cend(); ++teamIt) {
         for (auto it = teamIt->categories.cbegin();
@@ -794,6 +794,10 @@ void ConversationsManager::rebuildCategoryIndexes()
             if (it->type != QLatin1String("direct_messages")) {
                 for (const auto& id : it->channelIds)
                     nonDirectCategoryTeams_.insert(id, it->teamId);
+            }
+            if (it->type == QLatin1String("favorites")) {
+                for (const auto& id : it->channelIds)
+                    favoriteTeams_.insert(id, teamIt.key());
             }
             const auto rule = categoryRules.value(it->id);
             if (rule.active()) {
@@ -924,21 +928,6 @@ bool ConversationsManager::setConversationSearchTerm(const QString& term)
     return true;
 }
 
-QSet<QString> ConversationsManager::favoriteChannelIds() const
-{
-    QSet<QString> favorites;
-    for (auto it = categoriesByTeam.cbegin(); it != categoriesByTeam.cend(); ++it) {
-        for (auto category = it->categories.cbegin();
-             category != it->categories.cend(); ++category) {
-            if (category->type != QLatin1String("favorites"))
-                continue;
-            for (const QString& id : category->channelIds)
-                favorites.insert(id);
-        }
-    }
-    return favorites;
-}
-
 QStringList ConversationsManager::visibleDirectConversationIds(const BackendChannel* current,
                                                                bool applySearch, int extra, bool* more) const
 {
@@ -953,10 +942,6 @@ QStringList ConversationsManager::visibleDirectConversationIds(const BackendChan
     Q_UNUSED(current);
     const bool searching = applySearch && conversationSearchActive();
 
-    // Favorites can belong to any team but must survive a DM history limit.
-    // Build the set once, rather than searching every team for every DM.
-    const auto favorites = favoriteChannelIds();
-
     QVector<Candidate> candidates;
     const auto* personal = storage.sidebarPersonalChannel();
     const auto consider = [&](const BackendChannel* channel) {
@@ -968,7 +953,7 @@ QStringList ConversationsManager::visibleDirectConversationIds(const BackendChan
         if (channel->delete_at != 0)
             return;
         const bool unread = isChannelUnread(*channel);
-        const bool favorite = favorites.contains(channel->id);
+        const bool favorite = favoriteTeams_.contains(channel->id);
         if (!searching && isDirectChannelManuallyHidden(*channel)
             && !unread && !favorite)
             return;

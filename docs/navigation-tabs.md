@@ -19,7 +19,9 @@ within its owning account's Storage, including when a channel appears in
 more than one team or category. The central stack owns these pages and its
 `ChannelPageHost` indexes and activates them. `ChannelTree` requests activation
 and resolves row selection/admission, but no longer owns the page index or
-page lifetime. Navigation listens to the central host's activation signal.
+page lifetime. Navigation presents the channel for both mouse and keyboard activation
+from the central host's signal. Its deferred callback checks the page and
+surface again so a later thread or tab selection wins.
 Team context for DM/GM actions lives on the page and remains available when
 its row is absent. A real channel leave destroys the page synchronously
 before Storage releases the backing channel, even without an attached tree.

@@ -293,7 +293,7 @@ void NavigationUiController::setupMainWindow()
             QTimer::singleShot(0, this, [this, page, surface] {
                 if (page && currentChannelPage() == page
                     && (!navigationSurfaceStack || (surface && navigationSurfaceStack->currentWidget() == surface)))
-                    recordArea(page);
+                    presentChannel(page);
             });
         });
         recordArea(currentChannelPage());

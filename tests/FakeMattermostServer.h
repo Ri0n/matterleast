@@ -38,6 +38,8 @@ public:
                         || socket->property("replied").toBool())
                         return;
                     const QByteArray requestLine = incoming.left(incoming.indexOf("\r\n"));
+                    const bool batchRead = requestLine.startsWith("POST /api/v4/channels/members/")
+                        && requestLine.contains("/mark_read ");
                     const bool categoryOrderWrite = categoryFixture
                         && requestLine.startsWith("PUT /api/v4/users/")
                         && requestLine.contains("/channels/categories/order ");
@@ -74,7 +76,7 @@ public:
                         && requestLine.endsWith("/patch HTTP/1.1");
                     if (requestLine.startsWith("POST /api/v4/uploads") || draftWrite || postPatch || requestLine.startsWith("POST /api/v4/posts ") || requestLine.startsWith("POST /api/v4/files ") || categoryOrderWrite
                         || directPreferenceWrite || preferenceDelete || categoryWrite || groupMutation || dialogSubmit || reminderWrite || scheduleWrite || scheduleUpdate || receiptWrite
-                        || tokenCreate || profileBatch || profileDelta || statusBatch) {
+                        || batchRead || tokenCreate || profileBatch || profileDelta || statusBatch) {
                         const auto headerEnd = incoming.indexOf("\r\n\r\n");
                         qint64 contentLength = 0;
                         for (const auto& line : incoming.left(headerEnd).split('\n')) {
@@ -100,7 +102,14 @@ public:
                             + avatarCacheUserId + "/image?_=1 ");
                     const bool holdRejectedOrder = categoryOrderWrite && holdFirstCategoryOrder
                         && categoryOrderRequests == 0;
-                    if (tokenCreate) {
+                    if (batchRead) {
+                        const auto ids = QJsonDocument::fromJson(incoming.mid(incoming.indexOf("\r\n\r\n") + 4)).array();
+                        channelReadBatches.append(ids);
+                        QJsonObject times;
+                        for (const auto& id : ids)
+                            times.insert(id.toString(), 3000);
+                        body = QJsonDocument(QJsonObject{{"last_viewed_at_times", times}}).toJson(QJsonDocument::Compact);
+                    } else if (tokenCreate) {
                         tokenCreates.append(QJsonDocument::fromJson(incoming.mid(incoming.indexOf("\r\n\r\n") + 4)).object());
                         status = tokenStatus;
                         body = QJsonDocument(tokenResponse).toJson(QJsonDocument::Compact);
@@ -637,6 +646,7 @@ public:
     qint64 receiptViewedAt = 0;
     int dmReceiptLookups = 0, dmReceiptNotifications = 0, mentionLookups = 0;
     QJsonObject mentionReceipts;
+    QList<QJsonArray> channelReadBatches;
     QList<QJsonArray> mentionMarks;
     QList<QByteArray> receiptRequests, receiptCookies;
 

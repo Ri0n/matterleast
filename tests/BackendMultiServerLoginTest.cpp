@@ -32,6 +32,8 @@
 #include "backend/Backend.h"
 #include "backend/UserPreferencesSync.h"
 #include "channel-tree/SidebarChannelSources.h"
+#include "channel-tree/SidebarQueueSources.h"
+#include "backend/types/BackendTeam.h"
 #include "channel-tree/SidebarItem.h"
 #include "backend/MentionGroupService.h"
 #include "application/UserGroupsModel.h"
@@ -194,6 +196,83 @@ private slots:
         backend.suspendSession();
         QVERIFY(!dialog->isVisible());
         QVERIFY(!backend.canCreatePersonalAccessToken());
+    }
+
+    void activityFavoritesRespectConversionAndBulkReadScope()
+    {
+        FakeMattermostServer server("user-a");
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("activity-account"));
+        auto& backend = fixture.backend;
+        backend.login(credentials(server, QStringLiteral("activity-token")), [](const QString&) {});
+        QTRY_VERIFY(backend.loggedIn());
+        auto& storage = backend.getStorage();
+        auto* first = storage.addTeam({{"id", "team-a"}, {"name", "team-a"}});
+        auto* second = storage.addTeam({{"id", "team-b"}, {"name", "team-b"}});
+        QVERIFY(first && second);
+        auto* group = storage.addGroupChannel({{"id", "group-a"}, {"type", "G"},
+            {"total_msg_count", 1}, {"last_post_at", 2000}});
+        QVERIFY(group);
+        QVERIFY(storage.addGroupChannel({{"id", "group-b"}, {"type", "G"}}));
+        auto* channel = storage.addTeamChannel(*second, {{"id", "channel-b"}, {"type", "O"},
+            {"team_id", second->id}, {"total_msg_count", 1}, {"last_post_at", 2000}});
+        QVERIFY(channel);
+
+        auto& sidebar = fixture.account.conversations();
+        const auto favorites = [&](const QString& team, const QStringList& ids, bool muted) {
+            SidebarCategory category;
+            category.teamId = team;
+            category.id = team + "-favorites";
+            category.type = "favorites";
+            category.channelIds = ids;
+            category.muted = muted;
+            SidebarTeamState state;
+            state.order << category.id;
+            state.categories.insert(category.id, category);
+            sidebar.applyLocalTeamState(team, state);
+        };
+        favorites(first->id, {"group-a", "group-b"}, false);
+        favorites(second->id, {"group-b", "channel-b"}, false);
+        backend.serverChannelActivitySnapshot({
+            QJsonObject{{"channel_id", "group-a"}, {"last_viewed_at", 1000}, {"msg_count", 0}},
+            QJsonObject{{"channel_id", "channel-b"}, {"last_viewed_at", 1000}, {"msg_count", 0}}});
+        SidebarTreeModel model;
+        SidebarQueueSources queue(nullptr, model, [] {}, [](const QString&, const BackendUser&) {});
+        queue.setAccounts({{fixture.account.id(), &fixture.account}});
+        UnreadViewFilters filters{false, false, false, false, true};
+        const auto project = [&] { return queue.projectUnread(filters, {}, nullptr); };
+        QCOMPARE(project().rows.size(), 3);
+        QCOMPARE(project().count, 2u);
+        QCOMPARE(storage.applyConvertedGroupChannel({{"id", "group-a"}, {"team_id", second->id},
+            {"type", "P"}, {"name", "converted"}, {"display_name", "Converted"}}), group);
+        QVERIFY(!sidebar.isChannelFavorite(*group));
+        QCOMPARE(project().rows.size(), 2);
+        QCOMPARE(project().count, 1u);
+        QCOMPARE(queue.projectUnread(filters, {}, nullptr, false).count, 1u);
+
+        favorites(second->id, {"channel-b"}, true);
+        QCOMPARE(project().rows.size(), 1);
+        QCOMPARE(project().count, 0u);
+        filters.muted = true;
+        QCOMPARE(project().count, 1u);
+        QCOMPARE(project().rows.size(), 2);
+        filters.muted = false;
+        bool done = false;
+        queue.markAllRead(filters, [&](bool ok) { done = ok; });
+        QTRY_VERIFY(done);
+        QVERIFY(server.channelReadBatches.isEmpty());
+
+        favorites(second->id, {"channel-b"}, false);
+        done = false;
+        queue.markAllRead(filters, [&](bool ok) { done = ok; });
+        QTRY_VERIFY(done);
+        QCOMPARE(server.channelReadBatches.size(), 1);
+        QCOMPARE(server.channelReadBatches.first(), QJsonArray{channel->id});
+        QVERIFY(sidebar.isChannelUnread(*group));
+        QVERIFY(!sidebar.isChannelUnread(*channel));
+        favorites(second->id, {"group-a", "channel-b"}, false);
+        QVERIFY(sidebar.isChannelFavorite(*group));
+        QCOMPARE(project().count, 1u);
     }
 
     void typingResolvesUnknownProfilesWithoutRevivingActivity()
