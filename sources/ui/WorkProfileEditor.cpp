@@ -33,9 +33,14 @@ WorkProfileEditor::WorkProfileEditor(Account& account, ActiveDirectory& service,
     auto* session = account.backend();
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->addWidget(paragraph(tr("Use your system sign-in to look up colleagues for @%1 on %2. "
-                                   "Names change only on this device.")
-        .arg(session->getLoginUser().username, session->serverDomain())));
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    const auto intro = tr("Looking up colleagues for @%1 on %2 requires a Kerberos ticket. "
+                          "You can use krb5-auth-dialog to obtain and renew it. Names change only on this device.");
+#else
+    const auto intro = tr("Use your system sign-in to look up colleagues for @%1 on %2. "
+                          "Names change only on this device.");
+#endif
+    layout->addWidget(paragraph(intro.arg(session->getLoginUser().username, session->serverDomain())));
     auto* toggle = new QPushButton;
     toggle->setAutoDefault(false);
     auto* status = paragraph({});

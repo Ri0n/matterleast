@@ -13258,6 +13258,10 @@ Failed to change plugin state.</source>
 <context>
     <name>WorkProfileEditor</name>
     <message>
+        <source>Looking up colleagues for @%1 on %2 requires a Kerberos ticket. You can use krb5-auth-dialog to obtain and renew it. Names change only on this device.</source>
+        <translation>Looking up colleagues for @%1 on %2 requires a Kerberos ticket. You can use krb5-auth-dialog to obtain and renew it. Names change only on this device.</translation>
+    </message>
+    <message>
         <source>Use your system sign-in to look up colleagues for @%1 on %2. Names change only on this device.</source>
         <translation>Use your system sign-in to look up colleagues for @%1 on %2. Names change only on this device.</translation>
     </message>
