@@ -2050,7 +2050,10 @@ void MessageContentWidget::addMarkdownContent(const QString& message)
         int richEnd = block.position();
         if (richEnd > richStart && document.characterAt(richEnd - 1) == QChar::ParagraphSeparator)
             --richEnd;
-        addRichTextFragment(fragmentForRange(document, richStart, richEnd));
+        if (richStart > 0 && richEnd == richStart && richEnd < block.position())
+            contentLayout->addSpacing(fontMetrics().lineSpacing());
+        else
+            addRichTextFragment(fragmentForRange(document, richStart, richEnd));
 
         QString language = codeLanguage(block);
         QStringList codeLines;
