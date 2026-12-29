@@ -270,6 +270,28 @@ private slots:
 #endif
     }
 
+    void bareUrlBeforeBlankLine()
+    {
+#if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
+        for (const auto& url : {QStringLiteral("https://example.invalid/path"),
+                                QStringLiteral("https://example.invalid/path%E2%80%A8")}) {
+            const QString source = url + QStringLiteral("\n\nNext paragraph");
+            QTextDocument document;
+            MessageFormatter::buildMarkdownDocument(document, source);
+            QCOMPARE(document.toPlainText(), source);
+            QString linkedText;
+            for (auto it = document.begin().begin(); !it.atEnd(); ++it) {
+                const auto fragment = it.fragment();
+                if (fragment.charFormat().isAnchor()) {
+                    QCOMPARE(fragment.charFormat().anchorHref(), url);
+                    linkedText += fragment.text();
+                }
+            }
+            QCOMPARE(linkedText, url);
+        }
+#endif
+    }
+
     void emphasisAfterPunctuationBeforeBlankLine()
     {
 #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)

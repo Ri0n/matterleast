@@ -767,9 +767,11 @@ void linkifyBareUrls(QTextDocument& document, const QString& markdown)
         }
         return sameText && !rangeAlreadyFormattedAsLinkOrCode(*explicitLinks, position, length);
     };
+    // QTextBlock retains hard breaks as U+2028. Let \s stop at Unicode
+    // whitespace without decoding any percent escapes in the URL.
     static const QRegularExpression urlExpression(
         QStringLiteral(R"(https?://[^\s<>"'`]+)"),
-        QRegularExpression::CaseInsensitiveOption);
+        QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
 
     QList<LinkReplacement> replacements;
     for (QTextBlock block = document.begin(); block.isValid(); block = block.next()) {
@@ -811,12 +813,16 @@ void linkifyBareUrls(QTextDocument& document, const QString& markdown)
             const int length = href.size();
             int trailingLength = 0;
             if (rangeAlreadyFormattedAsLinkOrCode(document, position, length)) {
-                // Keep the usual Qt-generated anchors. Only repair an encoded
-                // HTTP(S) URL whose visible range and anchor do not agree.
-                if (!href.contains(QLatin1Char('%')) || !QUrl(href, QUrl::StrictMode).isValid())
+                // Some native autolinks include the break in their target or
+                // clickable range. Check that character alongside punctuation.
+                const int end = int(match.capturedEnd());
+                const bool beforeBreak = end < blockText.size()
+                    && blockText.at(end) == QChar::LineSeparator;
+                if ((!beforeBreak && !href.contains(QLatin1Char('%')))
+                    || !QUrl(href, QUrl::StrictMode).isValid())
                     continue;
                 QTextCursor cursor(&document);
-                const int matchedLength = int(match.capturedLength());
+                const int matchedLength = int(match.capturedLength()) + (beforeBreak ? 1 : 0);
                 bool hasAnchor = false;
                 bool correct = true;
                 bool code = false;
