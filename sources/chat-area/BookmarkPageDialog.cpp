@@ -39,11 +39,14 @@ void BookmarkBar::showPage()
     preview->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     auto* body = new MessageContentWidget;
     body->setObjectName(QStringLiteral("bookmarkPagePreview"));
-    body->layout()->setContentsMargins(12, 10, 12, 10);
+    auto* container = new QWidget;
+    auto* column = new QVBoxLayout(container);
+    column->setContentsMargins(12, 10, 12, 10);
+    column->addWidget(body);
+    column->addStretch();
     body->setEmojiRegistry(&account_.emojiRegistry());
-    body->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
     header_.bindMarkdownLinks(*body);
-    preview->setWidget(body);
+    preview->setWidget(container);
     auto* edit = new QPlainTextEdit;
     edit->setPlaceholderText(tr("Write in Markdown…"));
     tabs->addTab(preview, tr("Preview"));

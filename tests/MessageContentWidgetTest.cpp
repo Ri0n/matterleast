@@ -170,6 +170,22 @@ private slots:
     }
 
 #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
+    void proseBeforeCodePreservesOnlyExplicitBlankLines()
+    {
+        for (int breaks : {1, 2}) {
+            MessageContentWidget widget;
+            widget.setMessage(QStringLiteral("**Line A**") + QString(breaks, '\n')
+                              + QStringLiteral("```cpp\na\n\nb\n```"));
+            showAndSettle(widget, QSize(480, 320));
+            auto* prose = widget.findChild<QTextBrowser*>(QStringLiteral("messageRichText"));
+            auto* code = widget.findChild<QPlainTextEdit*>(QStringLiteral("messageCodeBlock"));
+            QVERIFY(prose && code);
+            QCOMPARE(prose->document()->blockCount(), 1);
+            QCOMPARE(prose->toPlainText(), breaks == 1 ? QStringLiteral("Line A") : QStringLiteral("Line A\n"));
+            QCOMPARE(code->toPlainText(), QStringLiteral("a\n\nb"));
+        }
+    }
+
     void blankLinesCollapseOnlyInProse()
     {
         MessageContentWidget widget;

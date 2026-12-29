@@ -69,6 +69,7 @@
 #include "chat-area/BookmarkBar.h"
 #include "chat-area/ChannelHeaderTextLabel.h"
 #include "chat-area/post/MessageContentWidget.h"
+#include <QLayout>
 #include <QPlainTextEdit>
 #include <QTextBrowser>
 #include <QToolButton>
@@ -152,6 +153,9 @@ private slots:
         QVERIFY(code->findChild<QToolButton*>("codeBlockCopy"));
         auto* prose = preview->findChild<QTextBrowser*>("messageRichText");
         QVERIFY(prose && !prose->openLinks() && !prose->openExternalLinks());
+        QTRY_VERIFY(prose->isVisible() && code->isVisible());
+        QTRY_VERIFY(code->y() - prose->geometry().bottom() - 1 <= preview->layout()->spacing());
+        QCOMPARE(prose->document()->blockCount(), 1);
         auto ref = prose->document()->find("~channel-a");
         QVERIFY(!ref.isNull());
         ref.setPosition(ref.selectionStart() + 2);
