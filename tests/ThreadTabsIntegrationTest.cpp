@@ -76,7 +76,6 @@
 #include "ui/ApplicationAppearance.h"
 #include "ui/DocumentTabBar.h"
 #include <QProxyStyle>
-#include <QStyleOptionTab>
 #include <QStyleOptionTabWidgetFrame>
 #include "ui/ThemeIconWidgets.h"
 #include "backend/ConversationsManager.h"
@@ -2287,18 +2286,32 @@ private slots:
                     // hit area around the cross. Measure a non-elided title.
                     const int oldMinimum = tabs->minimumWidth();
                     tabs->setMinimumWidth(tabs->sizeHint().width());
-                    QStyleOptionTab option;
-                    option.initFrom(tabs);
-                    option.shape = tabs->shape();
-                    option.rect = tabs->tabRect(0);
-                    option.rightButtonSize = inserted->size();
-                    const auto label = tabs->style()->subElementRect(QStyle::SE_TabBarTabText, &option, tabs);
-                    const int title = tabs->fontMetrics().horizontalAdvance(tabs->tabText(0));
+                    const auto rect = tabs->tabRect(0);
+                    const auto saved = tabs->palette();
+                    const auto before = tabs->grab(rect).toImage();
+                    auto accent = saved;
+                    for (auto role : {QPalette::PlaceholderText, QPalette::WindowText, QPalette::ButtonText})
+                        accent.setColor(role, Qt::red);
+                    tabs->setPalette(accent);
+                    const auto after = tabs->grab(rect).toImage();
+                    tabs->setPalette(saved);
+                    const auto scale = before.devicePixelRatio();
+                    const auto button = inserted->geometry().translated(-rect.topLeft());
+                    QRect ink;
+                    for (int x = 0; x < qRound(button.left() * scale); ++x) {
+                        for (int y = 0; y < before.height(); ++y) {
+                            if (before.pixel(x, y) != after.pixel(x, y))
+                                ink |= QRect(x, y, 1, 1);
+                        }
+                    }
+                    QVERIFY(!ink.isEmpty());
                     const int mark = inserted->fontMetrics().tightBoundingRect(inserted->text()).width();
-                    const int leading = label.left() - option.rect.left() + (label.width() - title) / 2;
-                    const int trailing = option.rect.right() - inserted->geometry().right()
-                        + (inserted->width() - mark) / 2;
+                    const int inset = (button.width() - mark) / 2;
+                    const int leading = qRound(ink.left() / scale);
+                    const int trailing = rect.width() - 1 - button.right() + inset;
+                    const int gap = button.left() + inset - qRound((ink.right() + 1) / scale);
                     QVERIFY(qAbs(leading - trailing) <= 3);
+                    QVERIFY(gap > 0 && gap < trailing);
                     tabs->setMinimumWidth(oldMinimum);
                 }
                 tabs->removeTab(0);

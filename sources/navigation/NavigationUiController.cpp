@@ -82,18 +82,6 @@ public:
     explicit NavigationTabBar(QWidget* parent) : DocumentTabBar(Area::Navigation, parent) {}
 
 protected:
-    QSize tabSizeHint(int index) const override
-    {
-        auto size = QTabBar::tabSizeHint(index);
-        if (auto* close = qobject_cast<QToolButton*>(tabButton(index, QTabBar::RightSide))) {
-            // Qt centers the label in the space left by the button. Balance
-            // the inset from the edge of the button to the visible cross.
-            const int ink = fontMetrics().tightBoundingRect(close->text()).width();
-            size.rwidth() += qMax(0, close->width() - ink);
-        }
-        return size;
-    }
-
     void changeEvent(QEvent* event) override
     {
         // QTabBar measures its side widgets during the style/font refresh.

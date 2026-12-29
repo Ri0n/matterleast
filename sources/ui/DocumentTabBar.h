@@ -12,8 +12,9 @@ public:
     DocumentTabBar(Area area, QWidget* parent);
     QSize sizeHint() const override;
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 protected:
+    QSize tabSizeHint(int index) const override;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     void initStyleOption(QStyleOptionTab* option, int index) const override;
 #endif
 

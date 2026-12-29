@@ -28,6 +28,7 @@
 #include <QStyleOptionMenuItem>
 #include <QTimer>
 #include <QTreeView>
+#include <QToolButton>
 
 namespace Mattermost {
 namespace {
@@ -90,9 +91,21 @@ public:
     }
 };
 
-// Leave the complete tab, including overlap and hover feedback, to Qt.
-void prepareDocumentTab(QStyleOptionTab& tab, bool navigation)
+// QTabBar and QCommonStyle reserve four pixels beside a non-empty side
+// item. Use the smallest leading slot in the label layout only, so the
+// style doesn't add another button's margins to the tab size hint.
+constexpr int TitleInset = 1 + 4;
+
+void prepareDocumentTab(QStyleOptionTab& tab, bool navigation, const QWidget* bar)
 {
+    if (navigation && !tab.rightButtonSize.isEmpty() && tab.leftButtonSize.isEmpty()) {
+        tab.leftButtonSize = QSize(1, 1);
+        // QTabBar has already elided the title. Give the inset back if
+        // the style needs that space to fit the remaining text.
+        const auto label = bar->style()->subElementRect(QStyle::SE_TabBarTabText, &tab, bar);
+        if (label.width() < tab.fontMetrics.size(Qt::TextShowMnemonic, tab.text).width())
+            tab.leftButtonSize = QSize();
+    }
     // QTabBar sets HasFrame for any QTabWidget parent. Document mode
     // has no pane frame. Fusion otherwise joins the tab to a lightened
     // Button brush instead of the toolbar's Window, even in Native.
@@ -124,7 +137,7 @@ public:
         const auto* tab = element == CE_TabBarTab ? qstyleoption_cast<const QStyleOptionTab*>(option) : nullptr;
         if (tab && widget) {
             QStyleOptionTab tinted(*tab);
-            prepareDocumentTab(tinted, widget->property(NavigationTabs).toBool());
+            prepareDocumentTab(tinted, widget->property(NavigationTabs).toBool(), widget);
             QProxyStyle::drawControl(element, &tinted, painter, widget);
             return;
         }
@@ -377,6 +390,20 @@ DocumentTabBar::DocumentTabBar(Area area, QWidget* parent)
 #endif
 }
 
+QSize DocumentTabBar::tabSizeHint(int index) const
+{
+    auto size = QTabBar::tabSizeHint(index);
+    if (area_ == Area::Navigation) {
+        if (auto* close = qobject_cast<QToolButton*>(tabButton(index, RightSide))) {
+            // Put more of the breathing room before the title instead of
+            // splitting it evenly between the outer edge and the cross.
+            const int ink = fontMetrics().tightBoundingRect(close->text()).width();
+            size.rwidth() += qMax(0, close->width() - ink - TitleInset);
+        }
+    }
+    return size;
+}
+
 QSize DocumentTabBar::sizeHint() const
 {
     auto size = QTabBar::sizeHint();
@@ -398,7 +425,7 @@ QSize DocumentTabBar::sizeHint() const
 void DocumentTabBar::initStyleOption(QStyleOptionTab* option, int index) const
 {
     QTabBar::initStyleOption(option, index);
-    prepareDocumentTab(*option, area_ == Area::Navigation);
+    prepareDocumentTab(*option, area_ == Area::Navigation, this);
 }
 #endif
 
