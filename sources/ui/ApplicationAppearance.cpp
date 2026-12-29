@@ -95,41 +95,50 @@ class DocumentTabStyle final : public QProxyStyle
 public:
     using QProxyStyle::QProxyStyle;
 
-    void drawPrimitive(PrimitiveElement element, const QStyleOption* option, QPainter* painter,
-                       const QWidget* widget) const override
-    {
-        if (element == PE_FrameTabBarBase && widget) {
-            // Qt paints the base first, including the space beyond the last tab.
-            painter->fillRect(0, widget->height() - 1, widget->width(), 1, option->palette.brush(QPalette::Mid));
-            return;
-        }
-        QProxyStyle::drawPrimitive(element, option, painter, widget);
-    }
-
     void drawControl(ControlElement element, const QStyleOption* option, QPainter* painter,
                      const QWidget* widget) const override
     {
-        if (element == CE_TabBarTab) {
+        if (element == CE_TabBarTab && documentHeaderRole() != QPalette::Window) {
             if (const auto* tab = qstyleoption_cast<const QStyleOptionTab*>(option)) {
-                QStyleOptionTab label(*tab);
-                const bool active = tab->state.testFlag(State_Selected);
-                const auto role = active ? documentHeaderRole() : QPalette::Base;
-                const QRect rect = tab->rect;
-                const auto background = tab->palette.brush(role);
-                // Only the active tab covers the divider and joins its header.
-                const QRect body = rect.adjusted(0, 0, 0, active ? 0 : -1);
-                painter->fillRect(body, background);
-                if (!active && tab->selectedPosition != QStyleOptionTab::NextIsSelected
-                    && (tab->position == QStyleOptionTab::Beginning || tab->position == QStyleOptionTab::Middle)) {
-                    const int x = tab->direction == Qt::RightToLeft ? body.left() : body.right();
-                    painter->fillRect(x, body.top(), 1, body.height(), tab->palette.brush(QPalette::Mid));
+                QStyleOptionTab tinted(*tab);
+                const bool selected = tab->state.testFlag(State_Selected);
+                const auto background = tab->palette.brush(selected ? QPalette::ToolTipBase : QPalette::Base);
+                if (!selected) {
+                    tinted.palette.setBrush(QPalette::Window, background);
+                    tinted.palette.setBrush(QPalette::Button, background);
+                    if (widget && widget->objectName() == QLatin1String("navigationTabs")
+                        && tab->state.testFlag(State_Enabled)) {
+                        const auto subtext = tab->palette.brush(QPalette::PlaceholderText);
+                        tinted.palette.setBrush(QPalette::WindowText, subtext);
+                        tinted.palette.setBrush(QPalette::ButtonText, subtext);
+                    }
+                    if ((tab->state & (State_MouseOver | State_Sunken)) || !(tab->state & State_Enabled)) {
+                        QProxyStyle::drawControl(element, &tinted, painter, widget);
+                        return;
+                    }
                 }
-                if (role == QPalette::ToolTipBase) {
+
+                // Keep Qt's outline and Fusion's inner highlight around the exact scheme fill.
+                QProxyStyle::drawControl(CE_TabBarTabShape, &tinted, painter, widget);
+                const bool fusion = baseStyle()->objectName() == QLatin1String("fusion");
+                const int inset = fusion ? 2 : qMax(1, pixelMetric(PM_DefaultFrameWidth, tab, widget));
+                QRect body = tab->rect.adjusted(inset, inset, -inset, 0);
+                // Fusion extends the shape into its physical right neighbour.
+                const auto rightmost = tab->direction == Qt::RightToLeft
+                    ? QStyleOptionTab::Beginning : QStyleOptionTab::End;
+                if (fusion && tab->position != rightmost && tab->position != QStyleOptionTab::OnlyOneTab)
+                    body.adjust(0, 0, pixelMetric(PM_TabBarTabOverlap, tab, widget), 0);
+
+                if (selected) {
                     const auto text = tab->palette.brush(QPalette::ToolTipText);
-                    label.palette.setBrush(QPalette::WindowText, text);
-                    label.palette.setBrush(QPalette::ButtonText, text);
+                    tinted.palette.setBrush(QPalette::WindowText, text);
+                    tinted.palette.setBrush(QPalette::ButtonText, text);
+                } else {
+                    body.adjust(0, pixelMetric(PM_TabBarTabShiftVertical, tab, widget),
+                                0, -pixelMetric(PM_TabBarBaseOverlap, tab, widget));
                 }
-                QProxyStyle::drawControl(CE_TabBarTabLabel, &label, painter, widget);
+                painter->fillRect(body, background);
+                QProxyStyle::drawControl(CE_TabBarTabLabel, &tinted, painter, widget);
                 return;
             }
         }
@@ -373,7 +382,6 @@ void styleDocumentTabs(QTabBar* bar)
         documentTabs = new DocumentTabStyle(qApp->style()->objectName());
         documentTabs->setParent(qApp);
     }
-    bar->setDrawBase(true);
     bar->setStyle(documentTabs);
 }
 

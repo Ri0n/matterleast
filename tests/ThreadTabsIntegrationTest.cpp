@@ -73,6 +73,7 @@
 #include "backend/FollowingModel.h"
 #include "backend/ThreadFollowService.h"
 #include "application/ThreadFollowModel.h"
+#include "ui/ApplicationAppearance.h"
 #include "ui/ThemeIconWidgets.h"
 #include "backend/ConversationsManager.h"
 #include "channel-tree/SidebarUnreadPreview.h"
@@ -718,36 +719,46 @@ bool attachSnapshotFixture(MainWindow& window, Account& account)
 class ThreadTabsIntegrationTest : public QObject
 {
     Q_OBJECT
-    static void checkTabBackgrounds(QTabBar* bar, const AppearancePalette& colors, const QColor& activeColor)
+    static void checkTabFills(QTabBar* bar, QWidget* header, const QColor& expected, const QColor& surface)
     {
         QVERIFY(bar->isVisible());
-        QVERIFY(bar->count() >= 2);
-        QVERIFY(bar->drawBase());
+        QVERIFY(header->isVisible());
+        const auto row = header->grab(QRect(0, 0, header->width(), 1)).toImage();
+        const auto fill = row.pixelColor(row.width() / 2, 0);
+        QCOMPARE(fill, expected);
+        QCOMPARE(row.pixelColor(0, 0), expected);
+        QEvent leave(QEvent::Leave);
+        QApplication::sendEvent(bar, &leave);
         const auto pixels = bar->grab().toImage();
-        for (int i = 0; i < bar->count(); ++i) {
-            const auto rect = bar->tabRect(i);
-            QVERIFY(bar->rect().contains(rect.center()));
-            const bool rtl = bar->layoutDirection() == Qt::RightToLeft;
-            const auto pixel = [&](int offset) {
-                const int x = rtl ? rect.left() + offset : rect.right() - offset;
-                return pixels.pixelColor(QPoint(x, rect.center().y()) * pixels.devicePixelRatio());
-            };
-            const bool active = i == bar->currentIndex();
-            const auto background = active ? activeColor : colors.surface;
-            const bool separator = !active && i + 1 < bar->count() && i + 1 != bar->currentIndex();
-            QCOMPARE(pixel(0), separator ? colors.divider : background);
-            QCOMPARE(pixel(1), background);
-            QCOMPARE(pixel(rect.width() - 1), background);
-            const auto middle = [&](int y) {
-                return pixels.pixelColor(QPoint(rect.center().x(), y) * pixels.devicePixelRatio());
-            };
-            QCOMPARE(middle(rect.top()), background);
-            QCOMPARE(middle(rect.bottom() - 1), background);
-            QCOMPARE(middle(rect.bottom()), active ? background : colors.divider);
+        const auto rect = bar->tabRect(bar->currentIndex());
+        // Sample above and below the label, away from the outline and side buttons.
+        for (int y : {rect.top() + 3, rect.bottom() - 3}) {
+            const QPoint point(rect.center().x(), y);
+            QVERIFY(bar->rect().contains(point));
+            QCOMPARE(pixels.pixelColor(point * pixels.devicePixelRatio()), fill);
         }
-        const int x = bar->layoutDirection() == Qt::RightToLeft ? 2 : bar->width() - 3;
-        if (bar->tabAt(QPoint(x, bar->height() / 2)) < 0)
-            QCOMPARE(pixels.pixelColor(QPoint(x, bar->height() - 1) * pixels.devicePixelRatio()), colors.divider);
+        for (int i = 0; i < bar->count(); ++i) {
+            if (i == bar->currentIndex())
+                continue;
+            const auto inactive = bar->tabRect(i);
+            const QPoint sample(inactive.left() + 5, inactive.bottom() - 4);
+            QVERIFY(bar->rect().contains(sample));
+            QCOMPARE(pixels.pixelColor(sample * pixels.devicePixelRatio()), surface);
+        }
+        // A subtext-only change must affect just the inactive navigation labels.
+        const auto saved = bar->palette();
+        auto changed = saved;
+        changed.setColor(QPalette::PlaceholderText, QColor("#da2772"));
+        bar->setPalette(changed);
+        const auto recolored = bar->grab().toImage();
+        bar->setPalette(saved);
+        for (int i = 0; i < bar->count(); ++i) {
+            const auto area = bar->tabRect(i);
+            const auto scale = pixels.devicePixelRatio();
+            const QRect crop(area.topLeft() * scale, area.size() * scale);
+            QCOMPARE(pixels.copy(crop) != recolored.copy(crop),
+                     i != bar->currentIndex() && bar->objectName() == QStringLiteral("navigationTabs"));
+        }
     }
 
     static void checkChatHeader(ChatArea* area, const QColor& color)
@@ -5345,6 +5356,8 @@ private slots:
         QVERIFY(menu && search);
         // Simulate a menu-indicator stylesheet retaining the previous palette.
         menu->setPalette(lavender);
+        // Keep both labels visible on small high-DPI test screens.
+        tabs->setMinimumWidth(tabs->sizeHint().width());
         for (const auto& scheme : {QStringLiteral("forest"), QStringLiteral("twilight"),
                                    QStringLiteral("lavender")}) {
             qApp->setProperty(schemeKey, scheme);
@@ -5352,7 +5365,7 @@ private slots:
             const auto expected = colors.widgetPalette();
             QApplication::setPalette(expected);
             QCoreApplication::processEvents();
-            checkTabBackgrounds(tabs, colors, colors.header);
+            checkTabFills(tabs, tabbed, colors.header, colors.surface);
             checkChatHeader(tabbed, colors.header);
             checkChatHeader(docked, colors.header);
             const auto checkHeaderIcon = [&](QToolButton* button, const QString& path) {
@@ -7826,6 +7839,56 @@ private slots:
         QTRY_VERIFY(publicPage->isVisible());
     }
 
+    void selectedTabKeepsFusionOutline()
+    {
+        if (qApp->style()->objectName() != QLatin1String("fusion"))
+            QSKIP("Fusion-specific tab overlap");
+        const char* key = "_matterleast_effectiveColorScheme";
+        const auto restore = qScopeGuard([key, saved = qApp->property(key)] { qApp->setProperty(key, saved); });
+        QTabBar reference, themed;
+        for (auto* bar : {&reference, &themed}) {
+            bar->setDocumentMode(true);
+            bar->resize(300, 36);
+            for (const auto& label : {QStringLiteral("A"), QStringLiteral("B"), QStringLiteral("C")})
+                bar->addTab(label);
+        }
+        styleDocumentTabs(&themed);
+        for (const auto& scheme : {QStringLiteral("light"), QStringLiteral("dark")}) {
+            qApp->setProperty(key, scheme);
+            const auto palette = AppearancePalette::forScheme(scheme).widgetPalette();
+            for (auto direction : {Qt::LeftToRight, Qt::RightToLeft}) {
+                for (int index = 0; index < themed.count(); ++index) {
+                    for (auto* bar : {&reference, &themed}) {
+                        bar->setPalette(palette);
+                        bar->setLayoutDirection(direction);
+                        bar->setCurrentIndex(index);
+                    }
+                    const auto original = reference.grab().toImage();
+                    const auto actual = themed.grab().toImage();
+                    const auto rect = reference.tabRect(index);
+                    QCOMPARE(themed.tabRect(index), rect);
+                    const auto scale = actual.devicePixelRatio();
+                    for (int offset : {0, 1}) {
+                        const QPoint top(rect.center().x(), rect.top() + offset);
+                        QCOMPARE(actual.pixelColor(top * scale), original.pixelColor(top * scale));
+                    }
+                    const int y = rect.center().y();
+                    const bool hasNeighbour = reference.tabAt(QPoint(rect.right() + 1, y)) >= 0;
+                    const int right = rect.right() + (hasNeighbour ? 1 : 0);
+                    for (int x : {rect.left(), right}) {
+                        const int step = x == right ? -1 : 1;
+                        for (int offset : {0, 1}) {
+                            const QPoint edge(x + step * offset, y);
+                            QCOMPARE(actual.pixelColor(edge * scale), original.pixelColor(edge * scale));
+                        }
+                        const QPoint inside(x + 2 * step, y);
+                        QCOMPARE(actual.pixelColor(inside * scale), palette.color(QPalette::ToolTipBase));
+                    }
+                }
+            }
+        }
+    }
+
     void sidebarBackgroundFollowsScheme()
     {
         const char* key = "_matterleast_effectiveColorScheme";
@@ -7845,8 +7908,6 @@ private slots:
         auto* tabs = window.findChild<QTabWidget*>("sidebarTabs");
         auto* activityPage = window.findChild<QWidget*>("unreadSidebarPage");
         QVERIFY(tabs && activityPage);
-        if (tabs->count() == 2)
-            tabs->insertTab(0, new QWidget(tabs), QStringLiteral("A"));
         window.resize(900, 600);
         window.show();
         for (const QString& scheme : {QStringLiteral("light"), QStringLiteral("lavender"),
@@ -7882,15 +7943,13 @@ private slots:
                 QTRY_VERIFY(viewport->isVisible());
                 if (scheme != QStringLiteral("default")) {
                     tabs->setLayoutDirection(viewport == tree->viewport() ? Qt::LeftToRight : Qt::RightToLeft);
-                    QTRY_COMPARE(tabs->tabBar()->palette().color(QPalette::ToolTipBase), colors.sidebarHeader);
-                    checkTabBackgrounds(tabs->tabBar(), colors, colors.sidebarHeader);
                     auto* toolbar = window.findChild<QWidget*>(viewport == tree->viewport()
                         ? QStringLiteral("teamToolbar") : QStringLiteral("activityFilterToolbar"));
                     QVERIFY(toolbar && toolbar->isVisible());
                     QTRY_COMPARE(toolbar->palette().color(toolbar->backgroundRole()), colors.sidebarHeader);
+                    checkTabFills(tabs->tabBar(), toolbar, colors.sidebarHeader, colors.surface);
                     const auto strip = toolbar->grab().toImage();
                     QCOMPARE(strip.pixelColor(0, strip.height() / 2), colors.sidebarHeader);
-                    QCOMPARE(strip.pixelColor(strip.width() / 2, 0), colors.sidebarHeader);
                 }
                 const auto image = window.grab().toImage();
                 for (int x : {0, list->width() / 2, list->width() - 1}) {
@@ -7899,10 +7958,6 @@ private slots:
                     const auto point = list->mapTo(&window, QPoint(x, list->height() / 2));
                     QCOMPARE(image.pixelColor(point * image.devicePixelRatio()), expected);
                 }
-            }
-            if (scheme != QStringLiteral("default")) {
-                tabs->setCurrentIndex(0);
-                checkTabBackgrounds(tabs->tabBar(), colors, colors.sidebarHeader);
             }
             int buttonWidth = 0;
             for (auto* shortcut : bar->findChildren<QPushButton*>())
@@ -7940,7 +7995,7 @@ private slots:
         qApp->setProperty(key, QStringLiteral("custom-alternate"));
         mapping->setValue(QStringLiteral("custom-alternate"));
         QTRY_COMPARE(filters->palette().color(filters->backgroundRole()), alternate.sidebarHeader);
-        checkTabBackgrounds(tabs->tabBar(), alternate, alternate.sidebarHeader);
+        checkTabFills(tabs->tabBar(), filters, alternate.sidebarHeader, alternate.surface);
         QCOMPARE(tree->viewport()->palette().color(QPalette::Base), alternate.sidebarBackground);
         QTRY_COMPARE(activity->viewport()->palette().color(QPalette::Base), alternate.sidebarBackground);
     }

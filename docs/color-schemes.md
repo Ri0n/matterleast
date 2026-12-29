@@ -112,14 +112,17 @@ media controls retain a translucent surface beneath the interaction tint.
 
 ## Desktop backgrounds
 
-Channel and thread headers and the active navigation tab use **Header**.
-The active sidebar tab and the Channels and Activity toolbars use **Sidebar header**.
+Channel and thread headers and the selected navigation tab use **Header**.
+The selected sidebar tab and the Channels and Activity toolbars use **Sidebar header**.
 Built-ins and older schemes without `colors.sidebarHeader` default to **Header**.
-Inactive tabs use **Surface** with a one-pixel **Divider** between adjacent
-inactive tabs. The same one-pixel **Divider** runs beneath inactive tabs and
-unused tab bar space. The active tab is borderless and joins its header directly. A separate
-divider sits beneath each sidebar toolbar. Native uses Window for headers,
-Base for inactive tabs and Mid for dividers. Qt owns tab layout and labels.
+For themed tabs, the selected interior uses the exact header fill without
+style shading. Qt draws the outline, corners and inner highlight with the
+normal tab palette. The fill preserves Fusion’s highlight along the top
+and both sides, accounting for overlap with the tab on its right. Resting
+inactive tabs in both panes use the exact **Surface** fill. Inactive
+navigation labels use the subtext color (**Placeholder**), while sidebar
+labels retain **Text**. Qt paints hover, pressed and disabled feedback.
+Native keeps the system tab appearance and uses Window for headers. A separate **Divider** sits beneath each sidebar toolbar.
 
 The sidebar account row, shortcut footer and composer use the inherited
 `QPalette::Window` brush. Only the scrolling viewports of Channels and
