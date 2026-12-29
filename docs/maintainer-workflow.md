@@ -390,8 +390,10 @@ pinned key restrict the URL to the expected GitHub release asset. An APK-only
 backfill that changes published bytes requires re-promoting the stable feed.
 
 ### Native update integration
-Run the Native update integration workflow on a branch to exercise the production
-controllers against the temporary signed HTTPS feed in `tests/update-smoke`.
+Pull requests matching the workflow path filters run only the Android probe.
+To test macOS, manually dispatch Native update integration on the target branch.
+Manual runs exercise both controllers against the temporary signed HTTPS feed
+in `tests/update-smoke`.
 The Android 15 emulator uses the system installer for cancellation and upgrade.
 The Mac runner (Intel by default, Apple Silicon via workflow dispatch) stages two DMGs in separate writable directories and
 checks both a confirmed launch and rollback after an early process exit.
