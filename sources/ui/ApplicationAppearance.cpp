@@ -90,10 +90,14 @@ public:
     }
 };
 
-// Change only the option palette. The style owns the whole tab including
-// overlap, rounded corners, hover feedback and the join with the base.
-void applyTabPalette(QStyleOptionTab& tab, bool navigation)
+// Leave the complete tab, including overlap and hover feedback, to Qt.
+void prepareDocumentTab(QStyleOptionTab& tab, bool navigation)
 {
+    // QTabBar sets HasFrame for any QTabWidget parent. Document mode
+    // has no pane frame. Fusion otherwise joins the tab to a lightened
+    // Button brush instead of the toolbar's Window, even in Native.
+    if (tab.documentMode)
+        tab.features.setFlag(QStyleOptionTab::HasFrame, false);
     if (documentHeaderRole() == QPalette::Window)
         return;
     const bool selected = tab.state.testFlag(QStyle::State_Selected);
@@ -120,7 +124,7 @@ public:
         const auto* tab = element == CE_TabBarTab ? qstyleoption_cast<const QStyleOptionTab*>(option) : nullptr;
         if (tab && widget) {
             QStyleOptionTab tinted(*tab);
-            applyTabPalette(tinted, widget->property(NavigationTabs).toBool());
+            prepareDocumentTab(tinted, widget->property(NavigationTabs).toBool());
             QProxyStyle::drawControl(element, &tinted, painter, widget);
             return;
         }
@@ -394,7 +398,7 @@ QSize DocumentTabBar::sizeHint() const
 void DocumentTabBar::initStyleOption(QStyleOptionTab* option, int index) const
 {
     QTabBar::initStyleOption(option, index);
-    applyTabPalette(*option, area_ == Area::Navigation);
+    prepareDocumentTab(*option, area_ == Area::Navigation);
 }
 #endif
 

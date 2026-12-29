@@ -742,8 +742,17 @@ class ThreadTabsIntegrationTest : public QObject
         const auto fill = row.pixelColor(row.width() / 2, 0);
         QCOMPARE(fill, expected);
         QCOMPARE(row.pixelColor(0, 0), expected);
-        QCOMPARE(bar->palette().color(QPalette::ToolTipBase), expected);
+        QCOMPARE(bar->palette().color(documentHeaderRole()), expected);
         QCOMPARE(bar->palette().color(QPalette::Base), surface);
+        // Fusion shades the tab but the edge joining the header must
+        // use the header brush, even for the unmodified system palette.
+        if (qApp->style()->objectName() == QLatin1String("fusion")) {
+            const auto pixels = bar->grab().toImage();
+            const auto rect = bar->tabRect(bar->currentIndex()).intersected(bar->rect());
+            QVERIFY(!rect.isEmpty());
+            const int x = qRound(rect.center().x() * pixels.devicePixelRatio());
+            QCOMPARE(pixels.pixelColor(x, pixels.height() - 1), fill);
+        }
         QVERIFY(bar->drawBase());
         QVERIFY(bar->styleSheet().isEmpty());
     }
@@ -8009,7 +8018,8 @@ private slots:
         window.show();
         for (const QString& scheme : {QStringLiteral("light"), QStringLiteral("lavender"),
                                       QStringLiteral("sandstone"), QStringLiteral("lagoon"),
-                                      QStringLiteral("nordic"), QStringLiteral("dark"), QStringLiteral("default")}) {
+                                      QStringLiteral("nordic"), QStringLiteral("twilight"),
+                                      QStringLiteral("dark"), QStringLiteral("default")}) {
             qApp->setProperty(key, scheme);
             const auto colors = AppearancePalette::forScheme(scheme);
             auto palette = colors.widgetPalette();
@@ -8038,17 +8048,17 @@ private slots:
                 else
                     tabs->setCurrentWidget(activityPage);
                 QTRY_VERIFY(viewport->isVisible());
-                if (scheme != QStringLiteral("default")) {
-                    tabs->setLayoutDirection(viewport == tree->viewport() ? Qt::LeftToRight : Qt::RightToLeft);
-                    auto* toolbar = window.findChild<QWidget*>(viewport == tree->viewport()
-                        ? QStringLiteral("teamToolbar") : QStringLiteral("activityFilterToolbar"));
-                    QVERIFY(toolbar && toolbar->isVisible());
-                    QTRY_COMPARE(toolbar->palette().color(toolbar->backgroundRole()), colors.sidebarHeader);
-                    QTRY_COMPARE(tabs->tabBar()->palette().color(QPalette::ToolTipBase), colors.window);
-                    checkTabPalette(tabs->tabBar(), toolbar, colors.sidebarHeader, colors.surface);
-                    const auto strip = toolbar->grab().toImage();
-                    QCOMPARE(strip.pixelColor(0, strip.height() / 2), colors.sidebarHeader);
-                }
+                tabs->setLayoutDirection(viewport == tree->viewport() ? Qt::LeftToRight : Qt::RightToLeft);
+                auto* toolbar = window.findChild<QWidget*>(viewport == tree->viewport()
+                    ? QStringLiteral("teamToolbar") : QStringLiteral("activityFilterToolbar"));
+                QVERIFY(toolbar && toolbar->isVisible());
+                const auto header = scheme == QStringLiteral("default")
+                    ? palette.color(QPalette::Window) : colors.sidebarHeader;
+                QTRY_COMPARE(toolbar->palette().color(toolbar->backgroundRole()), header);
+                QTRY_COMPARE(tabs->tabBar()->palette().color(documentHeaderRole()), header);
+                checkTabPalette(tabs->tabBar(), toolbar, header, palette.color(QPalette::Base));
+                const auto strip = toolbar->grab().toImage();
+                QCOMPARE(strip.pixelColor(0, strip.height() / 2), header);
                 const auto image = window.grab().toImage();
                 for (int x : {0, list->width() / 2, list->width() - 1}) {
                     const auto line = list->mapTo(&window, QPoint(x, -1));

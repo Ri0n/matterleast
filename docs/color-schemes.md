@@ -123,7 +123,10 @@ system palette and uses Window for headers. Qt paints the complete tabs,
 including shading, hover feedback, overlap and outlines. Do not overpaint
 the interior with a rectangle. The standalone navigation bar uses the
 height from SE_TabWidgetTabBar so styles such as Breeze have room for
-the base line. The sidebar already gets this geometry from QTabWidget.
+the baseline. The sidebar already gets this geometry from QTabWidget.
+Document mode has no pane frame. Clear HasFrame on the tab option even
+in Native so Fusion joins the selected tab to the toolbar using Window
+instead of the shaded panel color derived from Button.
 A separate **Divider** sits beneath each sidebar toolbar.
 
 The sidebar account row, shortcut footer and composer use the inherited
