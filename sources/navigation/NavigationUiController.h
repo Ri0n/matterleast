@@ -151,7 +151,7 @@ private:
     int appendNavigationTab(const Location& location,
                             bool deferVisibility = false);
     void ensureInitialTab();
-    void refreshTabBarVisibility();
+    void refreshTabBarVisibility(bool allowTabs = true);
     void setNavigationTabTitle(int index, const QString& title);
     void refreshTabUnreadVisual(const QString& accountId, const QString& channelId);
     void refreshAllTabUnreadVisuals(const QString& accountId);

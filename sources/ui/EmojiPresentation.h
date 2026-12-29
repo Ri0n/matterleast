@@ -222,7 +222,7 @@ inline void apply(QTextDocument& document, Mode mode,
 }
 
 inline QString normalizeHtml(const QString& html, const QFont& font, Mode mode,
-                             const EmojiRegistry* registry = nullptr)
+                             const EmojiRegistry* registry = nullptr, int imageExtent = 0)
 {
     static const QRegularExpression imageExpression(
         QStringLiteral(R"(<img\b[^>]*>)"),
@@ -255,7 +255,8 @@ inline QString normalizeHtml(const QString& html, const QFont& font, Mode mode,
         const QRegularExpressionMatch sourceMatch = sourceExpression.match(tag);
         if (sourceMatch.hasMatch() && registry
             && registry->isCustomEmojiPath(sourceMatch.captured(1))) {
-            const QSize size = imageSize(sourceMatch.captured(1), font, mode);
+            const QSize size = imageSize(sourceMatch.captured(1), imageExtent > 0 ? imageExtent : extent(font, mode),
+                                         mode == Mode::Jumbo);
             // QLabel's rich-text document is private; substitute a temporary,
             // smoothly rasterized thumbnail into the rendered HTML instead.
             const QString smoothed = EmojiRaster::smoothedUrl(

@@ -238,6 +238,10 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Contiguous header layout</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="153"/>
         <source>Profile avatar size</source>
         <translation type="unfinished"></translation>

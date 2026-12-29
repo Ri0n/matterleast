@@ -1,3 +1,4 @@
+#include <QTabBar>
 #include <QtTest>
 
 #include <QEvent>
@@ -3341,7 +3342,7 @@ private slots:
                 QString details = QStringLiteral("sidebar range %1..%2, initial %3, requested %4, actual %5")
                     .arg(minimum).arg(maximum).arg(initialWidth).arg(target)
                     .arg(sidebar->sizes().at(0));
-                for (const auto* name : {"lefttop_frame", "usericon_label", "usernameLabel", "statusLabel",
+                for (const auto* name : {"lefttop_frame", "usericon_label", "statusLabel",
                                          "searchButton", "toolButton", "sidebarTabs", "teamToolbar",
                                          "teamButtonScrollArea", "serversSidebarPage", "unreadSidebarPage"}) {
                     if (auto* child = sidebar->findChild<QWidget*>(QString::fromLatin1(name)))
@@ -3360,14 +3361,27 @@ private slots:
             auto* activity = window.findChild<QWidget*>(QStringLiteral("unreadSidebarPage"));
             QVERIFY(status && tabs && activity);
             QVERIFY(status->isVisible());
-            QVERIFY(status->toolTip().contains(user->props.customStatus.text));
-            for (const auto* name : {"usericon_label", "navigationBackButton", "navigationForwardButton",
-                                     "searchButton", "toolButton"}) {
+            QVERIFY(status->text().contains(user->props.customStatus.text));
+            options->setValue(TOP_RIGHT_TOOLBAR, true);
+            QCoreApplication::processEvents();
+            QVERIFY(!status->isVisible());
+            auto* avatar = window.findChild<QWidget*>("usericon_label");
+            QVERIFY(avatar && avatar->toolTip().contains(user->props.customStatus.text));
+            auto* strip = window.findChild<QTabBar*>("navigationTabs");
+            QVERIFY(strip);
+            int edge = strip->isVisible() ? strip->mapTo(&window, QPoint()).x() + strip->width() : 0;
+            for (const auto* name : {"searchButton", "navigationBackButton", "navigationForwardButton",
+                                     "toolButton", "usericon_label"}) {
                 const auto* child = window.findChild<QWidget*>(QString::fromLatin1(name));
                 QVERIFY(child && child->isVisible());
+                const auto origin = child->mapTo(&window, QPoint());
+                QVERIFY(origin.x() >= edge);
+                edge = origin.x() + child->width();
                 QVERIFY(child->parentWidget()->rect().contains(child->geometry()));
                 QCOMPARE(child->parentWidget()->childAt(child->geometry().center()), child);
             }
+            options->setValue(TOP_RIGHT_TOOLBAR, false);
+            QCoreApplication::processEvents();
             const QList<QWidget*> filters{
                 activity->findChild<QWidget*>(QStringLiteral("markActivityReadButton")),
                 activity->findChild<QWidget*>(QStringLiteral("unreadFollowingFilter")),

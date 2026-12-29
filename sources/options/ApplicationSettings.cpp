@@ -170,6 +170,8 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
                 QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Bubble")}, {"value", QStringLiteral("bubble")}}}}});
         integer(CHAT_AVATAR_SIZE, QT_TRANSLATE_NOOP("ApplicationSettings", "Chat avatar size (0 to hide)"),
             48, 0, 48, " px", {{"preview", true}, {"presentation", "spinSlider"}, {"objectName", "chatAvatarSize"}});
+        add(TOP_RIGHT_TOOLBAR, QT_TRANSLATE_NOOP("ApplicationSettings", "Contiguous header layout"),
+            "boolean", false, {{"preview", true}, {"objectName", "topRightToolbar"}});
         integer(PROFILE_AVATAR_SIZE, QT_TRANSLATE_NOOP("ApplicationSettings", "Profile avatar size"),
             48, 24, 48, " px", {{"preview", true}, {"presentation", "spinSlider"}, {"objectName", "profileAvatarSize"}});
         add(CHAT_STACK_REACTIONS, QT_TRANSLATE_NOOP("ApplicationSettings", "Show reactions above thread replies"),

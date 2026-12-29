@@ -1040,6 +1040,10 @@
         <translation>Размер аватаров в чате (0 — скрыть)</translation>
     </message>
     <message>
+        <source>Contiguous header layout</source>
+        <translation>Единая шапка окна</translation>
+    </message>
+    <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="153"/>
         <source>Profile avatar size</source>
         <translation>Размер аватара профиля</translation>

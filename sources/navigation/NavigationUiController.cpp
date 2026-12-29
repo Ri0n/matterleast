@@ -33,6 +33,7 @@
 #include <QStackedWidget>
 #include <QStyle>
 #include <QTabBar>
+#include <QStyleOptionTabBarBase>
 #include <QTabWidget>
 #include <QTimer>
 #include <QToolButton>
@@ -314,28 +315,11 @@ void NavigationUiController::setupMainWindow()
 void NavigationUiController::setupSidebarHeader()
 {
     auto* header = window.findChild<QWidget*>(QStringLiteral("lefttop_frame"));
-    auto* searchButton = window.findChild<QToolButton*>(QStringLiteral("searchButton"));
-    auto* username = window.findChild<QLabel*>(QStringLiteral("usernameLabel"));
-    if (username) {
-        username->hide();
-    }
-    // PresenceStatusLabel already hides plain availability (the avatar has a
-    // badge). Keep custom status visible here, including emoji-only content.
-    if (!header || !searchButton) {
-        return;
-    }
-
-    auto* layout = header->findChild<QHBoxLayout*>(QStringLiteral("horizontalLayout"));
-    if (!layout) {
-        return;
-    }
-
     const auto historyButton = [header](const QString& name, const QString& icon,
                                                        const QString& label) {
         auto* button = new ThemeIconButton(header);
         button->setObjectName(name);
         button->setProperty(ThemeIconToolbarProperty, true);
-        sizeInterfaceAction(button, 20, {32, 32});
         button->setProperty(ThemeIconResourceProperty, icon);
         button->setToolTip(label);
         button->setAccessibleName(label);
@@ -347,13 +331,6 @@ void NavigationUiController::setupSidebarHeader()
     backButton = historyButton(QStringLiteral("navigationBackButton"), rtl ? forward : back, tr("Back"));
     //: History navigation, not forwarding a message.
     forwardButton = historyButton(QStringLiteral("navigationForwardButton"), rtl ? back : forward, tr("Forward"));
-
-    int searchIndex = layout->indexOf(searchButton);
-    if (searchIndex < 0) {
-        searchIndex = layout->count();
-    }
-    layout->insertWidget(searchIndex, backButton);
-    layout->insertWidget(searchIndex + 1, forwardButton);
 
     connect(backButton, &QAbstractButton::clicked, this, &NavigationUiController::goBack);
     connect(forwardButton, &QAbstractButton::clicked, this, &NavigationUiController::goForward);
@@ -408,8 +385,85 @@ void NavigationUiController::setupThreadPane()
     navigationTabs->setElideMode(Qt::ElideRight);
     navigationTabs->installEventFilter(this);
     navigationTabs->hide();
-    hostLayout->addWidget(navigationTabs);
+    // Keep the action group outside the scrollable tab strip.
+    class NavigationRow final : public QWidget {
+    public:
+        NavigationRow(QWidget* host, QTabBar* bar, QSplitter* splitter, QWidget* stack)
+            : QWidget(host), tabs(bar), panes(splitter)
+        {
+            stack->installEventFilter(this);
+            auto* option = MLOptions::instance()->optionObject<bool>(TOP_RIGHT_TOOLBAR, false);
+            connect(option, &MLOptionObject::changed, this, [this, stack] { alignRow(stack); });
+            alignRow(stack);
+        }
 
+        void alignRow(QWidget* stack)
+        {
+            const bool compact = MLOptions::instance()->value<bool>(TOP_RIGHT_TOOLBAR, false);
+            const int top = compact ? stack->y() : 0;
+            if (panes->property(ThinSplitter::DividerTopProperty).toInt() == top) return;
+            if (top > 0) setFixedHeight(top);
+            else {
+                setMinimumHeight(0);
+                setMaximumHeight(QWIDGETSIZE_MAX);
+            }
+            panes->setProperty(ThinSplitter::DividerTopProperty, top);
+            if (auto* handle = panes->handle(1)) handle->update();
+        }
+
+    protected:
+        void paintEvent(QPaintEvent*) override
+        {
+            // Continue the native tab base through the toolbar. Leave the
+            // selected tab and its join with the header to QTabBar itself.
+            QStyleOptionTabBarBase base;
+            base.initFrom(tabs);
+            base.shape = tabs->shape();
+            base.documentMode = tabs->documentMode();
+            base.tabBarRect = rect();
+            const int overlap = tabs->style()->pixelMetric(QStyle::PM_TabBarBaseOverlap, &base, tabs);
+            base.rect = QRect(0, height() - overlap, width(), overlap);
+            QPainter painter(this);
+            if (!tabs->isHidden())
+                painter.setClipRegion(QRegion(rect()).subtracted(tabs->geometry()));
+            tabs->style()->drawPrimitive(QStyle::PE_FrameTabBarBase, &base, &painter, tabs);
+        }
+
+        bool eventFilter(QObject* stack, QEvent* event) override
+        {
+            if (event->type() == QEvent::Move || event->type() == QEvent::Show
+                || event->type() == QEvent::Resize) {
+                alignRow(static_cast<QWidget*>(stack));
+            }
+            return false;
+        }
+
+    private:
+        QTabBar* tabs;
+        QSplitter* panes;
+    };
+    auto* row = new NavigationRow(contentHost, navigationTabs, sidebarSplitter, window.channelsPage->parentWidget());
+    auto* rowLayout = new QHBoxLayout(row);
+    rowLayout->setContentsMargins(0, 0, 0, 0);
+    rowLayout->setSpacing(0);
+    navigationTabs->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    rowLayout->addWidget(navigationTabs, 1);
+    rowLayout->addStretch(0);
+    auto* actions = window.findChild<QWidget*>(QStringLiteral("lefttop_frame"));
+    auto* sidebar = static_cast<QVBoxLayout*>(window.channelTabs->parentWidget()->layout());
+    auto* placement = MLOptions::instance()->optionObject<bool>(TOP_RIGHT_TOOLBAR, false);
+    const auto place = [this, row, rowLayout, sidebar, actions, placement] {
+        const bool compact = placement->value().toBool();
+        QPointer<QWidget> focus = QApplication::focusWidget();
+        if (compact) rowLayout->addWidget(actions, 0, Qt::AlignRight);
+        else sidebar->insertWidget(0, actions);
+        row->setVisible(compact || !navigationTabs->isHidden());
+        actions->show();
+        if (focus && actions->isAncestorOf(focus)) focus->setFocus();
+    };
+    connect(placement, &MLOptionObject::changed, row, place);
+    place();
+    hostLayout->addWidget(row);
     // Central navigation and the right thread pane are independent siblings.
     // A channel or thread tab replaces only the left/central surface; it must
     // never hide a docked thread that happens to be open at the same time.
@@ -974,10 +1028,13 @@ void NavigationUiController::ensureInitialTab()
     switchingTabs = false;
 }
 
-void NavigationUiController::refreshTabBarVisibility()
+void NavigationUiController::refreshTabBarVisibility(bool allowTabs)
 {
     if (navigationTabs) {
-        navigationTabs->setVisible(tabModel.shouldShowTabBar());
+        const bool visible = allowTabs && tabModel.shouldShowTabBar();
+        navigationTabs->setVisible(visible);
+        navigationTabs->parentWidget()->setVisible(visible
+            || MLOptions::instance()->value<bool>(TOP_RIGHT_TOOLBAR, false));
     }
 }
 
@@ -1637,7 +1694,7 @@ void NavigationUiController::presentCollection(PostCollectionView* page)
     if (page) recordCollection(page);
     if (!switchingTabs && navigationSurfaceStack && mainStack)
         navigationSurfaceStack->setCurrentWidget(mainStack);
-    if (navigationTabs) navigationTabs->hide();
+    refreshTabBarVisibility(false);
 }
 
 void NavigationUiController::recordCollection(PostCollectionView* page)

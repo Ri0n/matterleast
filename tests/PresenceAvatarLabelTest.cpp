@@ -5,6 +5,7 @@
 #include <QSignalSpy>
 
 #include "ui/BusyIndicator.h"
+#include "ui/AvatarUtils.h"
 #include "ui/PresenceAvatarLabel.h"
 
 using namespace Mattermost;
@@ -50,6 +51,21 @@ private slots:
 
         second.setAnimating(false);
         QVERIFY(!animation.isRunning());
+    }
+
+    void compactProfileBadge()
+    {
+        PresenceAvatarLabel label;
+        label.setObjectName(QStringLiteral("usericon_label"));
+        label.setFixedSize(32, 32);
+        QPixmap avatar(32, 32);
+        avatar.fill(Qt::gray);
+        label.setPixmap(avatar);
+        label.setStatus(QStringLiteral("online"));
+        const auto expected = AvatarUtils::withStatus(avatar, 32, QStringLiteral("online"), 10,
+                                                     qApp->palette().color(QPalette::Window));
+        const auto rendered = renderLabel(label);
+        QCOMPARE(rendered.pixelColor(22, 26), expected.toImage().pixelColor(22, 26));
     }
 
     void connectionIndicatorIsVisibleBeforeAvatarLoads()

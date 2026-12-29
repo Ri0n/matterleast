@@ -447,10 +447,8 @@ void NavigationUiController::restoreBoundViewSession()
     switchingTabs = oldSwitching;
     restoringSession = oldRestoring;
     applyingViewSession = false;
-    refreshTabBarVisibility();
-    if (state.current.valid()
-        && state.current.kind != ViewNavigationSession::Location::Kind::Chat)
-        navigationTabs->hide();
+    refreshTabBarVisibility(!state.current.valid()
+        || state.current.kind == ViewNavigationSession::Location::Kind::Chat);
     updateHistoryButtons(); // Synchronizes the settled semantic snapshot.
 }
 

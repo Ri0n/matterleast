@@ -106,6 +106,7 @@ static constexpr const char* APPEARANCE_DESKTOP_MODE = "appearance/desktopMode";
 static constexpr const char* APPEARANCE_SYSTEM_LIGHT_SCHEME = "appearance/systemLightScheme";
 static constexpr const char* APPEARANCE_SYSTEM_DARK_SCHEME = "appearance/systemDarkScheme";
 static constexpr const char* CHAT_AVATAR_SIZE = "appearance/chatAvatarSize";
+static constexpr const char* TOP_RIGHT_TOOLBAR = "appearance/topRightToolbar";
 static constexpr const char* PROFILE_AVATAR_SIZE = "appearance/profileAvatarSize";
 static constexpr const char* CHAT_STACK_REACTIONS = "appearance/stackReactions";
 static constexpr const char* CHAT_SMOOTH_SCROLL = "appearance/smoothScroll";

@@ -19,6 +19,7 @@
 
 #include "ui/ShortcutBindings.h"
 #include "mainwindow.h"
+#include "ui/HeaderMetrics.h"
 
 #include <algorithm>
 #include <utility>
@@ -28,6 +29,7 @@
 #include <QCloseEvent>
 #include <QShowEvent>
 #include <QHBoxLayout>
+#include <QPainter>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QKeySequence>
@@ -110,16 +112,8 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
 	LOG_DEBUG("MainWindow create start");
 
 	ui->setupUi(this);
-    sizeInterfaceAction(ui->searchButton, 20, {32, 32});
-    sizeInterfaceAction(ui->toolButton, 20, {32, 32});
-    followInterfaceFont(ui->lefttop_frame, [this](const QFont& font) {
-        ui->lefttop_frame->setFixedHeight(qMax(68, QFontMetrics(font).height() * 2 + 8));
-        ui->usernameLabel->setFont(font);
-        // Status HTML and animated frames embed the emoji size.
-        if (_profileBackend)
-            refreshProfileHeader();
-    });
-	setupChannelTabs();
+    ui->statusLabel->hide();
+    setupChannelTabs();
     ui->lefttop_frame->installEventFilter(this);
     refreshSidebarHeaderIcons();
     connect(ui->searchButton, &QToolButton::clicked,
@@ -211,7 +205,7 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
     // account is offline. Session attachment only enables their actions.
     ui->usericon_label->clear();
     ui->usericon_label->setEnabled(false);
-    DesktopPlugins::attachProfileAvatar(*ui->usericon_label, *ui->verticalLayout);
+    DesktopPlugins::attachProfileAvatar(*ui->usericon_label, *ui->profileAvatarLayout);
     connect(ui->usericon_label, &PresenceAvatarLabel::reconnectRequested, this, [this] {
         if (_profileBackend) _profileBackend->retryWebSocketConnectionNow();
     });
@@ -233,6 +227,60 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
     connect(qApp, &QApplication::aboutToQuit, this, &MainWindow::saveState);
     // Construct the permanent navigation surface before the first show.
     NavigationUiController::instance(*this);
+
+    auto* header = ui->lefttop_frame;
+    auto* back = header->findChild<QAbstractButton*>("navigationBackButton");
+    auto* forward = header->findChild<QAbstractButton*>("navigationForwardButton");
+    auto* placement = MLOptions::instance()->optionObject<bool>(TOP_RIGHT_TOOLBAR, false);
+    const QList<QAbstractButton*> buttons{back, forward, ui->searchButton, ui->toolButton};
+    auto* avatarSize = MLOptions::instance()->optionObject<int>(PROFILE_AVATAR_SIZE, 48);
+    const auto configure = [this, header, buttons, placement, avatarSize] {
+        const bool compact = placement->value().toBool();
+        const auto font = QApplication::font();
+        header->setFont(font);
+        const int extent = navigationRowHeight(font) - 4;
+        const int action = extent + (compact ? 0 : 4);
+        const int icon = action - (compact ? 10 : 12);
+        for (auto* button : buttons) {
+            button->setFixedSize(action, action);
+            button->setIconSize(QSize(icon, icon));
+        }
+        const int avatar = qBound(24, avatarSize->value().toInt(), compact ? qMin(48, extent) : 48);
+        header->setMinimumHeight(compact ? 0 : qMax(avatar + 20, QFontMetrics(font).height() * 2 + 8));
+        header->setMaximumHeight(compact ? QWIDGETSIZE_MAX : header->minimumHeight());
+        auto* status = ui->statusLabel;
+        // The empty sidebar status still separates the avatar from the actions.
+        QSizePolicy policy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        policy.setRetainSizeWhenHidden(!compact);
+        status->setSizePolicy(policy);
+        status->setMinimumSize(compact ? QSize(extent, extent) : QSize(0, 0));
+        status->setMaximumSize(compact ? QSize(extent, extent) : QSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX));
+        status->setAlignment(compact ? Qt::AlignCenter : Qt::AlignLeft | Qt::AlignVCenter);
+        ui->usericon_label->setFixedSize(avatar, avatar);
+        if (_profileBackend) refreshProfileHeader();
+        header->update();
+    };
+    const auto arrange = [this, placement, back, forward, buttons, configure] {
+        auto* layout = ui->horizontalLayout;
+        for (auto* item : buttons)
+            layout->removeWidget(item);
+        layout->removeWidget(ui->statusLabel);
+        if (placement->value().toBool()) {
+            layout->insertWidget(0, ui->searchButton);
+            layout->insertWidget(1, back);
+            layout->insertWidget(2, forward);
+            layout->insertWidget(3, ui->toolButton);
+            layout->insertWidget(4, ui->statusLabel);
+        } else {
+            layout->addWidget(ui->statusLabel, 1);
+            for (auto* button : buttons) layout->addWidget(button);
+        }
+        configure();
+    };
+    arrange();
+    connect(placement, &MLOptionObject::changed, header, arrange);
+    connect(avatarSize, &MLOptionObject::changed, header, configure);
+    followInterfaceFont(header, [configure](const QFont&) { configure(); });
 }
 
 Backend* MainWindow::backendOrNull() const
@@ -667,6 +715,7 @@ void MainWindow::setupChannelTabs()
 	channelTabs = new SidebarTabWidget(ui->centralwidget);
 	channelTabs->setObjectName(QStringLiteral("sidebarTabs"));
     followInterfaceFont(channelTabs, [this](const QFont& font) {
+        channelTabs->setFont(font);
         const int extent = qMax(16, QFontMetrics(font).height() - 4);
         channelTabs->setIconSize(QSize(extent, extent));
     });
@@ -677,7 +726,10 @@ void MainWindow::setupChannelTabs()
 	auto* channelsLayout = new QVBoxLayout(channelsPage);
 	channelsLayout->setContentsMargins(0, 0, 0, 0);
 	channelsLayout->setSpacing(0);
-	ui->teamSelectorLabel->hide();
+	// The selector watches the team strip. Keep it on the Channels page
+    // and destroy it before the strip, independent of profile placement.
+    ui->teamSelectorLabel->setParent(channelsPage);
+    ui->teamSelectorLabel->hide();
     connect(ui->channelList, &ChannelTree::teamSelectionChanged,
             this, &MainWindow::refreshChannelUnreadFilter);
 	unreadFilterButton = new ThemeToolButton(channelsPage);
@@ -829,10 +881,10 @@ void MainWindow::setupChannelTabs()
 	auto* leftLayout = new QVBoxLayout(leftSidebar);
 	leftLayout->setContentsMargins(0, 0, 0, 0);
 	leftLayout->setSpacing(0);
-	leftLayout->addWidget(ui->lefttop_frame);
+
 	sidebarFilterRow = new QWidget(leftSidebar);
 	auto* sidebarFilterLayout = new QHBoxLayout(sidebarFilterRow);
-	sidebarFilterLayout->setContentsMargins(0, 0, 3, 0);
+	sidebarFilterLayout->setContentsMargins(4, 0, 4, 0);
 	sidebarFilterLayout->setSpacing(3);
 
 	sidebarFilterEdit = new QLineEdit(sidebarFilterRow);
@@ -840,10 +892,27 @@ void MainWindow::setupChannelTabs()
     sidebarFilterEdit->setClearButtonEnabled(true);
 	sidebarFilterEdit->setPlaceholderText(tr("Filter channels or contacts…"));
 	sidebarFilterEdit->setAccessibleName(tr("Filter channels or contacts"));
-	sidebarFilterEdit->setContentsMargins(4, 2, 4, 2);
 
 	sidebarFilterLayout->addWidget(sidebarFilterEdit, 1);
-	leftLayout->addWidget(sidebarFilterRow);
+	sidebarFilterRow->setAutoFillBackground(true);
+    const auto placeFilter = [this, channelsLayout, unreadLayout] {
+        auto* page = channelTabs->currentWidget();
+        if (page == channelsPage || page == _unreadPage) {
+            auto* layout = page == channelsPage ? channelsLayout : unreadLayout;
+            if (sidebarFilterRow->parentWidget() != page) {
+                layout->insertWidget(1, sidebarFilterRow);
+                sidebarFilterRow->show();
+            }
+        }
+    };
+    placeFilter();
+    connect(channelTabs, &QTabWidget::currentChanged, this, placeFilter);
+    followInterfaceFont(sidebarFilterRow, [this, unreadFilterRow, teamToolbar](const QFont& font) {
+        teamToolbar->setFixedHeight(headerToolbarHeight(font));
+        sidebarFilterEdit->setFont(font);
+        unreadFilterRow->setFixedHeight(headerToolbarHeight(font));
+        sidebarFilterRow->setFixedHeight(conversationHeaderHeight(font) - headerToolbarHeight(font) - 1);
+    });
 	leftLayout->addWidget(channelTabs, 1);
 
 #if (defined(Q_OS_WIN) || defined(Q_OS_MACOS)) && !defined(MATTERLEAST_UPDATES_DISABLED)
@@ -1645,6 +1714,15 @@ void MainWindow::createMenu()
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == ui->lefttop_frame && event->type() == QEvent::Paint && !ui->statusLabel->isHidden()
+        && MLOptions::instance()->value<bool>(TOP_RIGHT_TOOLBAR, false)) {
+        const auto group = ui->statusLabel->geometry().united(ui->usericon_label->geometry());
+        QPainter painter(ui->lefttop_frame);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(ui->lefttop_frame->palette().brush(QPalette::Base));
+        painter.drawRoundedRect(group.adjusted(-2, -1, 2, 1), 9, 9);
+    }
     if (event && (event->type() == QEvent::PaletteChange
                   || event->type() == QEvent::ApplicationPaletteChange
                   || event->type() == QEvent::StyleChange)) {

@@ -12,6 +12,7 @@
 #include <QRegion>
 #include <QResizeEvent>
 #include <QSplitterHandle>
+#include <QVariant>
 
 namespace Mattermost {
 namespace {
@@ -73,7 +74,10 @@ protected:
     void paintEvent(QPaintEvent*) override
     {
         QPainter painter(this);
-        painter.fillRect(contentsRect(), separatorColor(palette()));
+        auto line = contentsRect();
+        if (orientation() == Qt::Horizontal)
+            line.setTop(splitter()->property(ThinSplitter::DividerTopProperty).toInt());
+        painter.fillRect(line, separatorColor(palette()));
     }
 
 private:

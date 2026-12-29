@@ -2,6 +2,7 @@
 
 #include <QStyle>
 #include "DocumentTabBar.h"
+#include "HeaderMetrics.h"
 #include <QTabWidget>
 
 namespace Mattermost {
@@ -19,9 +20,16 @@ public:
     }
 
 protected:
+    QSize tabSizeHint(int index) const override
+    {
+        auto size = DocumentTabBar::tabSizeHint(index);
+        size.setHeight(qMax(size.height(), navigationRowHeight(font())));
+        return size;
+    }
+
     QSize minimumTabSizeHint(int index) const override
     {
-        QSize size = QTabBar::tabSizeHint(index);
+        QSize size = tabSizeHint(index);
         if (!tabText(index).isEmpty()) {
             const int padding = style()->pixelMetric(QStyle::PM_TabBarTabHSpace, nullptr, this);
             size.setWidth(qMin(size.width(), iconSize().width() + qMax(8, padding)));

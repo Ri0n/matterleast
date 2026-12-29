@@ -3,6 +3,29 @@
 MatterLeast central tabs are a **presentation layer over semantic navigation**.
 They do not create another authoritative channel/message model.
 
+## Desktop header geometry
+
+Settings → Appearance → Themes → **Contiguous header layout** controls desktop placement (`appearance/topRightToolbar`).
+By default the toolbar sits above the sidebar tabs with a left-aligned avatar
+and custom status text. Its height follows the profile avatar size with 10 px
+of padding above and below, subject to the interface font minimum.
+When conversation tabs are hidden the central row
+collapses. Live preview and Cancel move the same controls between layouts.
+
+Enabling the option moves the toolbar to the top right. The sidebar tab strip and conversation row share a baseline.
+The sidebar page stack sets the row height, including native tab style spacing.
+The native tab base extends behind the toolbar even when tabs are hidden.
+Only the tabs scroll. The profile avatar fits the compact row and custom status
+text appears on the emoji tooltip or the avatar for text-only statuses.
+The splitter stays draggable through the row, with its line starting below it.
+
+In both layouts Channels and Activity share one filter below their respective
+controls. The team selector stays on the Channels page with the strip it
+observes. The sidebar Vim outline starts below the tabs and includes the
+controls and filter, ending above the persistent footer. Conversation headers
+reserve space even without a topic. Their lower edges and Vim outlines align
+with the sidebar in top-right mode.
+
 ## Ownership
 
 A tab stores a semantic destination:

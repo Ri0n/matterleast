@@ -65,7 +65,7 @@ private:
         for (const auto& request : requests)
             overhang = qMax(overhang, qBound(0, request.toInt(), avatar.width()));
         auto margins = _defaultMargins;
-        margins.setLeft(margins.left() + overhang);
+        margins.setRight(margins.right() + overhang);
         if (_layout->contentsMargins() != margins)
             _layout->setContentsMargins(margins);
     }

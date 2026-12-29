@@ -1345,6 +1345,11 @@ private slots:
 
     void profileStatusResizesWithInterfaceFont()
     {
+        auto* placement = MLOptions::instance()->optionObject<bool>(TOP_RIGHT_TOOLBAR, false);
+        const auto restorePlacement = qScopeGuard([placement, saved = placement->value()] {
+            placement->setValue(saved);
+        });
+        placement->setValue(true);
         Backend backend;
         auto* user = AccountTestSession::seedLoginUser(
             backend, QJsonObject{{"id", "user"}, {"username", "tester"}});
@@ -1373,16 +1378,99 @@ private slots:
         QVERIFY(header);
         auto* status = header->findChild<QLabel*>(QStringLiteral("statusLabel"));
         QVERIFY(status);
-        QVERIFY(status->text().contains(QStringLiteral("Break")));
-        const auto large = status->text();
+        QVERIFY(!status->text().isEmpty());
+        QVERIFY(!status->text().contains(QStringLiteral("Break")));
+        QVERIFY(status->toolTip().contains(QStringLiteral("Break")));
+        const auto large = status->size();
         preview(9);
-        QCOMPARE(status->font().pointSize(), 9);
-        const auto small = status->text();
-        QVERIFY(small != large);
+        const auto small = status->size();
+        auto* avatar = header->findChild<QWidget*>("usericon_label");
+        QVERIFY(avatar);
+        auto* preference = MLOptions::instance()->optionObject<int>(PROFILE_AVATAR_SIZE, 48);
+        const auto restoreAvatar = qScopeGuard([preference, value = preference->value()] {
+            preference->setValue(value);
+        });
+        preference->setValue(24);
+        QCOMPARE(avatar->size(), QSize(24, 24));
+        preference->setValue(48);
+        QCOMPARE(avatar->size(), small);
+        QCOMPARE(preference->value(), 48);
+        window.resize(920, 540);
+        window.show();
+        QTRY_VERIFY(status->isVisible());
+        auto* row = header->parentWidget();
+        for (const auto* name : {"searchButton", "navigationBackButton", "navigationForwardButton",
+                                 "toolButton", "statusLabel", "usericon_label"}) {
+            auto* control = header->findChild<QWidget*>(QString::fromLatin1(name));
+            QVERIFY(control && control->isVisible());
+            QCOMPARE(control->height(), 28);
+            const int top = control->mapTo(row, QPoint()).y();
+            QVERIFY(qAbs(2 * top + control->height() - row->height()) <= 1);
+        }
+        const auto pixel = [header](QPoint point) {
+            const auto image = header->grab().toImage();
+            return image.pixelColor(point * image.devicePixelRatio());
+        };
+        for (const QColor& surface : {QColor("#edeff1"), QColor("#223344")}) {
+            auto palette = header->palette();
+            palette.setColor(QPalette::Base, surface);
+            header->setPalette(palette);
+            const QPoint between(status->geometry().right() + 1, status->geometry().center().y());
+            QCOMPARE(pixel(between), surface);
+            QVERIFY(pixel(status->geometry().topLeft()) != surface);
+        }
+        auto* tabs = window.findChild<QTabBar*>("navigationTabs");
+        auto* filter = window.findChild<QLineEdit*>("sidebarChannelFilter");
+        QVERIFY(tabs && tabs->isHidden() && filter);
+        filter->setText(QStringLiteral("query"));
+        for (int cycle = 0; cycle < 2; ++cycle) {
+            placement->setValue(false);
+            QTRY_VERIFY(row->isHidden());
+            QVERIFY(header->isVisible());
+            const int fontMinimum = QFontMetrics(header->font()).height() * 2 + 8;
+            for (int size : {48, 36, 24, 48}) {
+                preference->setValue(size);
+                QTRY_COMPARE(header->height(), qMax(size + 20, fontMinimum));
+                QCOMPARE(avatar->size(), QSize(size, size));
+                QTRY_VERIFY(qAbs(2 * avatar->y() + size - header->height()) <= 1);
+            }
+            QVERIFY(status->text().contains(QStringLiteral("Break")));
+            QVERIFY(avatar->x() < status->x());
+            QCOMPARE(filter->text(), QStringLiteral("query"));
+            placement->setValue(true);
+            QTRY_VERIFY(row->isVisible());
+            QVERIFY(tabs->isHidden());
+            QVERIFY(!status->text().contains(QStringLiteral("Break")));
+            QCOMPARE(avatar->size(), small);
+            QCOMPARE(filter->text(), QStringLiteral("query"));
+        }
+        placement->setValue(false);
+        preference->setValue(24);
+        user->props.customStatus.text.clear();
+        emit user->onCustomStatusChanged();
+        QTRY_VERIFY(status->isVisible());
+        QVERIFY(status->fontMetrics().height() <= header->height());
         preview(26);
-        QCOMPARE(status->text(), large);
+        QVERIFY(header->height() >= header->fontMetrics().height() * 2 + 8);
         preview(9);
-        QCOMPARE(status->text(), small);
+        placement->setValue(true);
+        preference->setValue(48);
+        user->props.customStatus = {};
+        emit user->onCustomStatusChanged();
+        QTRY_VERIFY(status->isHidden());
+        QCoreApplication::processEvents();
+        QVERIFY(pixel(avatar->geometry().center()) != header->palette().color(QPalette::Base));
+        placement->setValue(false);
+        QTRY_COMPARE(avatar->x(), header->layout()->contentsMargins().left());
+        QVERIFY(status->isHidden());
+        placement->setValue(true);
+        user->props.customStatus.emoji = QStringLiteral("coffee");
+        emit user->onCustomStatusChanged();
+        QVERIFY(small.height() < large.height());
+        preview(26);
+        QCOMPARE(status->size(), large);
+        preview(9);
+        QCOMPARE(status->size(), small);
     }
 
     void profileHeaderCanChangeAccountsWithoutReplacingNavigation()
@@ -1397,18 +1485,16 @@ private slots:
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
         auto* avatar = window.findChild<QWidget*>("usericon_label");
-        auto* username = window.findChild<QLabel*>("usernameLabel");
         QVERIFY(avatar);
-        QVERIFY(username);
         window.setProfileBackend(&first);
-        QCOMPARE(username->text(), QStringLiteral("first"));
+        QCOMPARE(avatar->toolTip(), QStringLiteral("first"));
         window.setProfileBackend(&second);
-        QCOMPARE(username->text(), QStringLiteral("second"));
+        QCOMPARE(avatar->toolTip(), QStringLiteral("second"));
         emit firstUser->onAvatarChanged();
-        QCOMPARE(username->text(), QStringLiteral("second"));
+        QCOMPARE(avatar->toolTip(), QStringLiteral("second"));
         QVERIFY(!window.backendOrNull());
         window.setProfileBackend(nullptr);
-        QVERIFY(username->text().isEmpty());
+        QVERIFY(avatar->toolTip().isEmpty());
         QVERIFY(!avatar->isEnabled());
     }
 
@@ -4038,6 +4124,11 @@ private slots:
 
     void vimZonesAndInput()
     {
+        auto* placement = MLOptions::instance()->optionObject<bool>(TOP_RIGHT_TOOLBAR, false);
+        const auto restorePlacement = qScopeGuard([placement, saved = placement->value()] {
+            placement->setValue(saved);
+        });
+        placement->setValue(true);
         QFETCH(bool, editPrevious);
         Server server;
         server.useTwoCategories();
@@ -4399,11 +4490,14 @@ private slots:
         auto* filter = window.findChild<QLineEdit*>(QStringLiteral("sidebarChannelFilter"));
         QVERIFY(filter);
         const auto checkSidebarOutline = [&](QWidget* list) {
-            auto* header = window.findChild<QWidget*>("lefttop_frame");
+            auto* tabs = window.findChild<QTabWidget*>("sidebarTabs");
             auto* border = window.findChild<QWidget*>("vimZone");
-            QVERIFY(header && border && border->isVisible());
+            QVERIFY(tabs && border && border->isVisible());
+            QCOMPARE(border->mapTo(&window, QPoint()).y(), channelArea->mapTo(&window, QPoint()).y());
+            QCOMPARE(list->mapTo(&window, QPoint()).y(), channelArea->chatLog()->mapTo(&window, QPoint()).y());
+            QVERIFY(tabs->tabBar()->mapTo(&window, QPoint()).y() < border->mapTo(&window, QPoint()).y());
             auto* parent = border->parentWidget();
-            for (auto* widget : {header, static_cast<QWidget*>(filter), list}) {
+            for (auto* widget : {static_cast<QWidget*>(filter), list}) {
                 QVERIFY(parent->isAncestorOf(widget));
                 QVERIFY(border->geometry().contains(QRect(widget->mapTo(parent, QPoint()), widget->size())));
             }
@@ -5318,6 +5412,11 @@ private slots:
 
     void dockedThreadCoexistsWithActiveThreadTab()
     {
+        auto* placement = MLOptions::instance()->optionObject<bool>(TOP_RIGHT_TOOLBAR, false);
+        const auto restorePlacement = qScopeGuard([placement, saved = placement->value()] {
+            placement->setValue(saved);
+        });
+        placement->setValue(true);
         Server server;
         server.startupChannels = true;
         QVERIFY(server.listen(QHostAddress::LocalHost));
@@ -5385,6 +5484,10 @@ private slots:
         QCoreApplication::processEvents();
         auto* opened = window.findChild<ChannelTree*>("channelList")->getCurrentPage();
         checkChatHeader(opened, light.header);
+        auto* tabs = window.findChild<QTabBar*>("navigationTabs");
+        QVERIFY(tabs && tabs->isHidden());
+        auto* row = tabs->parentWidget();
+        const auto hiddenRow = row->grab().toImage();
         // Read the offscreen backing store without forcing a fresh widget render.
         if (QGuiApplication::platformName() == QStringLiteral("offscreen")) {
             auto* headerLayout = opened->findChild<QLayout*>("headerLayout");
@@ -5401,10 +5504,9 @@ private slots:
                 };
                 QCOMPARE(pixel(top - 1), light.divider.rgba());
                 QCOMPARE(pixel(top - 2), light.header.rgba());
-                if (top > initialTop) QCOMPARE(pixel(initialTop - 1), light.header.rgba());
             };
             headerLayout->setContentsMargins(margins + QMargins(0, 0, 0, 3));
-            QTRY_COMPARE(opened->chatLog()->y(), initialTop + 3);
+            QTRY_COMPARE(opened->chatLog()->y(), initialTop);
             QCoreApplication::processEvents();
             checkEdge();
             headerLayout->setContentsMargins(margins);
@@ -5420,7 +5522,6 @@ private slots:
         auto* surfaceStack = window.findChild<QStackedWidget*>(
             QStringLiteral("navigationSurfaceStack"));
         auto* threadStack = window.findChild<QStackedWidget*>(QStringLiteral("threadStack"));
-        auto* tabs = window.findChild<QTabBar*>(QStringLiteral("navigationTabs"));
         QVERIFY(surfaceStack);
         QVERIFY(threadStack);
         QVERIFY(tabs);
@@ -5440,6 +5541,57 @@ private slots:
         QVERIFY(tabbed->isVisible());
         QVERIFY(docked->isVisible());
         QVERIFY(!docked->property("threadTabbed").toBool());
+
+        QTRY_COMPARE(tabbed->chatLog()->y(), opened->chatLog()->y());
+        QTRY_COMPARE(docked->chatLog()->y(), tabbed->chatLog()->y());
+        auto* searchAction = window.findChild<QToolButton*>("searchButton");
+        QVERIFY(searchAction);
+        QTRY_VERIFY(tabs->mapTo(&window, QPoint()).x() + tabs->width()
+                    <= searchAction->mapTo(&window, QPoint()).x());
+
+        // Leave an exposed portion of the native base even with wide fonts.
+        tabs->setMinimumWidth(tabs->sizeHint().width() + 12);
+        QCoreApplication::processEvents();
+        const auto checkDivider = [&] {
+            auto* panes = window.findChild<QSplitter*>("sidebarSplitter");
+            auto* avatar = window.findChild<QWidget*>("usericon_label");
+            QVERIFY(panes && avatar);
+            QCOMPARE(window.width() - avatar->mapTo(&window, QPoint(avatar->width(), 0)).x(), 6);
+            const auto strip = window.grab(QRect(0, 0, window.width(), tabbed->mapTo(&window, QPoint()).y())).toImage();
+            const auto toolbar = row->grab().toImage();
+            // Compare the exposed native base to the gap beside the toolbar
+            // and the right inset. Include the last pixel to catch a second rule.
+            const auto native = tabs->grab().toImage();
+            const auto scale = toolbar.devicePixelRatio();
+            const int gap = qRound((searchAction->mapTo(row, QPoint()).x() - 3) * scale);
+            for (int offset = 1; offset <= qRound(2 * scale); ++offset) {
+                const auto expected = native.pixelColor(native.width() - 4, native.height() - offset);
+                QCOMPARE(toolbar.pixelColor(gap, toolbar.height() - offset), expected);
+                QCOMPARE(toolbar.pixelColor(toolbar.width() - 3, toolbar.height() - offset), expected);
+            }
+            const int seam = panes->handle(1)->mapTo(&window, panes->handle(1)->contentsRect().center()).x();
+            QCOMPARE(strip.pixelColor(qRound(seam * strip.devicePixelRatio()), strip.height() / 2),
+                     panes->palette().color(QPalette::Window));
+        };
+        checkDivider();
+        const auto visibleRow = row->grab().toImage();
+        QCOMPARE(hiddenRow.height(), visibleRow.height());
+        for (int offset = 1; offset <= qRound(2 * hiddenRow.devicePixelRatio()); ++offset) {
+            const int y = hiddenRow.height() - offset;
+            QCOMPARE(hiddenRow.pixelColor(10, y), visibleRow.pixelColor(visibleRow.width() - 3, y));
+            QCOMPARE(hiddenRow.pixelColor(hiddenRow.width() - 3, y), hiddenRow.pixelColor(10, y));
+        }
+
+        tabs->setMinimumWidth(0);
+        tabs->setMaximumWidth(96);
+        QCoreApplication::processEvents();
+        QVERIFY(tabs->width() < tabs->sizeHint().width());
+        const auto overflow = row->grab().toImage();
+        QCOMPARE(overflow.copy(overflow.width() - 3, 0, 3, overflow.height()),
+                 visibleRow.copy(visibleRow.width() - 3, 0, 3, visibleRow.height()));
+        tabs->setMaximumWidth(QWIDGETSIZE_MAX);
+        tabs->setMinimumWidth(tabs->sizeHint().width() + 12);
+        QCoreApplication::processEvents();
 
         // Re-activating the same thread must reuse the existing pane rather than
         // materialize a second ChatArea or disturb the central thread tab.
@@ -5486,8 +5638,6 @@ private slots:
         };
         // Simulate a menu-indicator stylesheet retaining the previous palette.
         menu->setPalette(lavender);
-        // Keep both labels visible on small high-DPI test screens.
-        tabs->setMinimumWidth(tabs->sizeHint().width());
         for (const auto& scheme : {QStringLiteral("forest"), QStringLiteral("twilight"),
                                    QStringLiteral("lavender")}) {
             qApp->setProperty(schemeKey, scheme);
@@ -5496,6 +5646,7 @@ private slots:
             QApplication::setPalette(expected);
             QCoreApplication::processEvents();
             checkTabPalette(tabs, tabbed, colors.header, colors.surface);
+            checkDivider();
             checkChatHeader(tabbed, colors.header);
             checkChatHeader(docked, colors.header);
             checkHeaderIcon(menu, QStringLiteral(":/icons/burger"), expected.color(QPalette::ButtonText));

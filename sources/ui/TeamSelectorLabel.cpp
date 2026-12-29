@@ -1,3 +1,4 @@
+#include "HeaderMetrics.h"
 #include "ui/ButtonFeedback.h"
 #include "ThemeIconWidgets.h"
 #include "TeamSelectorLabel.h"
@@ -157,7 +158,7 @@ QWidget* TeamSelectorLabel::createTeamToolbar(QWidget* parent, QWidget* leadingC
     }
     auto* bar = new QWidget(parent);
     bar->setObjectName(QStringLiteral("teamToolbar"));
-    bar->setFixedHeight(34);
+    bar->setFixedHeight(headerToolbarHeight(bar->font()));
     _teamToolbar = bar;
     bar->installEventFilter(this);
     auto* outer = new QHBoxLayout(bar);
@@ -375,7 +376,7 @@ void TeamSelectorLabel::rebuildTeamToolbar()
             delete item;
         }
     }
-    const int buttonHeight = std::max(28, _teamToolbar->fontMetrics().height() + 8);
+    const int buttonHeight = headerToolbarHeight(_teamToolbar->font()) - 6;
     _teamToolbar->setFixedHeight(buttonHeight + 6);
     if (auto* scroll = _teamToolbar->findChild<QScrollArea*>(
             QStringLiteral("teamButtonScrollArea"))) {
@@ -927,7 +928,7 @@ void TeamSelectorLabel::showTeamMenu(const QPoint& position)
 
 void TeamSelectorLabel::rebuildMergedToolbar()
 {
-    const int height = std::max(28, _teamToolbar->fontMetrics().height() + 8);
+    const int height = headerToolbarHeight(_teamToolbar->font()) - 6;
     _teamToolbar->setFixedHeight(height + 6);
     if (auto* scroll = _teamToolbar->findChild<QScrollArea*>(QStringLiteral("teamButtonScrollArea")))
         scroll->setFixedHeight(height + 2);

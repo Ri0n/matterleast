@@ -1321,27 +1321,26 @@ private slots:
             auto* avatar = window.findChild<QWidget*>(QStringLiteral("usericon_label"));
             QVERIFY(header && header->layout() && avatar);
             QCOMPARE(header->layout()->contentsMargins().left(), 6);
-            QCOMPARE(header->minimumHeight(), 68);
-            QCOMPARE(header->maximumHeight(), 68);
-            QCOMPARE(avatar->minimumSize(), QSize(48, 48));
-            QCOMPARE(avatar->maximumSize(), QSize(48, 48));
+            const auto extent = avatar->size();
+            QCOMPARE(extent.width(), extent.height());
+            QVERIFY(extent.width() >= 24 && extent.width() <= 48);
 
             // Only the host reserves the largest requested right overhang.
             // Clearing a decoration's entry restores ordinary spacing.
-            auto* profileLayout = header->findChild<QLayout*>(QStringLiteral("verticalLayout"));
+            auto* profileLayout = header->findChild<QLayout*>("profileAvatarLayout");
             QVERIFY(profileLayout);
             const auto originalMargins = profileLayout->contentsMargins();
+            QCOMPARE(header->layout()->contentsMargins().right(), 6);
             constexpr auto overhangProperty = MatterLeast::PluginApi::ProfileAvatarRightOverhangProperty;
             QVariantMap requests{{QStringLiteral("probe.A"), 16}, {QStringLiteral("probe.B"), 6}};
             avatar->setProperty(overhangProperty, requests);
-            QCOMPARE(profileLayout->contentsMargins().left(), originalMargins.left() + 16);
+            QCOMPARE(profileLayout->contentsMargins().right(), originalMargins.right() + 16);
             requests.remove(QStringLiteral("probe.A"));
             avatar->setProperty(overhangProperty, requests);
-            QCOMPARE(profileLayout->contentsMargins().left(), originalMargins.left() + 6);
+            QCOMPARE(profileLayout->contentsMargins().right(), originalMargins.right() + 6);
             avatar->setProperty(overhangProperty, QVariant());
             QCOMPARE(profileLayout->contentsMargins(), originalMargins);
-            QCOMPARE(header->minimumHeight(), 68);
-            QCOMPARE(avatar->maximumSize(), QSize(48, 48));
+            QCOMPARE(avatar->size(), extent);
             auto* sidebar = window.findChild<QMenu*>(QStringLiteral("sidebarMainMenu"));
             QVERIFY(sidebar);
             auto* quit = actionNamed(*sidebar, QStringLiteral("sidebarQuitAction"));

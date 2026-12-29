@@ -204,6 +204,7 @@ void MainWindow::refreshSidebarBackground()
     }
     channelTabs->tabBar()->setPalette(tab);
     const auto header = documentHeaderPalette(channelTabs->tabBar()->palette());
+    sidebarFilterRow->setPalette(header);
     for (auto* toolbar : {unreadFilterButton->parentWidget(), _unreadFollowingButton->parentWidget()}) {
         toolbar->setPalette(header);
     }

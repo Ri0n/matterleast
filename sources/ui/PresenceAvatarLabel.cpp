@@ -27,6 +27,13 @@ constexpr int DefaultAvatarSize = 48;
 constexpr int DefaultBadgeSize = 12;
 constexpr qreal BadgeHitMargin = 3.0;
 
+int badgeDiameter(const QWidget& avatar, int size)
+{
+    const int scaled = qRound(DefaultBadgeSize * size / static_cast<qreal>(DefaultAvatarSize));
+    const int extra = avatar.objectName() == QStringLiteral("usericon_label") ? 2 : 0;
+    return qMax(4, scaled + extra);
+}
+
 QColor applicationWindowColor()
 {
     return qApp ? qApp->palette().color(QPalette::Window) : QColor();
@@ -202,8 +209,7 @@ QRectF PresenceAvatarLabel::connectionBadgeRect() const
     if (avatarSize <= 0) {
         avatarSize = DefaultAvatarSize;
     }
-    const int badgeSize = std::max(4,
-        qRound(DefaultBadgeSize * avatarSize / static_cast<qreal>(DefaultAvatarSize)));
+    const int badgeSize = badgeDiameter(*this, avatarSize);
     const qreal avatarLeft = (width() - avatarSize) / 2.0;
     const qreal avatarTop = (height() - avatarSize) / 2.0;
     return QRectF(avatarLeft + avatarSize - badgeSize - 1,
@@ -224,8 +230,7 @@ void PresenceAvatarLabel::refreshPixmap()
     if (avatarSize <= 0) {
         avatarSize = DefaultAvatarSize;
     }
-    const int badgeSize = std::max(4,
-        qRound(DefaultBadgeSize * avatarSize / static_cast<qreal>(DefaultAvatarSize)));
+    const int badgeSize = badgeDiameter(*this, avatarSize);
 
     renderedBackground = applicationWindowColor();
     if (connectionState == ConnectionIndicatorState::None) {

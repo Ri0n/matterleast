@@ -123,7 +123,7 @@ public:
             // The chat layout already provides the outer margins and row spacing.
             bounds.setTop(qMax(0, composerArea->composerFocusBounds().top()
                                    - composerArea->layout()->spacing()));
-        } else if (zone != parentWidget()) {
+        } else if (zone != parentWidget() && parentWidget()->isAncestorOf(zone)) {
             const QRect target(zone->mapTo(parentWidget(), QPoint()), zone->size());
             if (qobject_cast<PostCollectionView*>(zone->parentWidget()))
                 bounds.setTop(qMax(0, target.top() - parentWidget()->layout()->spacing()));
@@ -282,8 +282,8 @@ class VimNavigation final : public QObject {
         if (!frame || frame->zone != zone) {
             clearSidebarHighlight();
             delete frame.data();
-            // The account header and filter are siblings of the sidebar tabs.
-            auto* container = contains(win.channelTabs, zone) ? win.channelTabs->parentWidget() : nullptr;
+            // Outline the page stack below the sidebar tabs, including its toolbar and filter.
+            auto* container = contains(win.channelTabs, zone) ? win.channelsPage->parentWidget() : nullptr;
             frame = new ZoneFrame(zone, container);
         }
         frame->setTyping(typing);

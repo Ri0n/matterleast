@@ -57,8 +57,8 @@ void MainWindow::setProfileBackend(Backend* source)
         avatar->setStatus(QString());
         avatar->setToolTip(QString());
         avatar->setEnabled(false);
-        ui->usernameLabel->clear();
-        ui->statusLabel->setFont(ui->usernameLabel->font());
+        ui->statusLabel->setAccessibleName(QString());
+        ui->statusLabel->hide();
         ui->statusLabel->setContentsMargins(0, 0, 0, 0);
         ui->statusLabel->clear();
         ui->statusLabel->setToolTip(QString());
@@ -70,8 +70,6 @@ void MainWindow::setProfileBackend(Backend* source)
     auto* user = source->getStorage().loginUser;
     const auto refresh = [this] { refreshProfileHeader(); };
     connect(user, &BackendUser::onCustomStatusChanged, context, refresh);
-    connect(MLOptions::instance()->optionObject<int>(PROFILE_AVATAR_SIZE, 48),
-            &MLOptionObject::changed, context, refresh);
     auto* expiry = new QTimer(context);
     expiry->setSingleShot(true);
     expiry->setTimerType(Qt::PreciseTimer);
@@ -104,13 +102,11 @@ void MainWindow::refreshProfileHeader()
     const BackendUser* user = source ? source->getStorage().loginUser : nullptr;
     if (!user) return;
     auto* avatar = ui->usericon_label;
-    const int avatarExtent = qBound(24, MLOptions::instance()->value<int>(PROFILE_AVATAR_SIZE, 48), 48);
-    avatar->setFixedSize(avatarExtent, avatarExtent);
+    const bool compact = MLOptions::instance()->value<bool>(TOP_RIGHT_TOOLBAR, false);
     avatar->setStatus(user->status);
     const QPixmap pixmap = avatarPixmap(user->avatar);
     if (!pixmap.isNull() || user->avatar.isNull())
         avatar->setPixmap(pixmap);
-    ui->usernameLabel->setText(user->username);
     const QString displayName = user->getDisplayName().trimmed();
     const QString accountName = user->username.trimmed();
     QStringList identity;
@@ -130,30 +126,35 @@ void MainWindow::refreshProfileHeader()
         if (deadline.isValid() && !custom.expiresAt.startsWith(QStringLiteral("0001-01-01")))
             timer->start(int(qBound(qint64(1), QDateTime::currentDateTime().msecsTo(deadline), qint64(86400000))));
     }
-    // A narrow sidebar may clip the rich-text label; retain the full status.
-    ui->statusLabel->setToolTip(custom.text.isEmpty() ? QString()
+    auto* status = ui->statusLabel;
+    status->setToolTip(custom.text.isEmpty() ? QString()
         : QStringLiteral("<qt>%1</qt>").arg(custom.text.toHtmlEscaped()));
-    const QFont statusFont = ui->usernameLabel->font();
-    const bool emojiOnly = isEmojiOnlyCustomStatus(custom.emoji, custom.text);
-    ui->statusLabel->setFont(emojiOnly
-        ? EmojiPresentation::fontForMode(statusFont, EmojiPresentation::Mode::StatusJumbo)
-        : statusFont);
-    ui->statusLabel->setContentsMargins(custom.emoji.isEmpty() ? 0 : 8, 0, 0, 0);
-    if (custom.emoji.isEmpty()) {
-        ui->statusLabel->setText(custom.text.isEmpty() ? user->status : custom.text);
-        return;
-    }
+    status->setAccessibleName(custom.text.isEmpty() ? custom.emoji : custom.text);
+    const QFont statusFont = ui->lefttop_frame->font();
+    const bool emojiOnly = !compact && isEmojiOnlyCustomStatus(custom.emoji, custom.text);
+    const auto mode = emojiOnly ? EmojiPresentation::Mode::StatusJumbo : EmojiPresentation::Mode::StatusInline;
+    const int available = ui->lefttop_frame->minimumHeight() - 4;
+    auto labelFont = emojiOnly ? EmojiPresentation::fontForMode(statusFont, mode) : statusFont;
+    if (emojiOnly && QFontMetrics(labelFont).height() > available)
+        labelFont.setPixelSize(qMax(1, available * 4 / 5));
+    status->setFont(labelFont);
+    const int imageExtent = emojiOnly ? qMin(available, EmojiPresentation::StatusJumboExtent)
+                                      : EmojiPresentation::extent(statusFont, mode);
+    ui->statusLabel->setContentsMargins(compact || custom.emoji.isEmpty() ? 0 : 8, 0, 0, 0);
     auto* account = navigationAccount(ui->channelList->accountIdForBackend(source));
     auto* registry = account ? &account->emojiRegistry() : nullptr;
     const auto presentation = registry ? registry->resolveByName(custom.emoji)
                                        : EmojiInfo::resolveBuiltInByName(custom.emoji);
+    if (custom.emoji.isEmpty() || (compact && !presentation)) {
+        status->setText(compact ? QString() : custom.text);
+        if (compact && !custom.text.isEmpty())
+            avatar->setToolTip(avatar->toolTip() + QLatin1Char('\n') + custom.text);
+        return;
+    }
     QString icon = presentation ? presentation->unicodeString
                                 : QStringLiteral(":%1:").arg(custom.emoji.toHtmlEscaped());
     if (icon.contains(QStringLiteral("<img"), Qt::CaseInsensitive)) {
-        icon = EmojiPresentation::normalizeHtml(
-            icon, statusFont,
-            emojiOnly ? EmojiPresentation::Mode::StatusJumbo : EmojiPresentation::Mode::StatusInline,
-            registry);
+        icon = EmojiPresentation::normalizeHtml(icon, statusFont, mode, registry, imageExtent);
     } else {
         icon = icon.toHtmlEscaped();
         if (!emojiOnly && presentation) {
@@ -165,7 +166,7 @@ void MainWindow::refreshProfileHeader()
             icon = QStringLiteral("<span style=\"font-size:%1;\">%2</span>").arg(size, icon);
         }
     }
-    const QString message = custom.text.isEmpty()
+    const QString message = compact || custom.text.isEmpty()
         ? QString() : QStringLiteral(" ") + custom.text.toHtmlEscaped();
     const auto html = QStringLiteral("<span>%1%2</span>").arg(icon, message);
     ui->statusLabel->setText(html);
@@ -174,9 +175,7 @@ void MainWindow::refreshProfileHeader()
     const auto imageSource = EmojiRaster::sourcePath(EmojiRegistry::presentationImagePath(*presentation));
     if (imageSource.isEmpty())
         return;
-    const auto size = EmojiPresentation::imageSize(
-        imageSource, statusFont,
-        emojiOnly ? EmojiPresentation::Mode::StatusJumbo : EmojiPresentation::Mode::StatusInline);
+    const auto size = EmojiPresentation::imageSize(imageSource, imageExtent, false);
     static const QRegularExpression sourceExpression(
         QStringLiteral(R"(\bsrc\s*=\s*["']([^"']+)["'])"));
     const auto match = sourceExpression.match(html);
@@ -199,9 +198,9 @@ void MainWindow::refreshProfileHeader()
         current.replace(match.capturedStart(1), match.capturedLength(1),
                         QStringLiteral("data:image/png;base64,") + QString::fromLatin1(png.toBase64()));
         label->setText(current);
-    }, [label, size] {
+    }, [label, size, compact] {
         const auto rect = label->contentsRect();
-        return QRect(rect.left() + label->margin(), rect.center().y() - size.height() / 2,
+        return QRect(compact ? rect.center().x() - size.width() / 2 : rect.left() + label->margin(), rect.center().y() - size.height() / 2,
                      size.width(), size.height());
     }, true);
 }

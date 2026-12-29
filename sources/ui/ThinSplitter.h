@@ -22,6 +22,8 @@ public:
     static constexpr int VisibleHandleExtent = 1;
     static constexpr int TrailingHitPadding = 6;
 
+    static constexpr const char* DividerTopProperty = "dividerTop";
+
     explicit ThinSplitter(Qt::Orientation orientation, QWidget* parent = nullptr);
 
 protected:

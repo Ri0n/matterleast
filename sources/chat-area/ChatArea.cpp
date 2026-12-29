@@ -18,6 +18,7 @@
  */
 
 #include "ChatArea.h"
+#include "ui/HeaderMetrics.h"
 #include "ui/ContextMenus.h"
 #include "InlineThreadExcerpt.h"
 #include "ui/ApplicationAppearance.h"
@@ -564,6 +565,8 @@ void ChatArea::setupHeaderUi()
     refreshHeaderActionIcons();
     followInterfaceFont(this, [this](const QFont& font) {
         setFont(font);
+        ui->headerPanel->setFixedHeight(conversationHeaderHeight(font)
+            - ui->verticalLayout->contentsMargins().top() - ui->verticalLayout->spacing());
         ui->statusLabel->setFont(font);
         updateHeaderTitleFont();
         updateHeaderActionHeight();
