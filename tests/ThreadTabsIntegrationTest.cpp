@@ -2287,14 +2287,14 @@ private slots:
                     const int oldMinimum = tabs->minimumWidth();
                     tabs->setMinimumWidth(tabs->sizeHint().width());
                     const auto rect = tabs->tabRect(0);
-                    const auto saved = tabs->palette();
+                    const auto tabPalette = tabs->palette();
                     const auto before = tabs->grab(rect).toImage();
-                    auto accent = saved;
+                    auto accent = tabPalette;
                     for (auto role : {QPalette::PlaceholderText, QPalette::WindowText, QPalette::ButtonText})
                         accent.setColor(role, Qt::red);
                     tabs->setPalette(accent);
                     const auto after = tabs->grab(rect).toImage();
-                    tabs->setPalette(saved);
+                    tabs->setPalette(tabPalette);
                     const auto scale = before.devicePixelRatio();
                     const auto button = inserted->geometry().translated(-rect.topLeft());
                     QRect ink;
