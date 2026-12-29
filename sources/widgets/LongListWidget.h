@@ -332,6 +332,8 @@ protected:
     // Reset physical hover as well as the painted override after a lost Leave.
     void clearItemHover();
     virtual QColor hoverHighlightOverlayColor() const;
+    // Return the paintable part of a row in viewport coordinates.
+    virtual QRect hoverHighlightRect(const QWidget* row) const { return row->geometry(); }
     QWidget* hoverHighlightOverrideWidget() const
     {
         return hoverHighlightOverride.data();

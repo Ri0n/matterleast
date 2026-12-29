@@ -66,6 +66,7 @@ class HoverTestList final : public PostListWidget
 {
 public:
     using PostListWidget::hoverHighlightOverlayColor;
+    using PostListWidget::hoverHighlightRect;
 protected:
     QWidget* createItemWidget(int) override { return nullptr; }
 };
@@ -593,6 +594,38 @@ private slots:
         QCursor::setPos(list.viewport()->mapToGlobal(QPoint(440, 280)));
         QCoreApplication::sendEvent(toolbar, &leaveToolbar);
         QTRY_VERIFY_WITH_TIMEOUT(!toolbar->isVisible(), 1000);
+    }
+
+    void hoverExcludesDateAndUnreadDividers()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
+        auto post = std::make_shared<BackendPost>(QJsonObject{
+            {"id", "hover-row"}, {"channel_id", "channel"},
+            {"create_at", 1}, {"message", "hello"}}, backend.getStorage());
+        HoverTestList list;
+        list.resize(450, 350);
+        list.show();
+        PostWidget row(account, *post, list.viewport(), nullptr);
+        row.setGeometry(0, 17, 400, 240);
+        row.show();
+        const auto check = [&](bool date, bool unread) {
+            row.setDayBoundary(date ? QDate(2025, 1, 2) : QDate());
+            row.setUnreadBoundary(unread);
+            QApplication::processEvents();
+            QRect expected = row.geometry();
+            if (date || unread) {
+                const auto* divider = row.findChild<QWidget*>(
+                    unread ? QStringLiteral("postUnreadBoundary") : QStringLiteral("postDayBoundary"));
+                QVERIFY(divider && divider->isVisible());
+                expected.setTop(row.y() + divider->geometry().bottom() + 1);
+            }
+            QCOMPARE(list.hoverHighlightRect(&row), expected);
+        };
+        check(true, false);
+        check(true, true);
+        check(false, true);
+        check(false, false);
     }
 
     void floatingToolbarRecoversFromLostLeave()

@@ -214,6 +214,14 @@ void PostListWidget::noteMouseActivity(QWidget* receiver, const QPoint& local, b
     activateHoverPost(row, post);
 }
 
+QRect PostListWidget::hoverHighlightRect(const QWidget* row) const
+{
+    QRect area = LongListWidget::hoverHighlightRect(row);
+    if (const auto* post = qobject_cast<const PostWidget*>(row))
+        area.setTop(area.top() + post->presentationHeaderHeight());
+    return area;
+}
+
 QColor PostListWidget::hoverHighlightOverlayColor() const
 {
     if (bubbleTheme_)
