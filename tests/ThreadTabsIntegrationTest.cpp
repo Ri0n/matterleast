@@ -76,6 +76,7 @@
 #include "ui/ApplicationAppearance.h"
 #include "ui/DocumentTabBar.h"
 #include <QProxyStyle>
+#include <QStyleOptionTab>
 #include <QStyleOptionTabWidgetFrame>
 #include "ui/ThemeIconWidgets.h"
 #include "backend/ConversationsManager.h"
@@ -2279,6 +2280,27 @@ private slots:
                 QVERIFY(inserted && inserted->isVisible());
                 QCOMPARE(inserted->text(), QString::fromUtf8("×"));
                 QTRY_COMPARE(tabs->childAt(inserted->mapTo(tabs, inserted->rect().center())), inserted);
+                QCOMPARE(inserted->width(), inserted->height());
+                QVERIFY(inserted->width() >= 18);
+                if (qApp->style()->objectName() == QLatin1String("fusion")) {
+                    // Compare the two visible insets, excluding the invisible
+                    // hit area around the cross. Measure a non-elided title.
+                    const int oldMinimum = tabs->minimumWidth();
+                    tabs->setMinimumWidth(tabs->sizeHint().width());
+                    QStyleOptionTab option;
+                    option.initFrom(tabs);
+                    option.shape = tabs->shape();
+                    option.rect = tabs->tabRect(0);
+                    option.rightButtonSize = inserted->size();
+                    const auto label = tabs->style()->subElementRect(QStyle::SE_TabBarTabText, &option, tabs);
+                    const int title = tabs->fontMetrics().horizontalAdvance(tabs->tabText(0));
+                    const int mark = inserted->fontMetrics().tightBoundingRect(inserted->text()).width();
+                    const int leading = label.left() - option.rect.left() + (label.width() - title) / 2;
+                    const int trailing = option.rect.right() - inserted->geometry().right()
+                        + (inserted->width() - mark) / 2;
+                    QVERIFY(qAbs(leading - trailing) <= 3);
+                    tabs->setMinimumWidth(oldMinimum);
+                }
                 tabs->removeTab(0);
             }
             tabs->moveTab(1, 0);

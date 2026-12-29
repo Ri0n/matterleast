@@ -82,16 +82,37 @@ public:
     explicit NavigationTabBar(QWidget* parent) : DocumentTabBar(Area::Navigation, parent) {}
 
 protected:
+    QSize tabSizeHint(int index) const override
+    {
+        auto size = QTabBar::tabSizeHint(index);
+        if (auto* close = qobject_cast<QToolButton*>(tabButton(index, QTabBar::RightSide))) {
+            // Qt centers the label in the space left by the button. Balance
+            // the inset from the edge of the button to the visible cross.
+            const int ink = fontMetrics().tightBoundingRect(close->text()).width();
+            size.rwidth() += qMax(0, close->width() - ink);
+        }
+        return size;
+    }
+
+    void changeEvent(QEvent* event) override
+    {
+        // QTabBar measures its side widgets during the style/font refresh.
+        if (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange) {
+            for (int i = 0; i < count(); ++i) {
+                if (auto* close = tabButton(i, QTabBar::RightSide))
+                    sizeCloseButton(close);
+            }
+        }
+        DocumentTabBar::changeEvent(event);
+    }
+
     void tabInserted(int tab) override
     {
         QTabBar::tabInserted(tab);
         auto* close = makeCloseButton(this, QCoreApplication::translate("Shortcuts", "Close tab"));
         close->setFocusPolicy(Qt::NoFocus);
         close->setProperty(ThemeTabCloseProperty, true);
-        followInterfaceFont(close, [close](const QFont& font) {
-            close->setFont(font);
-            close->resize(close->sizeHint());
-        });
+        sizeCloseButton(close);
         setTabButton(tab, QTabBar::RightSide, close);
         connect(close, &QToolButton::clicked, this, [this, close] {
             // Tabs can move after the button is created.
@@ -102,6 +123,17 @@ protected:
                 }
             }
         });
+    }
+
+private:
+    void sizeCloseButton(QWidget* close) const
+    {
+        // A tool button's size hint includes a second set of frame margins.
+        const int extent = std::max({18, fontMetrics().height(),
+            style()->pixelMetric(QStyle::PM_TabCloseIndicatorWidth, nullptr, this),
+            style()->pixelMetric(QStyle::PM_TabCloseIndicatorHeight, nullptr, this)});
+        close->setFont(font());
+        close->setFixedSize(extent, extent);
     }
 };
 

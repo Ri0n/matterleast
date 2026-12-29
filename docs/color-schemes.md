@@ -127,6 +127,9 @@ the baseline. The sidebar already gets this geometry from QTabWidget.
 Document mode has no pane frame. Clear HasFrame on the tab option even
 in Native so Fusion joins the selected tab to the toolbar using Window
 instead of the shaded panel color derived from Button.
+Navigation tab close targets follow the style's close indicator and
+interface font. Balance the centered title against the visible cross,
+including the space inside its hit target.
 A separate **Divider** sits beneath each sidebar toolbar.
 
 The sidebar account row, shortcut footer and composer use the inherited
