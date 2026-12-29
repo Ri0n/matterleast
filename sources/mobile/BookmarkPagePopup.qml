@@ -20,11 +20,11 @@ Popup {
     closePolicy: Popup.CloseOnEscape
     background: Rectangle { color: MobileTheme.surface; radius: 12 }
 
-    function sync() {
+    function sync(opening) {
         loading = true
         titleField.text = page.title
         editor.text = page.text
-        editing = page.creating || page.dirty
+        editing = page.creating || (!opening && page.dirty)
         loading = false
     }
     function updateDraft() {
@@ -32,9 +32,9 @@ Popup {
     }
     Connections {
         target: popup.page
-        function onOpened() { popup.sync(); popup.open() }
+        function onOpened() { popup.sync(true); popup.open() }
         function onClosed() { popup.close() }
-        function onContentChanged() { if (popup.visible) popup.sync() }
+        function onContentChanged() { if (popup.visible) popup.sync(false) }
     }
     onClosed: {
         saveDialog.close()

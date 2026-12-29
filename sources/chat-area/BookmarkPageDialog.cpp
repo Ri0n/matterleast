@@ -61,13 +61,15 @@ void BookmarkBar::showPage()
     layout->addWidget(box);
     auto render = [body, edit] { body->setMessage(edit->toPlainText()); };
     connect(tabs, &QTabWidget::currentChanged, dialog, [render](int index) { if (!index) render(); });
-    const auto content = [=] {
+    const auto content = [=](bool opening) {
         QSignalBlocker blocker(edit);
         dialog->setWindowTitle(page->creating() ? tr("Create page") : page->title());
         title->setVisible(page->creating());
         title->setText(page->title());
         if (edit->toPlainText() != page->text()) edit->setPlainText(page->text());
-        const int index = page->creating() || page->dirty() ? 1 : 0;
+        // Recovered drafts open for reading too. A merge or history restore
+        // inside an already open dialog should expose the editable source.
+        const int index = page->creating() || (!opening && page->dirty()) ? 1 : 0;
         if (!index && !tabs->currentIndex()) render();
         tabs->setCurrentIndex(index);
         history->clear();
@@ -87,7 +89,7 @@ void BookmarkBar::showPage()
         save->setEnabled(!page->busy() && (page->dirty() || !page->notice().isEmpty()));
         save->setText(page->dirty() ? tr("Save") : tr("Refresh"));
     };
-    connect(page, &BookmarkPage::contentChanged, dialog, content);
+    connect(page, &BookmarkPage::contentChanged, dialog, [content] { content(false); });
     connect(page, &BookmarkPage::stateChanged, dialog, state);
     connect(page, &BookmarkPage::closed, dialog, &QDialog::reject);
     connect(dialog, &QDialog::finished, page, [page, dialog] {
@@ -115,7 +117,7 @@ void BookmarkBar::showPage()
         connect(picker, &QFileDialog::urlSelected, page, &BookmarkPage::exportTo);
         picker->open();
     });
-    content();
+    content(true);
     state();
     dialog->resize(720, 540);
     dialog->open();

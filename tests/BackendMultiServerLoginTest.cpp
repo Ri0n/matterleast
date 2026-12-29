@@ -72,6 +72,7 @@
 #include <QLayout>
 #include <QPlainTextEdit>
 #include <QTextBrowser>
+#include <QTabWidget>
 #include <QToolButton>
 #include "chat-area/OutboxPostSource.h"
 #include "chat-area/post/PostPermalinkService.h"
@@ -160,6 +161,24 @@ private slots:
         QVERIFY(!ref.isNull());
         ref.setPosition(ref.selectionStart() + 2);
         QCOMPARE(ref.charFormat().anchorHref(), QString("/team-a/channels/channel-a"));
+        auto* tabs = host.findChild<QTabWidget*>();
+        QVERIFY(tabs);
+        QCOMPARE(tabs->currentIndex(), 0);
+        tabs->setCurrentIndex(1);
+        auto* source = qobject_cast<QPlainTextEdit*>(tabs->currentWidget());
+        QVERIFY(source);
+        source->setPlainText("Local draft");
+        QPointer<QDialog> first = host.findChild<QDialog*>();
+        QVERIFY(first);
+        first->reject();
+        QTRY_VERIFY(first.isNull());
+        button->click();
+        QTRY_VERIFY(host.findChild<QTabWidget*>());
+        tabs = host.findChild<QTabWidget*>();
+        QCOMPARE(tabs->currentIndex(), 0);
+        auto* draft = tabs->currentWidget()->findChild<QTextBrowser*>("messageRichText");
+        QVERIFY(draft);
+        QCOMPARE(draft->toPlainText(), QString("Local draft"));
         bar.bind(nullptr, {});
     }
 #endif
