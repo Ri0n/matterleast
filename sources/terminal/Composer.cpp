@@ -34,7 +34,7 @@ Composer::Composer(AccountManager& registry, Account& account, const QString& ch
     auto& drafts = account.drafts();
     session.bind(drafts, channel, root);
     if (auto* room = account.storage()->getChannelById(channel))
-        completion = new ComposerAutocomplete(account, *room, {}, [this] { emit changed(); }, this);
+        completion = new ComposerAutocomplete(account, *room, {}, root, [this] { emit changed(); }, this);
     reload();
     if (recovered) nextDraft();
     timer.setSingleShot(true);
