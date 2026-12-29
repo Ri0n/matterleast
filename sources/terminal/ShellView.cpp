@@ -143,7 +143,7 @@ void Shell::paint()
             line(wide ? 4 : h - 4, item->record()->serverBaseUrl);
             line(wide ? 5 : h - 3, item->record()->loginName + "   " + row.status, Style::Accent);
             if (item->backend() && unsavedSessions.contains(row.account))
-                hints = tr(" s Remember session   Enter Open");
+                hints = tr(" s Remember session   Enter Open  F3 Channels");
             else if (!item->backend() && item->state() == AccountConnectionState::AuthenticationRequired)
                 hints = tr(" e Sign in again   F3 Channels   L Layout   F10 Quit");
             else if (wide) {
