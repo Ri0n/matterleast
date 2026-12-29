@@ -8,6 +8,45 @@ class SessionTokenStoreKeyTest final : public QObject
 {
     Q_OBJECT
 private slots:
+    void stalledSecretService()
+    {
+        if (!qEnvironmentVariableIsSet("MATTERLEAST_TEST_STALLED_SERVICE"))
+            QSKIP("Requires the isolated stalled activation fixture");
+
+        QObject context;
+        const QString server = QStringLiteral("https://server.invalid");
+        const QString user = QStringLiteral("user-a");
+        QElapsedTimer elapsed;
+        elapsed.start();
+        qint64 heartbeat = -1;
+        QTimer::singleShot(100, &context, [&] { heartbeat = elapsed.elapsed(); });
+        int reads = 0;
+        auto onRead = [&](SessionTokenStore::ReadStatus status, const QString& token) {
+            QVERIFY(status == SessionTokenStore::ReadStatus::Unavailable);
+            QVERIFY(token.isEmpty());
+            ++reads;
+        };
+        SessionTokenStore::read(&context, server, user, onRead);
+        SessionTokenStore::read(&context, server, QStringLiteral("user-b"), onRead);
+        {
+            QObject discarded;
+            SessionTokenStore::read(&discarded, server, user, onRead);
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(reads, 2, 4000);
+        QVERIFY(heartbeat >= 0 && heartbeat < 1000);
+        QVERIFY(elapsed.elapsed() >= 1000 && elapsed.elapsed() < 4000);
+
+        elapsed.restart();
+        bool completed = false;
+        SessionTokenStore::write(&context, server, user, QStringLiteral("synthetic-token"),
+                                 [&](bool ok) {
+            QVERIFY(!ok);
+            completed = true;
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(completed, 1000);
+        QVERIFY(elapsed.elapsed() < 1000);
+    }
+
     void packagedKeyringRoundTrip()
     {
         if (!qEnvironmentVariableIsSet("MATTERLEAST_TEST_PACKAGED_KEYRING"))

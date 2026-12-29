@@ -603,6 +603,8 @@ Startup tests exercise the real Servers tab.
 
 ## Explicit server endpoint migration
 
+Linux session and local content key jobs share an asynchronous Secret Service activation probe. A two-second timeout suppresses further attempts for 30 seconds. Reads report unavailable, never a missing entry that could trigger key generation. Writes fail and best-effort deletes are skipped during that interval. A later request probes again. If the service is absent, QtKeychain can still select another backend such as KWallet. The probe bounds activation only, leaving interactive unlock to QtKeychain.
+
 Submitting valid credentials in the desktop editor supersedes a pending keyring read and cancels scheduled keyring retries for that account. Late read results cannot replace the manual attempt. Once network authentication starts, duplicate submission stays blocked. If the keyring cannot save the issued token, the verified session remains usable until disconnected. On Linux desktop a failed keyring write offers to remember the token on this machine (default No). Only explicit consent writes an owner-only file under AppConfigLocation/sessions. Its machine ID, local account ID, server identity and login are reproducible inputs, so the authenticated envelope is obfuscation against casual inspection only. Anyone with those inputs and the file can recover the token. No password is written. Missing machine ID or crypto provider prevents saving.
 
 Restore verifies the local token with the server before use and retries secure storage after verification. Successful promotion, logout, credential expiry or replacement removes the local copy. Disconnect preserves it. The local file never satisfies a required keychain write during migration.

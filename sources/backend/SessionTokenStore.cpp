@@ -10,15 +10,7 @@
 #include <QUrl>
 
 #ifdef MATTERLEAST_HAVE_KEYCHAIN
-// Bundled QtKeychain exposes <qtkeychain/keychain.h>; distro development
-// packages install <qt5keychain/keychain.h> or <qt6keychain/keychain.h>.
-#if __has_include(<qtkeychain/keychain.h>)
-#include <qtkeychain/keychain.h>
-#elif QT_VERSION_MAJOR == 5
-#include <qt5keychain/keychain.h>
-#else
-#include <qt6keychain/keychain.h>
-#endif
+#include "KeychainJob.h"
 #endif
 
 namespace Mattermost {
@@ -42,10 +34,13 @@ void readKey(QObject* context, const QString& entryKey,
     auto* job = new QKeychain::ReadPasswordJob(StorageProfile::current().keychainService(),
                                                keychainJobParent());
     job->setKey(entryKey);
-    job->setInsecureFallback(false);
-    QObject::connect(job, &QKeychain::Job::finished, context,
+    KeychainJob::start(job, context,
                      [callback = std::move(callback)](QKeychain::Job* finished) {
         if (!callback) return;
+        if (!finished) {
+            callback(SessionTokenStore::ReadStatus::Unavailable, {});
+            return;
+        }
         const auto* readJob = static_cast<QKeychain::ReadPasswordJob*>(finished);
         if (finished->error() == QKeychain::NoError) {
             const QString token = readJob->textData();
@@ -59,7 +54,6 @@ void readKey(QObject* context, const QString& entryKey,
             callback(SessionTokenStore::ReadStatus::Unavailable, {});
         }
     });
-    job->start();
 }
 
 void removeKey(const QString& entryKey)
@@ -67,8 +61,7 @@ void removeKey(const QString& entryKey)
     auto* job = new QKeychain::DeletePasswordJob(StorageProfile::current().keychainService(),
                                                  keychainJobParent());
     job->setKey(entryKey);
-    job->setInsecureFallback(false);
-    job->start();
+    KeychainJob::start(job, job);
 }
 #endif
 
@@ -176,17 +169,15 @@ void SessionTokenStore::write(QObject* context, const QString& server,
                                                 keychainJobParent());
     job->setKey(keyFor(server, username));
     job->setTextData(token);
-    job->setInsecureFallback(false);
-    QObject::connect(job, &QKeychain::Job::finished, context,
+    KeychainJob::start(job, context,
                      [callback = std::move(callback)](QKeychain::Job* finished) {
-        const bool success = finished->error() == QKeychain::NoError;
-        if (!success) {
+        const bool success = finished && finished->error() == QKeychain::NoError;
+        if (finished && !success) {
             qWarning() << "Could not persist MatterLeast session to keyring:"
                        << static_cast<int>(finished->error()) << finished->errorString();
         }
         if (callback) callback(success);
     });
-    job->start();
 #else
     QTimer::singleShot(0, context, [callback = std::move(callback)] {
         if (callback) callback(false);

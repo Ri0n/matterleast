@@ -9,13 +9,7 @@
 #include <QVector>
 
 #ifdef MATTERLEAST_HAVE_KEYCHAIN
-#if __has_include(<qtkeychain/keychain.h>)
-#include <qtkeychain/keychain.h>
-#elif QT_VERSION_MAJOR == 5
-#include <qt5keychain/keychain.h>
-#else
-#include <qt6keychain/keychain.h>
-#endif
+#include "KeychainJob.h"
 #endif
 
 namespace Mattermost {
@@ -52,9 +46,10 @@ public:
 #ifdef MATTERLEAST_HAVE_KEYCHAIN
         auto* job = new QKeychain::ReadPasswordJob(StorageProfile::current().keychainService(), this);
         job->setKey(StorageProfile::current().keychainKey(QString::fromLatin1(ContentKeyName)));
-        job->setInsecureFallback(false);
-        connect(job, &QKeychain::Job::finished, this, [this](QKeychain::Job* finished) {
-            if (finished->error() == QKeychain::NoError) {
+        KeychainJob::start(job, this, [this](QKeychain::Job* finished) {
+            if (!finished) {
+                finish({});
+            } else if (finished->error() == QKeychain::NoError) {
                 auto* read = static_cast<QKeychain::ReadPasswordJob*>(finished);
                 const QByteArray key = QByteArray::fromBase64(read->textData().toLatin1());
                 finish(key.size() == LocalMessageCrypto::KeyBytes ? key : QByteArray());
@@ -67,17 +62,14 @@ public:
                 auto* write = new QKeychain::WritePasswordJob(StorageProfile::current().keychainService(), this);
                 write->setKey(StorageProfile::current().keychainKey(QString::fromLatin1(ContentKeyName)));
                 write->setTextData(QString::fromLatin1(key.toBase64()));
-                write->setInsecureFallback(false);
-                connect(write, &QKeychain::Job::finished, this,
+                KeychainJob::start(write, this,
                         [this, key](QKeychain::Job* done) {
-                    finish(done->error() == QKeychain::NoError ? key : QByteArray());
+                    finish(done && done->error() == QKeychain::NoError ? key : QByteArray());
                 });
-                write->start();
             } else {
                 finish({});
             }
         });
-        job->start();
 #else
         finish({});
 #endif

@@ -488,6 +488,15 @@ target_include_directories(session-token-store-key-test PRIVATE "${CMAKE_SOURCE_
 target_link_libraries(session-token-store-key-test PRIVATE matterleast-core
     Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Core)
 add_test(NAME session-token-store-key-test COMMAND session-token-store-key-test)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND MATTERLEAST_USE_KEYCHAIN)
+    find_program(DBUS_RUN_SESSION dbus-run-session)
+    if(DBUS_RUN_SESSION)
+        add_test(NAME stalled-secret-service-test
+            COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/stalled-secret-service.sh"
+                $<TARGET_FILE:session-token-store-key-test> stalledSecretService)
+        set_tests_properties(stalled-secret-service-test PROPERTIES TIMEOUT 12)
+    endif()
+endif()
 
 
 add_executable(formatting-toolbar-overlay-test
