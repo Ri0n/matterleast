@@ -160,7 +160,7 @@ QList<SidebarTreeNode*> SidebarTreeView::allItems() const
     return result;
 }
 
-static bool highlightTarget(const QModelIndex& index, bool includeCategories = true)
+bool SidebarTreeView::highlightTarget(const QModelIndex& index, bool includeCategories)
 {
     const int kind = index.data(SidebarItem::KindRole).toInt();
     return kind == SidebarItem::Channel || kind == SidebarItem::Thread

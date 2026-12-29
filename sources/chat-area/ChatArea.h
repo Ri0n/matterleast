@@ -221,6 +221,7 @@ private:
 	void setupHeaderUi();
 	void updateHeaderTitleFont();
     void refreshHeaderTitle(bool hovered = false);
+    void updateHeaderActionHeight();
     void rebuildHeaderActions();
     void setTeamContextId(const QString& teamId);
     void bindSession(Backend* session);

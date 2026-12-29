@@ -72,12 +72,6 @@
              <property name="checkable"><bool>true</bool></property>
             </widget>
            </item>
-           <item>
-            <widget class="Mattermost::ThemeToolButton" name="loadOldPosts">
-             <property name="text"><string>Load older messages</string></property>
-             <property name="autoRaise"><bool>true</bool></property>
-            </widget>
-           </item>
           </layout>
          </item>
         </layout>

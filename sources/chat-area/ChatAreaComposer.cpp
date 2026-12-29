@@ -395,6 +395,8 @@ void ChatArea::changeEvent(QEvent* event)
 
     if (event->type() == QEvent::FontChange && ui)
         updateHeaderTitleFont();
+    if (event->type() == QEvent::StyleChange && ui)
+        updateHeaderActionHeight();
 
     // Detached threads are independent top-level windows. The main-window
     // activation handler intentionally does not inspect them.

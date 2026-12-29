@@ -3,7 +3,7 @@
 The shared QtCore `AppearanceCatalog` owns scheme IDs, translated built-in
 names, light/dark classification and validated user entries. The shared
 QtGui `AppearancePalette` owns the built-in color definitions and stores 18
-color roles and pattern opacity. The sidebar background is used by Widgets. No backend, account
+color roles and pattern opacity. Both sidebar colors apply to the Widgets frontend. No backend, account
 or server setting owns UI appearance.
 
 ## Storage and selection

@@ -2012,11 +2012,6 @@
         <translation>N</translation>
     </message>
     <message>
-        <location filename="../sources/chat-area/ChatArea.ui" line="77"/>
-        <source>Load older messages</source>
-        <translation>Загрузить более ранние сообщения</translation>
-    </message>
-    <message>
         <location filename="../sources/chat-area/ChatArea.ui" line="97"/>
         <source>TextLabel</source>
         <translation>Текст</translation>

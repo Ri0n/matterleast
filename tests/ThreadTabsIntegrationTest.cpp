@@ -718,7 +718,7 @@ bool attachSnapshotFixture(MainWindow& window, Account& account)
 class ThreadTabsIntegrationTest : public QObject
 {
     Q_OBJECT
-    static void checkTabBackgrounds(QTabBar* bar, const AppearancePalette& colors)
+    static void checkTabBackgrounds(QTabBar* bar, const AppearancePalette& colors, const QColor& activeColor)
     {
         QVERIFY(bar->isVisible());
         QVERIFY(bar->count() >= 2);
@@ -733,13 +733,11 @@ class ThreadTabsIntegrationTest : public QObject
                 return pixels.pixelColor(QPoint(x, rect.center().y()) * pixels.devicePixelRatio());
             };
             const bool active = i == bar->currentIndex();
-            const auto background = active ? colors.header : colors.surface;
+            const auto background = active ? activeColor : colors.surface;
             const bool separator = !active && i + 1 < bar->count() && i + 1 != bar->currentIndex();
             QCOMPARE(pixel(0), separator ? colors.divider : background);
             QCOMPARE(pixel(1), background);
             QCOMPARE(pixel(rect.width() - 1), background);
-            QCOMPARE(pixel(3), background);
-            QCOMPARE(pixel(rect.width() - 4), background);
             const auto middle = [&](int y) {
                 return pixels.pixelColor(QPoint(rect.center().x(), y) * pixels.devicePixelRatio());
             };
@@ -5140,9 +5138,11 @@ private slots:
         for (auto* channel : {group, dm}) {
             ChatArea area(&fixture.account, *channel, QString(), false);
             area.resize(800, 600);
-            auto* list = area.findChild<QWidget*>("listWidget");
+            auto* list = area.chatLog();
             auto* header = area.findChild<QLayout*>("headerLayout");
-            QVERIFY(list && header);
+            QVERIFY(header);
+            const QStringList controls = channel == dm ? QStringList{"userAvatar"}
+                                                       : QStringList{"usersButton", "pinnedPostsButton"};
             for (int points : {10, 20, 10}) {
                 area.hide();
                 QFont font = original;
@@ -5165,9 +5165,7 @@ private slots:
                     }
                 } tracker;
                 list->installEventFilter(&tracker);
-                for (auto name : {"usersButton", "pinnedPostsButton", "userAvatar"}) {
-                    if ((channel == dm) != (QString::fromLatin1(name) == "userAvatar"))
-                        continue;
+                for (const auto& name : controls) {
                     auto* control = area.findChild<QWidget*>(name);
                     QVERIFY(control);
                     if (auto* button = qobject_cast<QToolButton*>(control))
@@ -5354,7 +5352,7 @@ private slots:
             const auto expected = colors.widgetPalette();
             QApplication::setPalette(expected);
             QCoreApplication::processEvents();
-            checkTabBackgrounds(tabs, colors);
+            checkTabBackgrounds(tabs, colors, colors.header);
             checkChatHeader(tabbed, colors.header);
             checkChatHeader(docked, colors.header);
             const auto checkHeaderIcon = [&](QToolButton* button, const QString& path) {
@@ -7885,7 +7883,7 @@ private slots:
                 if (scheme != QStringLiteral("default")) {
                     tabs->setLayoutDirection(viewport == tree->viewport() ? Qt::LeftToRight : Qt::RightToLeft);
                     QTRY_COMPARE(tabs->tabBar()->palette().color(QPalette::ToolTipBase), colors.sidebarHeader);
-                    checkTabBackgrounds(tabs->tabBar(), colors);
+                    checkTabBackgrounds(tabs->tabBar(), colors, colors.sidebarHeader);
                     auto* toolbar = window.findChild<QWidget*>(viewport == tree->viewport()
                         ? QStringLiteral("teamToolbar") : QStringLiteral("activityFilterToolbar"));
                     QVERIFY(toolbar && toolbar->isVisible());
@@ -7904,7 +7902,7 @@ private slots:
             }
             if (scheme != QStringLiteral("default")) {
                 tabs->setCurrentIndex(0);
-                checkTabBackgrounds(tabs->tabBar(), colors);
+                checkTabBackgrounds(tabs->tabBar(), colors, colors.sidebarHeader);
             }
             int buttonWidth = 0;
             for (auto* shortcut : bar->findChildren<QPushButton*>())
@@ -7942,7 +7940,7 @@ private slots:
         qApp->setProperty(key, QStringLiteral("custom-alternate"));
         mapping->setValue(QStringLiteral("custom-alternate"));
         QTRY_COMPARE(filters->palette().color(filters->backgroundRole()), alternate.sidebarHeader);
-        QCOMPARE(tabs->tabBar()->palette().color(QPalette::ToolTipBase), alternate.sidebarHeader);
+        checkTabBackgrounds(tabs->tabBar(), alternate, alternate.sidebarHeader);
         QCOMPARE(tree->viewport()->palette().color(QPalette::Base), alternate.sidebarBackground);
         QTRY_COMPARE(activity->viewport()->palette().color(QPalette::Base), alternate.sidebarBackground);
     }

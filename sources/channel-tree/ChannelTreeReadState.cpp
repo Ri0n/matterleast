@@ -249,7 +249,7 @@ void ChannelTree::keyPressEvent(QKeyEvent* event)
         auto next = onHeader ? (up ? indexAbove(header) : indexBelow(header))
                              : SidebarTreeView::moveCursor(up ? MoveUp : MoveDown, Qt::NoModifier);
         while (SidebarItem::isCategory(next.data(ItemKindRole).toInt())) {
-            if (model()->hasChildren(next)) {
+            if (highlightTarget(next)) {
                 setHighlight(next);
                 event->accept();
                 return;

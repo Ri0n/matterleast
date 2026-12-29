@@ -206,11 +206,10 @@ public:
         const bool channels = qobject_cast<ChannelTree*>(view) != nullptr;
         for (auto index = firstVisibleRow(view); index.isValid(); index = view->indexBelow(index)) {
             if (view->visualRect(index).top() >= height()) break;
-            const int kind = index.data(SidebarItem::KindRole).toInt();
-            if (kind == SidebarItem::Channel || kind == SidebarItem::Thread)
-                rows.append(snapshot(view, index));
-            else if (channels && SidebarItem::isCategory(kind) && view->model()->hasChildren(index))
-                categories.append(snapshot(view, index));
+            if (!SidebarTreeView::highlightTarget(index, channels)) continue;
+            auto& targets = SidebarItem::isCategory(index.data(SidebarItem::KindRole).toInt())
+                ? categories : rows;
+            targets.append(snapshot(view, index));
         }
         rows += categories;
         hints = LinkHints(int(rows.size()),

@@ -221,7 +221,6 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString teamContex
         ui->userAvatar->setSizePolicy(policy);
         bindDirectPeer();
     }
-    ui->usersButton->hide();
     connect(&account_, &Account::sessionChanged, this, &ChatArea::bindSession);
     bindSession(account_.backend());
 
@@ -329,8 +328,6 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString rootId, Ch
 
     connect(&account_, &Account::sessionChanged, this, &ChatArea::bindSession);
     bindSession(account_.backend());
-
-    ui->usersButton->hide();
 
     // Embedded and detached threads both refer to the canonical channel.
     // Membership loss destroys that channel immediately after onLeave.
@@ -507,16 +504,11 @@ void ChatArea::setupHeaderUi()
     // Topics and post bodies share the same team-scoped ~channel routing.
     ui->statusLabel->setLinkTeamName(conversationTeamName(channel, teamContextId()));
 
-    auto configureCountButton = [](QToolButton& button) {
-        button.setAutoRaise(true);
-        button.setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        sizeInterfaceAction(&button, HeaderActionIconExtent);
-        button.setCursor(Qt::PointingHandCursor);
-    };
-
-    configureCountButton(*ui->usersButton);
-    configureCountButton(*ui->pinnedPostsButton);
-    ui->pinnedPostsButton->setCheckable(true);
+    for (auto* button : {ui->usersButton, ui->pinnedPostsButton}) {
+        button->hide();
+        sizeInterfaceAction(button, HeaderActionIconExtent);
+        button->setCursor(Qt::PointingHandCursor);
+    }
 
     // The Calls module is optional. Reserve no header space for unavailable
     // capabilities, and never offer a call button in threads or channels yet.
@@ -580,9 +572,17 @@ void ChatArea::setupHeaderUi()
         }
     });
 
-    ui->pinnedPostsButton->hide();
-    ui->loadOldPosts->hide();
-    followInterfaceFont(this, [this](const QFont&) { refreshHeaderActionIcons(); });
+    refreshHeaderActionIcons();
+    if (!isThread)
+        followInterfaceFont(this, [this](const QFont&) { updateHeaderActionHeight(); });
+}
+
+void ChatArea::updateHeaderActionHeight()
+{
+    // Counts arrive independently. Reserve their height without reserving width.
+    if (chatActionsButton && !isThread)
+        chatActionsButton->setMinimumHeight(qMax(ui->usersButton->sizeHint().height(),
+                                                 ui->pinnedPostsButton->sizeHint().height()));
 }
 
 Backend* ChatArea::session() const
@@ -865,11 +865,6 @@ void ChatArea::refreshHeaderActionIcons()
     if (chatActionsButton) {
         chatActionsButton->setIcon(
             IconUtils::symbolicIcon(QStringLiteral(":/icons/burger")));
-        // Counts arrive independently. Reserve their height without reserving width.
-        if (!isThread) {
-            chatActionsButton->setMinimumHeight(qMax(ui->usersButton->sizeHint().height(),
-                                                     ui->pinnedPostsButton->sizeHint().height()));
-        }
     }
     if (chatActionsMenu) {
         IconUtils::refreshMenuActionIcons(*chatActionsMenu);
