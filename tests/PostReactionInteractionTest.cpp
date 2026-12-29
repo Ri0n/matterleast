@@ -126,6 +126,24 @@ private slots:
         QCOMPARE(saved.first().count, quint64(1));
     }
 
+    void confirmedMessageEmojiUseLocalNamesOnce()
+    {
+        EmojiRegistry registry;
+        registry.addCustomEmoji(QStringLiteral("custom_a"), QStringLiteral("emoji-a.png"));
+        QSignalSpy requests(&registry, &EmojiRegistry::customEmojiRequested);
+        auto& tracker = ReactionUsageTracker::instance(QString());
+        const auto before = serializeReactionUsage(tracker.ranking());
+        tracker.recordMessage(QStringLiteral("> :grin:\n```\n:fire:\n```\n"
+                                             "`:eyes:` https://a.invalid/:rocket: :unknown_a:"), registry);
+        QCOMPARE(serializeReactionUsage(tracker.ranking()), before);
+        tracker.recordMessage(QString::fromUtf8("Text :eyes: :custom_a: :) 🚀 👀"), registry);
+        const QStringList expected{QStringLiteral("eyes"), QStringLiteral("rocket"),
+                                   QStringLiteral("slightly_smiling_face"), QStringLiteral("custom_a")};
+        QCOMPARE(tracker.topNames(4), expected);
+        QCOMPARE(tracker.ranking().first().count, quint64(1));
+        QCOMPARE(requests.count(), 0);
+    }
+
     void threadBalloonUsesPhysicalPixels()
     {
         const auto path = QStringLiteral(":/icons/message-balloon");

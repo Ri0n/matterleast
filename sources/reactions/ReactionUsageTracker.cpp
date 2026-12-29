@@ -4,7 +4,9 @@
 #include <QCryptographicHash>
 #include <QUrl>
 
-#include "backend/emoji/EmojiInfo.h"
+#include "backend/emoji/ClassicSmiley.h"
+#include "backend/emoji/EmojiMessagePolicy.h"
+#include "chat-area/QuotedReplyFormat.h"
 #include "options/MLOptions.h"
 
 namespace Mattermost {
@@ -110,6 +112,57 @@ void ReactionUsageTracker::recordUse(const QString& emojiName)
 {
     if (emojiName.trimmed().isEmpty()) return;
     model_.recordUse(emojiName);
+    save();
+}
+
+void ReactionUsageTracker::recordMessage(const QString& text, const EmojiRegistry& registry)
+{
+    // Repetitions in one message count once, ordered by their last occurrence.
+    QStringList names;
+    const auto remember = [&names](const QString& name) {
+        if (name.isEmpty()) return;
+        names.removeAll(name);
+        names.append(name);
+        if (names.size() > 16) names.removeFirst();
+    };
+    static const QRegularExpression ignored(QStringLiteral(
+        R"rx(^(?: {4}|\t)[^\n]*|(`+).*?\1|https?://\S+|\\:[^:\s]+:)rx"),
+        QRegularExpression::MultilineOption);
+    static const QRegularExpression shortcode(QStringLiteral("\\G") + namedEmojiExpression().pattern());
+    for (const auto& segment : QuotedReplyFormat::splitMessageSegments(text, true)) {
+        if (segment.quote || segment.fenced) continue;
+        QString body = segment.text;
+        body.replace(ignored, QStringLiteral(" "));
+        const auto smileys = ClassicSmiley::matches(body);
+        auto smiley = smileys.cbegin();
+        QTextBoundaryFinder finder(QTextBoundaryFinder::Grapheme, body);
+        for (int pos = 0; pos < body.size();) {
+            while (smiley != smileys.cend() && smiley->start < pos) ++smiley;
+            if (smiley != smileys.cend() && smiley->start == pos) {
+                remember(smiley->name);
+                pos += smiley->length;
+                continue;
+            }
+            if (body.at(pos) == QLatin1Char(':')) {
+                const auto match = shortcode.match(body, pos);
+                if (match.hasMatch()) {
+                    if (const auto emoji = registry.lookupByName(match.captured(1))) {
+                        remember(emoji->name);
+                        pos = int(match.capturedEnd());
+                        continue;
+                    }
+                }
+            }
+            finder.setPosition(pos);
+            const int end = finder.toNextBoundary();
+            if (end <= pos) break;
+            if (end > pos + 1 || body.at(pos).unicode() >= 0x80)
+                remember(EmojiInfo::builtInNameForUnicode(body.mid(pos, end - pos)));
+            pos = end;
+        }
+    }
+    if (names.isEmpty()) return;
+    for (const auto& name : names) model_.recordUse(name);
     save();
 }
 
