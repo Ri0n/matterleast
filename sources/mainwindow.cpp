@@ -698,7 +698,15 @@ void MainWindow::setupChannelTabs()
     // stylesheet prevents it from inheriting the new palette correctly.
     teamToolbar->setAutoFillBackground(true);
     teamToolbar->installEventFilter(this);
-    channelsLayout->addWidget(teamToolbar);
+    const auto addSidebarHeader = [](QVBoxLayout* layout, QWidget* toolbar) {
+        layout->addWidget(toolbar);
+        auto* divider = new QWidget(toolbar->parentWidget());
+        divider->setFixedHeight(1);
+        divider->setBackgroundRole(QPalette::Mid);
+        divider->setAutoFillBackground(true);
+        layout->addWidget(divider);
+    };
+    addSidebarHeader(channelsLayout, teamToolbar);
     ui->channelList->setFrameShape(QFrame::NoFrame);
     channelsLayout->addWidget(ui->channelList, 1);
 
@@ -755,7 +763,7 @@ void MainWindow::setupChannelTabs()
     unreadFilterLayout->addWidget(_unreadChannelsButton);
     unreadFilterLayout->addWidget(_unreadMutedButton);
     unreadFilterLayout->addStretch(1);
-    unreadLayout->addWidget(unreadFilterRow);
+    addSidebarHeader(unreadLayout, unreadFilterRow);
 
     auto savedFilters = SidebarQueueSources::loadUnreadFilters();
     savedFilters.direct = MLOptions::instance()->value<bool>(UNREAD_VIEW_DIRECT, savedFilters.following);

@@ -20,6 +20,7 @@
 #include <QHBoxLayout>
 #include <QMenu>
 #include <QStackedWidget>
+#include <QTabBar>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -199,13 +200,19 @@ QWidget* MainWindow::createDestinationBar(QWidget* parent)
 void MainWindow::refreshSidebarBackground()
 {
     const auto scheme = effectiveApplicationColorScheme();
-    QPalette surface;
-    if (!AppearanceScheme::desktopChatUsesBase(scheme, AppearanceCatalog::current()))
-        surface.setColor(QPalette::Base, AppearancePalette::forScheme(scheme).sidebarBackground);
-
+    QPalette surface, header;
     const auto headerRole = documentHeaderRole();
-    unreadFilterButton->parentWidget()->setBackgroundRole(headerRole);
-    _unreadFollowingButton->parentWidget()->setBackgroundRole(headerRole);
+    if (headerRole != QPalette::Window) {
+        const auto colors = AppearancePalette::forScheme(scheme);
+        header.setColor(headerRole, colors.sidebarHeader);
+        if (!AppearanceScheme::desktopChatUsesBase(scheme, AppearanceCatalog::current()))
+            surface.setColor(QPalette::Base, colors.sidebarBackground);
+    }
+    channelTabs->tabBar()->setPalette(header);
+    for (auto* toolbar : {unreadFilterButton->parentWidget(), _unreadFollowingButton->parentWidget()}) {
+        toolbar->setPalette(header);
+        toolbar->setBackgroundRole(headerRole);
+    }
 
     // Keep the frame, scroll bars and surrounding controls on their native palette.
     for (auto* viewport : {ui->channelList->viewport(), recentChannels->viewport()}) {

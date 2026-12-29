@@ -202,7 +202,8 @@ public:
         sidebarPalette.setColor(QPalette::Base, appearance.sidebarBackground);
         sidebar_->setPalette(sidebarPalette);
         sidebar_->item(1)->setForeground(appearance.unreadChannel);
-        sidebar_->item(0)->setForeground(appearance.muted);
+        sidebar_->item(0)->setBackground(appearance.sidebarHeader);
+        sidebar_->item(0)->setForeground(appearance.headerText);
         sidebar_->item(3)->setForeground(appearance.muted);
         QPixmap avatar(16, 16);
         avatar.fill(Qt::transparent);
@@ -312,19 +313,64 @@ public:
             editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Avatar")),
             editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Unread channel")),
             editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Sidebar background")),
+            editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Sidebar header")),
             editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Chat background")),
             editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Incoming")),
             editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Outgoing"))
         };
+        const auto addSwatch = [&](size_t i, int row, int col) {
+            auto* button = new QPushButton(controls);
+            button->setObjectName(QStringLiteral("schemeColor%1").arg(int(i)));
+            button->setAccessibleName(names[i]);
+            button->setAutoDefault(false);
+            button->setFixedWidth(qMax(44, button->fontMetrics().height() * 2));
+            auto* title = label(names[i], controls);
+            title->setBuddy(button);
+            grid->addWidget(title, row, col);
+            grid->addWidget(button, row, col + 1);
+            swatches_[i] = button;
+            connect(button, &QPushButton::clicked, this, [this, i, name = names[i]] {
+                const auto original = palette_;
+                QColorDialog dialog(swatchColor(i), this);
+                dialog.setWindowTitle(name);
+                connect(&dialog, &QColorDialog::currentColorChanged, this, [this, i](const QColor& color) {
+                    if (color.isValid()) {
+                        setSwatchColor(i, color);
+                        updatePreview();
+                    }
+                });
+                if (dialog.exec() == QDialog::Accepted) {
+                    setSwatchColor(i, dialog.selectedColor());
+                    store();
+                } else {
+                    palette_ = original;
+                }
+                updatePreview();
+            });
+        };
+        const auto& roles = AppearanceCatalog::interfaceRoles();
+        const int sidebarStart = int(roles.indexOf(QStringLiteral("unreadChannel")));
+        const int sidebarRow = 1 + (sidebarStart + 1) / 2;
         grid->addWidget(label(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Interface")), controls), 0, 0, 1, 4);
-        grid->addWidget(label(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Chat")), controls), 8, 0, 1, 4);
+        for (int i = 0; i < sidebarStart; ++i)
+            addSwatch(size_t(i), 1 + i / 2, i % 2 * 2);
+
+        grid->addWidget(label(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Sidebar")), controls), sidebarRow, 0, 1, 4);
+        addSwatch(size_t(roles.indexOf(QStringLiteral("sidebarBackground"))), sidebarRow + 1, 0);
+        addSwatch(size_t(roles.indexOf(QStringLiteral("sidebarHeader"))), sidebarRow + 1, 2);
+        addSwatch(size_t(sidebarStart), sidebarRow + 2, 0);
+
+        const int chatRow = sidebarRow + 3;
+        grid->addWidget(label(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Chat")), controls), chatRow, 0, 1, 4);
+        for (int i = 0; i < AppearanceCatalog::chatRoles().size(); ++i)
+            addSwatch(size_t(roles.size() + i), chatRow + 1 + i / 2, i % 2 * 2);
         disclosure_ = new ThemeToolButton(controls);
         disclosure_->setObjectName(QStringLiteral("schemeThreadAccents"));
         disclosure_->setText(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Thread accents")));
         disclosure_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         disclosure_->setCheckable(true);
         disclosure_->setArrowType(Qt::RightArrow);
-        grid->addWidget(disclosure_, 12, 0, 1, 4);
+        grid->addWidget(disclosure_, chatRow + 4, 0, 1, 4);
         auto* section = new QWidget(controls);
         auto* options = new QGridLayout(section);
         options->setContentsMargins(0, 0, 0, 0);
@@ -353,57 +399,22 @@ public:
         auto* threads = new QGridLayout(fixedColors_);
         threads->setContentsMargins(0, 0, 0, 0);
         threadGrid_ = threads;
-        grid->addWidget(section, 13, 0, 1, 4);
+        grid->addWidget(section, chatRow + 5, 0, 1, 4);
         section->hide();
         connect(disclosure_, &QToolButton::toggled, this, [this, section](bool expanded) {
             disclosure_->setArrowType(expanded ? Qt::DownArrow : Qt::RightArrow);
             section->setVisible(expanded);
             updatePreview();
         });
-        threadGrid_ = threads;
-        for (size_t i = 0; i < names.size(); ++i) {
-            const int index = int(i);
-            auto* target = grid;
-            const int row = index / 2 + (i < 14 ? 1 : 2);
-            const int col = index % 2 * 2;
-            auto* button = new QPushButton(controls);
-            button->setObjectName(QStringLiteral("schemeColor%1").arg(int(i)));
-            button->setAccessibleName(names[i]);
-            button->setAutoDefault(false);
-            button->setFixedWidth(qMax(44, button->fontMetrics().height() * 2));
-            auto* title = label(names[i], controls);
-            title->setBuddy(button);
-            target->addWidget(title, row, col);
-            target->addWidget(button, row, col + 1);
-            swatches_[i] = button;
-            connect(button, &QPushButton::clicked, this, [this, i, name = names[i]] {
-                const auto original = palette_;
-                QColorDialog dialog(swatchColor(i), this);
-                dialog.setWindowTitle(name);
-                connect(&dialog, &QColorDialog::currentColorChanged, this, [this, i](const QColor& color) {
-                    if (color.isValid()) {
-                        setSwatchColor(i, color);
-                        updatePreview();
-                    }
-                });
-                if (dialog.exec() == QDialog::Accepted) {
-                    setSwatchColor(i, dialog.selectedColor());
-                    store();
-                } else {
-                    palette_ = original;
-                }
-                updatePreview();
-            });
-        }
         opacity_ = new QSpinBox(controls);
         opacity_->setObjectName(QStringLiteral("schemePatternOpacity"));
         opacity_->setRange(0, 100);
         opacity_->setSuffix(QStringLiteral("%"));
-        grid->addWidget(label(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Pattern")), controls), 10, 2);
-        grid->addWidget(opacity_, 10, 3);
+        grid->addWidget(label(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Pattern")), controls), chatRow + 2, 2);
+        grid->addWidget(opacity_, chatRow + 2, 3);
         dark_ = new QCheckBox(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Dark scheme")), controls);
         dark_->setObjectName(QStringLiteral("schemeDark"));
-        grid->addWidget(dark_, 11, 0, 1, 4);
+        grid->addWidget(dark_, chatRow + 3, 0, 1, 4);
         threadOpacity_ = new QSpinBox(section);
         threadOpacity_->setObjectName(QStringLiteral("schemeThreadOpacity"));
         threadOpacity_->setRange(0, 100);
@@ -417,7 +428,7 @@ public:
             store();
             updatePreview();
         });
-        grid->setRowStretch(14, 1);
+        grid->setRowStretch(chatRow + 6, 1);
         connect(opacity_, qOverload<int>(&QSpinBox::valueChanged), this, [this](int value) {
             palette_.chat.patternOpacity = value / 100.0;
             store();
@@ -654,7 +665,7 @@ private:
     QSpinBox* opacity_;
     QCheckBox* dark_;
     SchemePreview* preview_;
-    static constexpr size_t roleCount = 17;
+    static constexpr size_t roleCount = 18;
     size_t previewAccent_ = 0;
     QToolButton* disclosure_;
     QSpinBox* threadOpacity_;

@@ -39,7 +39,7 @@ bool AppearanceCatalog::builtinDark(const QString& id)
 const QStringList& AppearanceCatalog::interfaceRoles()
 {
     static const QStringList values{"window", "surface", "header", "headerText", "text", "muted", "placeholder",
-            "link", "accent", "accentText", "divider", "avatar", "unreadChannel", "sidebarBackground"};
+            "link", "accent", "accentText", "divider", "avatar", "unreadChannel", "sidebarBackground", "sidebarHeader"};
     return values;
 }
 
@@ -57,7 +57,8 @@ bool AppearanceCatalog::validEntry(const QJsonObject& entry)
     static const QRegularExpression color(QStringLiteral("^#[0-9a-fA-F]{6}$"));
     const auto check = [&](const QJsonObject& group, const QStringList& roles) {
         for (const auto& key : roles) {
-            if ((key == "unreadChannel" || key == "sidebarBackground") && !group.contains(key)) continue;
+            if ((key == "unreadChannel" || key == "sidebarBackground" || key == "sidebarHeader")
+                && !group.contains(key)) continue;
             const auto value = group.value(key).toString();
             if (value.size() != 7 || !color.match(value).hasMatch())
                 return false;

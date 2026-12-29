@@ -371,7 +371,7 @@ void ChannelHeaderTextLabel::refreshPalette()
             panelPalette.setColor(QPalette::Base, panelPalette.color(QPalette::Window));
             if (popover->palette() != panelPalette)
                 popover->setPalette(panelPalette);
-            if (popover->isVisible() && !hideAfterAnimation)
+            if (popover->isVisible())
                 updatePopoverGeometry(false);
         }
     });
@@ -653,7 +653,8 @@ QRect ChannelHeaderTextLabel::targetPopoverGeometry() const
 
 void ChannelHeaderTextLabel::updatePopoverGeometry(bool animate)
 {
-    if (!popover || !popoverContent) {
+    // Only explicit re-entry may reverse a collapse, including the deferred hide.
+    if (hideAfterAnimation || !popover || !popoverContent) {
         return;
     }
 
@@ -678,7 +679,6 @@ void ChannelHeaderTextLabel::updatePopoverGeometry(bool animate)
         if (popoverAnimation) {
             popoverAnimation->stop();
         }
-        hideAfterAnimation = false;
         popover->setGeometry(target);
     }
     popover->raise();

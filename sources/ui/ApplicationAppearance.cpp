@@ -95,6 +95,17 @@ class DocumentTabStyle final : public QProxyStyle
 public:
     using QProxyStyle::QProxyStyle;
 
+    void drawPrimitive(PrimitiveElement element, const QStyleOption* option, QPainter* painter,
+                       const QWidget* widget) const override
+    {
+        if (element == PE_FrameTabBarBase && widget) {
+            // Qt paints the base first, including the space beyond the last tab.
+            painter->fillRect(0, widget->height() - 1, widget->width(), 1, option->palette.brush(QPalette::Mid));
+            return;
+        }
+        QProxyStyle::drawPrimitive(element, option, painter, widget);
+    }
+
     void drawControl(ControlElement element, const QStyleOption* option, QPainter* painter,
                      const QWidget* widget) const override
     {
@@ -103,7 +114,16 @@ public:
                 QStyleOptionTab label(*tab);
                 const bool active = tab->state.testFlag(State_Selected);
                 const auto role = active ? documentHeaderRole() : QPalette::Base;
-                painter->fillRect(tab->rect, tab->palette.brush(role));
+                const QRect rect = tab->rect;
+                const auto background = tab->palette.brush(role);
+                // Only the active tab covers the divider and joins its header.
+                const QRect body = rect.adjusted(0, 0, 0, active ? 0 : -1);
+                painter->fillRect(body, background);
+                if (!active && tab->selectedPosition != QStyleOptionTab::NextIsSelected
+                    && (tab->position == QStyleOptionTab::Beginning || tab->position == QStyleOptionTab::Middle)) {
+                    const int x = tab->direction == Qt::RightToLeft ? body.left() : body.right();
+                    painter->fillRect(x, body.top(), 1, body.height(), tab->palette.brush(QPalette::Mid));
+                }
                 if (role == QPalette::ToolTipBase) {
                     const auto text = tab->palette.brush(QPalette::ToolTipText);
                     label.palette.setBrush(QPalette::WindowText, text);
@@ -353,6 +373,7 @@ void styleDocumentTabs(QTabBar* bar)
         documentTabs = new DocumentTabStyle(qApp->style()->objectName());
         documentTabs->setParent(qApp);
     }
+    bar->setDrawBase(true);
     bar->setStyle(documentTabs);
 }
 

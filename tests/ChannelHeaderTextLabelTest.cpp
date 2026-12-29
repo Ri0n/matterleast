@@ -282,6 +282,12 @@ void ChannelHeaderTextLabelTest::popoverReverseKeepsRenderedChildren()
     QVERIFY(popover->isVisible());
     QTRY_VERIFY_WITH_TIMEOUT(animation->state() == QAbstractAnimation::Stopped, 1000);
     QVERIFY(popover->isVisible());
+
+    // Late layout and content callbacks must not act like pointer re-entry.
+    QVERIFY(hidePopover(label));
+    label.resize(label.width() - 10, label.height());
+    QVERIFY(QMetaObject::invokeMethod(content, "dimensionsChanged", Qt::DirectConnection));
+    QTRY_VERIFY_WITH_TIMEOUT(!popover->isVisible(), 1000);
 }
 
 void ChannelHeaderTextLabelTest::collapsedAndExpandedEmojiUseSameScale()

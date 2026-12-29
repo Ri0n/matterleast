@@ -2297,6 +2297,10 @@
         <translation>Sidebar background</translation>
     </message>
     <message>
+        <source>Sidebar header</source>
+        <translation>Sidebar header</translation>
+    </message>
+    <message>
         <source>Avatar</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2319,6 +2323,10 @@
         <location filename="../sources/ui/ColorSchemeEditor.cpp" line="314"/>
         <source>Interface</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sidebar</source>
+        <translation>Sidebar</translation>
     </message>
     <message>
         <location filename="../sources/ui/ColorSchemeEditor.cpp" line="315"/>

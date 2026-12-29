@@ -2394,6 +2394,10 @@
         <translation>Фон боковой панели</translation>
     </message>
     <message>
+        <source>Sidebar header</source>
+        <translation>Заголовок боковой панели</translation>
+    </message>
+    <message>
         <source>Avatar</source>
         <translation>Аватар</translation>
     </message>
@@ -2416,6 +2420,10 @@
         <location filename="../sources/ui/ColorSchemeEditor.cpp" line="314"/>
         <source>Interface</source>
         <translation>Интерфейс</translation>
+    </message>
+    <message>
+        <source>Sidebar</source>
+        <translation>Боковая панель</translation>
     </message>
     <message>
         <location filename="../sources/ui/ColorSchemeEditor.cpp" line="315"/>

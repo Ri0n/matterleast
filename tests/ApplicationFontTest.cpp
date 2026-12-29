@@ -126,14 +126,17 @@ private slots:
             QVERIFY(AppearanceCatalog::validEntry(entry));
             QCOMPARE(palette.unreadChannel, palette.text);
             QCOMPARE(palette.sidebarBackground, palette.chat.background);
+            QCOMPARE(palette.sidebarHeader, palette.header);
             auto legacy = entry;
             auto colors = legacy.value("colors").toObject();
             colors.remove("unreadChannel");
             colors.remove("sidebarBackground");
+            colors.remove("sidebarHeader");
             legacy.insert("colors", colors);
             QVERIFY(AppearanceCatalog::validEntry(legacy));
             QCOMPARE(AppearancePalette::fromEntry(legacy).unreadChannel, palette.text);
             QCOMPARE(AppearancePalette::fromEntry(legacy).sidebarBackground, palette.chat.background);
+            QCOMPARE(AppearancePalette::fromEntry(legacy).sidebarHeader, palette.header);
             colors.insert("sidebarBackground", "invalid");
             legacy.insert("colors", colors);
             QVERIFY(!AppearanceCatalog::validEntry(legacy));

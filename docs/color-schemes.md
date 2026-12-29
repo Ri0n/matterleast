@@ -2,7 +2,7 @@
 
 The shared QtCore `AppearanceCatalog` owns scheme IDs, translated built-in
 names, light/dark classification and validated user entries. The shared
-QtGui `AppearancePalette` owns the built-in color definitions and stores 17
+QtGui `AppearancePalette` owns the built-in color definitions and stores 18
 color roles and pattern opacity. The sidebar background is used by Widgets. No backend, account
 or server setting owns UI appearance.
 
@@ -14,7 +14,7 @@ or server setting owns UI appearance.
 ```
 The example omits the required role values. `colors` contains window,
 surface, header, headerText, text, muted, placeholder, link, accent,
-accentText, divider, avatar, unreadChannel and sidebarBackground. The `chat` group
+accentText, divider, avatar, unreadChannel, sidebarBackground and sidebarHeader. The `chat` group
 contains background, incoming,
 outgoing and patternOpacity. Built-ins and older schemes without unreadChannel
 use the text color for unread channels. Desktop applies this role to unread
@@ -59,9 +59,10 @@ other mapping and Android's existing global selector remain unchanged.
 
 ## Desktop editor
 
-Appearance → Edit schemes opens a modal, local editing session. Seventeen
-swatches in a two-column grid open QColorDialog; a separate opacity control
-and Dark scheme checkbox follow the grid. The collapsed Thread accents
+Appearance → Edit schemes opens a modal, local editing session. The two-column
+grid groups swatches under Interface, Sidebar and Chat. Sidebar pairs the
+background and header colors above Unread channel. Each swatch opens
+QColorDialog. Pattern opacity and the Dark scheme checkbox follow the colors. The collapsed Thread accents
 section includes Random thread colors and shared reply background opacity.
 Unchecking Random thread colors reveals an editable list of one to 64 swatches. Switching
 modes preserves the fixed palette. Schemes without an explicit mode use
@@ -111,11 +112,14 @@ media controls retain a translucent surface beneath the interaction tint.
 
 ## Desktop backgrounds
 
-Channel and thread headers, active navigation and sidebar tabs, the Channels
-team toolbar and the Activity filter toolbar share the **Header** background.
-Inactive tabs use **Surface**. Native uses the system Window and Base brushes
-respectively. The tab style delegates label drawing and layout to Qt so
-scrolling, reordering and close buttons retain their native geometry.
+Channel and thread headers and the active navigation tab use **Header**.
+The active sidebar tab and the Channels and Activity toolbars use **Sidebar header**.
+Built-ins and older schemes without `colors.sidebarHeader` default to **Header**.
+Inactive tabs use **Surface** with a one-pixel **Divider** between adjacent
+inactive tabs. The same one-pixel **Divider** runs beneath inactive tabs and
+unused tab bar space. The active tab is borderless and joins its header directly. A separate
+divider sits beneath each sidebar toolbar. Native uses Window for headers,
+Base for inactive tabs and Mid for dividers. Qt owns tab layout and labels.
 
 The sidebar account row, shortcut footer and composer use the inherited
 `QPalette::Window` brush. Only the scrolling viewports of Channels and
@@ -152,8 +156,10 @@ catalog rollback, live selector updates, light/dark filtering and deletion
 of an active scheme. Real editor layout, native QColorDialog behavior and
 platform-specific palette rendering still need interactive acceptance.
 
-The desktop chat header uses a one-pixel divider with the live palette's
-`Mid` role. Splitters respect the configured divider except for dark
+The desktop chat header paints a one-pixel `Mid` divider directly above
+the timeline or pinned list so no layout gap exposes the window background.
+When either list moves, repaint both divider positions because the old line
+lies outside the child’s exposed region. Splitters respect the configured divider except for dark
 palettes where it is nearly indistinguishable from the window background.
 
 Inline threads use a stable FNV-1a hash over the starter ID's UTF-16 code
