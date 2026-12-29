@@ -52,7 +52,11 @@ BookmarkBar::BookmarkBar(Account& owner, QWidget* chat)
     plus_->setText("+");
     plus_->setToolTip(tr("Add bookmark"));
     plus_->setAccessibleName(plus_->toolTip());
-    connect(plus_, &QToolButton::clicked, this, [this] { edit(); });
+    auto* createMenu = new QMenu(plus_);
+    installMenu(createMenu);
+    plus_->setMenu(createMenu);
+    plus_->setPopupMode(QToolButton::InstantPopup);
+    connect(model_.page(), &BookmarkPage::opened, this, &BookmarkBar::showPage);
     more_->setText(QStringLiteral("…"));
     more_->setToolTip(tr("More bookmarks"));
     more_->setAccessibleName(more_->toolTip());
@@ -93,7 +97,10 @@ void BookmarkBar::installMenu(QMenu* menu)
     auto* add = menu->addAction(tr("Add bookmark…"), this, [this] { edit(); });
     add->setObjectName("addChannelBookmark");
     IconUtils::setMenuActionIcon(*add, QStringLiteral(":/icons/bookmark"));
-    auto update = [this, add] {
+    auto* page = menu->addAction(tr("Create page…"), model_.page(), &BookmarkPage::create);
+    auto update = [this, add, page] {
+        page->setVisible(model_.available());
+        page->setEnabled(!model_.busy() && rows_.size() < 50);
         add->setVisible(model_.available());
         add->setEnabled(!model_.busy() && rows_.size() < 50);
     };
@@ -135,6 +142,8 @@ void BookmarkBar::addActions(QMenu* menu, const QVariantMap& row, int index)
             QApplication::clipboard()->setText(row.value("link_url").toString());
         });
     menu->addSeparator();
+    if (row.value("page").toBool())
+        menu->addAction(tr("Save bookmark file"), this, [this, row] { saveFile(row.value("file").toMap()); });
     menu->addAction(tr("Edit…"), this, [this, row] { edit(row); });
     if (index > 0)
         menu->addAction(tr("Move left"), this, [this, id, index] { model_.move(id, index - 1); });

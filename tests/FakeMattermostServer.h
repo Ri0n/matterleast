@@ -74,7 +74,8 @@ public:
                         && requestLine.endsWith("/patch HTTP/1.1");
                     const bool channelBookmarks = requestLine.contains("/bookmarks")
                         && requestLine.contains("/api/v4/channels/");
-                    if (channelBookmarks || requestLine.startsWith("POST /api/v4/uploads") || draftWrite || postPatch || requestLine.startsWith("POST /api/v4/posts ") || requestLine.startsWith("POST /api/v4/files ") || categoryOrderWrite
+                    const bool bookmarkUpload = requestLine.startsWith("POST /api/v4/files?bookmark=true ");
+                    if (channelBookmarks || bookmarkUpload || requestLine.startsWith("POST /api/v4/uploads") || draftWrite || postPatch || requestLine.startsWith("POST /api/v4/posts ") || requestLine.startsWith("POST /api/v4/files ") || categoryOrderWrite
                         || directPreferenceWrite || preferenceDelete || categoryWrite || groupMutation || dialogSubmit || reminderWrite || scheduleWrite || scheduleUpdate || receiptWrite
                         || tokenCreate || profileBatch || profileDelta || statusBatch) {
                         const auto headerEnd = incoming.indexOf("\r\n\r\n");
@@ -102,11 +103,20 @@ public:
                             + avatarCacheUserId + "/image?_=1 ");
                     const bool holdRejectedOrder = categoryOrderWrite && holdFirstCategoryOrder
                         && categoryOrderRequests == 0;
-                    if (channelBookmarks) {
+                    if (bookmarkUpload) {
+                        pageUploads.append(incoming.mid(incoming.indexOf("\r\n\r\n") + 4));
+                        body = QJsonDocument(QJsonObject{{"file_infos", QJsonArray{
+                            QJsonObject{{"id", pageUploadId}}}}}).toJson();
+                    } else if (requestLine.startsWith("GET /api/v4/files/") && !pageText.isEmpty()) {
+                        body = pageText;
+                    } else if (channelBookmarks) {
                         status = bookmarkStatus;
                         bookmarkRequests.append(requestLine);
                         bookmarkBodies.append(incoming.mid(incoming.indexOf("\r\n\r\n") + 4));
-                        body = QJsonDocument(channelBookmarkRows).toJson(QJsonDocument::Compact);
+                        if (!pageResponse.isEmpty() && !requestLine.startsWith("GET "))
+                            body = QJsonDocument(pageResponse).toJson();
+                        else
+                            body = QJsonDocument(channelBookmarkRows).toJson(QJsonDocument::Compact);
                     } else if (tokenCreate) {
                         tokenCreates.append(QJsonDocument::fromJson(incoming.mid(incoming.indexOf("\r\n\r\n") + 4)).object());
                         status = tokenStatus;
@@ -712,6 +722,10 @@ public:
     int changedProfileRequests = 0;
     QByteArray bookmarkStatus = "200 OK";
     QJsonArray channelBookmarkRows;
+    QByteArray pageText;
+    QString pageUploadId;
+    QList<QByteArray> pageUploads;
+    QJsonObject pageResponse;
     QList<QByteArray> bookmarkRequests;
     QList<QByteArray> bookmarkBodies;
     int historyRequests = 0;

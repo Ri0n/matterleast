@@ -83,6 +83,13 @@ Popup {
                         : popup.mode === "error" ? qsTr("Channel bookmarks")
                         : popup.entry.id ? qsTr("Edit bookmark") : qsTr("Add bookmark")
                 }
+                Button {
+                    Layout.fillWidth: true
+                    visible: popup.mode === "edit" && !popup.entry.id
+                    text: qsTr("Create page…")
+                    enabled: !popup.bookmarks.busy
+                    onClicked: { popup.close(); popup.bookmarks.page.create() }
+                }
                 TextField {
                     id: titleField
                     Layout.fillWidth: true

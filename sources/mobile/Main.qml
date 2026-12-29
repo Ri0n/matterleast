@@ -12,6 +12,10 @@ ApplicationWindow {
     required property var settingsForm
     required property var fontCodec
     property var updater: null
+    BookmarkPagePopup {
+        parent: window.contentItem
+        page: window.controller.bookmarks.page
+    }
     ChannelBookmarkDialog {
         id: bookmarkDialog
         parent: window.contentItem

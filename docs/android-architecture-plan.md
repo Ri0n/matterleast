@@ -534,3 +534,9 @@ controller for the Mattermost channel bookmarks API. MobileController routes
 link activation through the current account. The existing attachment popup
 owns file actions. See [channel controls](android/b2-basic-text-client.md#channel-bookmarks)
 for visibility, lifecycle and verification.
+
+Markdown pages share the bookmark controller's session fence and upload transport.
+The Quick editor and Widgets preview use the same Markdown formatter. See
+[page lifecycle and conflict handling](android/b2-basic-text-client.md#markdown-pages).
+Qt 6 syntax, QML compilation and isolated merge checks passed. Live concurrent
+editing and Android document-provider checks remain outstanding.

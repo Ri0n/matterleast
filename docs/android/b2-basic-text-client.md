@@ -211,3 +211,25 @@ GUI thread using the existing attachment limits.
 BackendMultiServerLoginTest exercises the list and write routes, event refresh,
 sorting, filtering, and link/file dispatch with synthetic data. Manual checks
 include narrow layouts, Android Back and a channel switch during file selection.
+
+### Markdown pages
+
+The shared BookmarkPage controller opens UTF-8 .md attachments on demand (256 KiB
+editor limit). Quick presents a Back-aware editor and Widgets uses a tabbed dialog.
+Both render through the chat Markdown formatter. Only explicit Save publishes.
+Every bookmark upload uses the bookmark query flag. Page content goes directly
+into multipart data. Editing patches just the file ID. An ownership change can
+replace the bookmark ID, so follow the server's original_id and updated result.
+
+Re-read the list before upload and immediately before PATCH. Merge independent
+line edits against the opened version and require review. Overlap keeps both
+versions until the markers are resolved. The server has no conditional PATCH,
+so the final read/write race remains. An interrupted upload may leave an
+unreferenced file. Encrypted local drafts and five recent snapshots are scoped
+to server, signed-in user, channel and bookmark. Without a usable local key,
+state stays in memory until the conversation binding changes. One new-page
+draft is available per channel. There is no shared revision log.
+
+BackendMultiServerLoginTest covers page uploads, draft recovery, ID replacement,
+merging and conflict refusal. Device checks should include Back, keyboard
+composition, file export and switching accounts while a page loads.

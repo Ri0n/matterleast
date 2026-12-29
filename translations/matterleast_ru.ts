@@ -13848,6 +13848,10 @@ Failed to change plugin state.</source>
         <source>Title</source>
         <translation>Название</translation>
     </message>
+    <message>
+        <source>Create page…</source>
+        <translation>Создать страницу…</translation>
+    </message>
 </context>
 <context>
     <name>Mattermost::BookmarkBar</name>
@@ -13939,6 +13943,54 @@ Failed to change plugin state.</source>
         <source>Title</source>
         <translation>Название</translation>
     </message>
+    <message>
+        <source>Write in Markdown…</source>
+        <translation>Введите текст в формате Markdown…</translation>
+    </message>
+    <message>
+        <source>Preview</source>
+        <translation>Предпросмотр</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <translation>Изменить</translation>
+    </message>
+    <message>
+        <source>Discard draft</source>
+        <translation>Удалить черновик</translation>
+    </message>
+    <message>
+        <source>Export…</source>
+        <translation>Экспорт…</translation>
+    </message>
+    <message>
+        <source>Create page</source>
+        <translation>Создать страницу</translation>
+    </message>
+    <message>
+        <source>Local history</source>
+        <translation>Локальная история</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Сохранить</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation>Обновить</translation>
+    </message>
+    <message>
+        <source>Discard your local changes?</source>
+        <translation>Отменить локальные изменения?</translation>
+    </message>
+    <message>
+        <source>Export Markdown</source>
+        <translation>Экспорт Markdown</translation>
+    </message>
+    <message>
+        <source>Create page…</source>
+        <translation>Создать страницу…</translation>
+    </message>
 </context>
 <context>
     <name>Mattermost::ChannelBookmarks</name>
@@ -13969,6 +14021,116 @@ Failed to change plugin state.</source>
     <message>
         <source>This bookmark no longer exists.</source>
         <translation>Эта закладка больше не существует.</translation>
+    </message>
+</context>
+<context>
+    <name>Mattermost::BookmarkPage</name>
+    <message>
+        <source>Draft kept in memory only.</source>
+        <translation>Черновик хранится только в памяти.</translation>
+    </message>
+    <message>
+        <source>This page changed on the server. Check for changes before saving.</source>
+        <translation>Страница на сервере изменилась. Перед сохранением проверьте изменения.</translation>
+    </message>
+    <message>
+        <source>Could not save the local draft.</source>
+        <translation>Не удалось сохранить локальный черновик.</translation>
+    </message>
+    <message>
+        <source>Local draft restored.</source>
+        <translation>Локальный черновик восстановлен.</translation>
+    </message>
+    <message>
+        <source>Pages must be UTF-8 Markdown up to 256 KiB.</source>
+        <translation>Для страницы нужен файл Markdown в UTF-8 размером до 256 КиБ.</translation>
+    </message>
+    <message>
+        <source>Could not load this page.</source>
+        <translation>Не удалось загрузить страницу.</translation>
+    </message>
+    <message>
+        <source>Conflicting edits. Combine both versions and remove the conflict markers.</source>
+        <translation>Конфликт правок. Объедините обе версии и удалите маркеры конфликта.</translation>
+    </message>
+    <message>
+        <source>Server changes merged. Review before saving.</source>
+        <translation>Изменения с сервера объединены с вашими. Проверьте результат перед сохранением.</translation>
+    </message>
+    <message>
+        <source>Enter page text and resolve any conflicts first.</source>
+        <translation>Введите текст страницы и устраните конфликты.</translation>
+    </message>
+    <message>
+        <source>Could not check the server version.</source>
+        <translation>Не удалось проверить версию на сервере.</translation>
+    </message>
+    <message>
+        <source>Page unavailable. Your changes have not been published.</source>
+        <translation>Страница недоступна. Ваши изменения не опубликованы.</translation>
+    </message>
+    <message>
+        <source>Could not prepare the page upload.</source>
+        <translation>Не удалось подготовить страницу к отправке.</translation>
+    </message>
+    <message>
+        <source>Could not confirm the save. Check the channel before retrying.</source>
+        <translation>Сохранение не подтверждено. Перед повторной попыткой проверьте канал.</translation>
+    </message>
+</context>
+<context>
+    <name>BookmarkPagePopup</name>
+    <message>
+        <source>Discard your local changes?</source>
+        <translation>Отменить локальные изменения?</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Отмена</translation>
+    </message>
+    <message>
+        <source>Discard</source>
+        <translation>Сбросить</translation>
+    </message>
+    <message>
+        <source>Create page</source>
+        <translation>Создать страницу</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Закрыть</translation>
+    </message>
+    <message>
+        <source>Title</source>
+        <translation>Название</translation>
+    </message>
+    <message>
+        <source>Write in Markdown…</source>
+        <translation>Введите текст в формате Markdown…</translation>
+    </message>
+    <message>
+        <source>Local history</source>
+        <translation>Локальная история</translation>
+    </message>
+    <message>
+        <source>Preview</source>
+        <translation>Предпросмотр</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <translation>Изменить</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Сохранить</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation>Обновить</translation>
+    </message>
+    <message>
+        <source>Export…</source>
+        <translation>Экспорт…</translation>
     </message>
 </context>
 </TS>

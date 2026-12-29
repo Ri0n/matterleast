@@ -19,6 +19,7 @@ protected:
     bool eventFilter(QObject*, QEvent*) override;
     void resizeEvent(QResizeEvent*) override;
 private:
+    void showPage();
     void rebuild();
     void arrange();
     void addActions(QMenu* menu, const QVariantMap& row, int index);

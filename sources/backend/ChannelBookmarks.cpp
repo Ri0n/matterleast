@@ -35,7 +35,7 @@ struct ImportedFile {
 };
 }
 
-ChannelBookmarks::ChannelBookmarks(QObject* parent) : QObject(parent) {}
+ChannelBookmarks::ChannelBookmarks(QObject* parent) : QObject(parent), page_(*this) {}
 
 QVariantList ChannelBookmarks::parse(const QJsonArray& data, const QString& channelId)
 {
@@ -51,6 +51,8 @@ QVariantList ChannelBookmarks::parse(const QJsonArray& data, const QString& chan
         auto row = obj.toVariantMap();
         auto file = obj.value("file").toObject();
         if (type == "file") {
+            row.insert("page", safeId(obj.value("file_id").toString())
+                && file.value("name").toString().endsWith(".md", Qt::CaseInsensitive));
             file.insert("id", obj.value("file_id"));
             if (file.value("name").toString().isEmpty()) file.insert("name", obj.value("display_name"));
             row.insert("file", file.toVariantMap());
@@ -68,6 +70,8 @@ void ChannelBookmarks::bind(Backend* session, const QString& channelId)
     if (!safeId(channelId)) session = nullptr;
     if (session_ == session && channel_ == channelId) return;
     if (session_) disconnect(session_, nullptr, this, nullptr);
+    page_.close();
+    page_.memory_.clear();
     ++generation_;
     session_ = session;
     channel_ = channelId;
@@ -115,7 +119,8 @@ void ChannelBookmarks::open(const QString& id)
     const auto row = find(id);
     const QUrl url(row.value("link_url").toString(), QUrl::StrictMode);
     if (!session_ || row.isEmpty()) return;
-    if (row.value("type") == "file" && safeId(row.value("file_id").toString()))
+    if (row.value("page").toBool()) page_.open(row);
+    else if (row.value("type") == "file" && safeId(row.value("file_id").toString()))
         emit fileRequested(row.value("file").toMap());
     else if (row.value("type") == "link" && safeLink(url))
         emit linkRequested(url);
@@ -138,7 +143,7 @@ void ChannelBookmarks::request(Op op, const QString& id, const QJsonObject& data
     if (op == Op::Move) path += "/sort_order";
     NetworkRequest req(session_->networkSession(), path);
     auto& http = session_->httpTransport();
-    HttpResponseCallback callback([self = QPointer<ChannelBookmarks>(this), generation = generation_, op]
+    HttpResponseCallback callback([self = QPointer<ChannelBookmarks>(this), generation = generation_, op, serial = page_.serial_]
         (const QJsonDocument& json, const QNetworkReply& reply) {
         if (!self || !self->session_ || generation != self->generation_) return;
         const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -167,6 +172,15 @@ void ChannelBookmarks::request(Op op, const QString& id, const QJsonObject& data
             if (self->dirty_) self->refresh();
             return;
         }
+        if (op == Op::CreatePage || op == Op::EditPage) {
+            self->writing_ = false;
+            if (serial != self->page_.serial_) { emit self->changed(); self->refresh(); return; }
+            emit self->changed();
+            if (ok) self->page_.finish(json.object());
+            else self->page_.fail(json.object().value("message").toString(self->tr("Could not change channel bookmarks.")));
+            self->refresh();
+            return;
+        }
         if (!ok) {
             self->finishError(json.object().value("message").toString(self->tr("Could not change channel bookmarks.")));
             return;
@@ -178,7 +192,9 @@ void ChannelBookmarks::request(Op op, const QString& id, const QJsonObject& data
     });
     switch (op) {
     case Op::List: http.get(req, callback); break;
+    case Op::CreatePage:
     case Op::Create: http.post(req, data, callback); break;
+    case Op::EditPage:
     case Op::Edit: http.patch(req, data, callback); break;
     case Op::Delete: http.del(req, QByteArrayCreator(QByteArray()), callback); break;
     case Op::Move:
@@ -258,7 +274,7 @@ void ChannelBookmarks::save(const QString& id, const QString& title, const QStri
                 auto payload = data;
                 payload.insert("file_id", fileId);
                 self->request(op, id, payload);
-            });
+            }, {}, Backend::UploadTarget::Bookmark);
     };
     if (file.isLocalFile()) {
         upload(file.toLocalFile());

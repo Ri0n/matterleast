@@ -112,6 +112,90 @@ private slots:
         SessionTokenStore::useInMemoryBackendForTests();
     }
 
+    void markdownBookmarkPages()
+    {
+        QCOMPARE(BookmarkPage::merge("a\nb\nc", "A\nb\nc", "a\nb\nC"), QString("A\nb\nC"));
+        QCOMPARE(BookmarkPage::merge("a\nb", "x\na\nb", "a\nb\ny"), QString("x\na\nb\ny"));
+        QVERIFY(BookmarkPage::merge("a", "x", "y").contains("<<<<<<< LOCAL"));
+        FakeMattermostServer server("user-a");
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("account-a"));
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(server.origin());
+        const QString channel(26, 'a'), id(26, 'b'), replacement(26, 'c');
+        auto& storage = backend.getStorage();
+        QVERIFY(storage.addTeam(QJsonObject{{"id", "team-a"}, {"name", "team-a"}}));
+        QVERIFY(storage.addOwnChannel(QJsonObject{{"id", channel}, {"team_id", "team-a"},
+                                                  {"type", "O"}, {"name", "channel-a"}}));
+        ChannelBookmarks model;
+        auto* page = model.page();
+        QSignalSpy opened(page, &BookmarkPage::opened);
+        model.bind(&backend, channel);
+        model.setActive(true);
+        QTRY_VERIFY(model.available());
+        page->create();
+        QTRY_COMPARE(opened.size(), 1);
+        page->edit("Page A", "a\nb\nc");
+        page->close();
+        page->create();
+        QTRY_COMPARE(opened.size(), 2);
+        QCOMPARE(page->text(), QString("a\nb\nc"));
+        server.pageUploadId = QString(26, 'd');
+        QJsonObject row{{"channel_id", channel}, {"id", id}, {"type", "file"},
+                        {"display_name", "Page A"}, {"file_id", server.pageUploadId},
+                        {"file", QJsonObject{{"name", "page.MD"}, {"size", 5}}}};
+        server.pageResponse = row;
+        server.channelBookmarkRows = {row};
+        page->save();
+        QTRY_VERIFY(!page->busy());
+        QVERIFY(!page->dirty());
+        QCOMPARE(server.pageUploads.size(), 1);
+        QVERIFY(server.pageUploads.first().contains("a\nb\nc"));
+        QVERIFY(server.pageUploads.first().contains(".md"));
+        QTRY_COMPARE(model.rows().size(), 1);
+        page->close();
+        server.pageText = "a\nb\nc";
+        model.open(id);
+        QTRY_COMPARE(opened.size(), 3);
+        QCOMPARE(page->text(), QString("a\nb\nc"));
+        page->edit({}, "A\nb\nc");
+        row.insert("original_id", id);
+        row.insert("id", replacement);
+        row.insert("file_id", QString(26, 'e'));
+        server.channelBookmarkRows = {row};
+        server.pageText = "a\nb\nC";
+        page->save();
+        QTRY_VERIFY(!page->busy());
+        QCOMPARE(page->text(), QString("A\nb\nC"));
+        QCOMPARE(server.pageUploads.size(), 1);
+        server.pageUploadId = QString(26, 'f');
+        row.insert("file_id", server.pageUploadId);
+        server.pageResponse = QJsonObject{{"updated", row}};
+        page->save();
+        QTRY_VERIFY(!page->busy());
+        QVERIFY(!page->dirty());
+        QCOMPARE(server.pageUploads.size(), 2);
+        QVERIFY(!page->history().isEmpty());
+        const auto patch = server.bookmarkRequests.indexOf(
+            "PATCH /api/v4/channels/" + channel.toUtf8() + "/bookmarks/" + replacement.toUtf8() + " HTTP/1.1");
+        QVERIFY(patch >= 0);
+        const QJsonObject expected{{"file_id", server.pageUploadId}};
+        QCOMPARE(QJsonDocument::fromJson(server.bookmarkBodies.at(patch)).object(), expected);
+        page->edit({}, "X");
+        server.pageText = "Y";
+        row.insert("file_id", QString(26, 'g'));
+        server.channelBookmarkRows = {row};
+        page->save();
+        QTRY_VERIFY(!page->busy());
+        QVERIFY(page->text().contains("<<<<<<< LOCAL"));
+        page->save();
+        QVERIFY(!page->busy());
+        QCOMPARE(server.pageUploads.size(), 2);
+        page->close();
+        model.bind(nullptr, {});
+        QVERIFY(page->text().isEmpty());
+    }
+
     void sharedChannelBookmarks()
     {
         FakeMattermostServer server("user-a");

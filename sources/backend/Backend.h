@@ -271,12 +271,13 @@ public:
 	void sendPostAction (const BackendPost& post, const QString& action, const QString& teamContextId = {},
                          StatusUpdateResult callback = {}, const QString& requestContext = {});
 
-	//upload a file, to be added to a post (/files)
+    enum class UploadTarget { Post, Bookmark };
 	void uploadFile(
 	    BackendChannel& channel,
 	    const QString& filePath,
 	    std::function<void(QString, QString)> responseHandler,
-	    HTTPConnector::UploadProgressHandler progressHandler = {});
+	    HTTPConnector::UploadProgressHandler progressHandler = {},
+        UploadTarget target = UploadTarget::Post, const QByteArray& contents = {});
 
 	//create a team channel (/channels)
 	void createChannel(BackendTeam& team,
