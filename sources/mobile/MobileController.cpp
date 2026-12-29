@@ -2662,7 +2662,7 @@ void MobileController::openConversation(const QString& id, const QString& rootId
         _composerTeamContext = channel->team->id;
         synchronizeSidebarTeam();
     }
-    _autocomplete = new ComposerAutocomplete(*_account, *channel, _composerTeamContext,
+    _autocomplete = new ComposerAutocomplete(*_account, *channel, _composerTeamContext, _rootId,
         [this] { emit composerCompletionsChanged(); }, _channelContext);
     connect(channel, &BackendChannel::onLeave, _channelContext, [this] { closeChannel(false); });
     connect(channel, &QObject::destroyed, _channelContext, [this] { closeChannel(false); });

@@ -106,10 +106,10 @@ constexpr int MentionGroupSearchLimit = 60;
 constexpr int ChannelReferenceSearchLimit = 25;
 }
 
-ComposerAutocomplete::ComposerAutocomplete(Account& account, BackendChannel& channel, QString teamContext,
+ComposerAutocomplete::ComposerAutocomplete(Account& account, BackendChannel& channel, QString teamContext, QString rootId,
     std::function<void()> changed, QObject* parent)
     : QObject(parent), _account(&account), _channel(&channel), _teamContext(std::move(teamContext)),
-      _changed(std::move(changed))
+      _rootId(std::move(rootId)), _changed(std::move(changed))
 {
     connect(&account, &Account::sessionChanged, this, [this](Backend*) {
         const auto trigger = _trigger;
@@ -308,6 +308,117 @@ QVector<ComposerCompletionCandidate> ComposerAutocomplete::mentionCandidates(con
         candidates.push_back(std::move(candidate));
     };
 
+    // Both frontends check the literal input again before displaying a row.
+    // Make a matching transliteration searchable without changing insertText.
+    const auto appendPerson = [&](Candidate candidate) {
+        if (!query.isEmpty() && PersonSearch::local(query).size() > 1
+            && (PersonSearch::contains(candidate.displayText, query)
+                || std::any_of(candidate.filterKeys.cbegin(), candidate.filterKeys.cend(),
+                    [&](const QString& key) { return PersonSearch::contains(key, query); })))
+            candidate.filterKeys.append(query);
+        appendCandidate(std::move(candidate));
+    };
+    const auto appendUser = [&appendPerson](const BackendUser* user) {
+        if (!user || user->username.isEmpty()) {
+            return;
+        }
+
+        Candidate candidate;
+        candidate.displayText = user->getDisplayName();
+        if (candidate.displayText.isEmpty()) {
+            candidate.displayText = user->username;
+        }
+        candidate.insertText = user->username;
+        candidate.detailText = QStringLiteral("@") + user->username;
+        candidate.filterKeys.push_back(user->username);
+        if (!user->nickname.isEmpty()) {
+            candidate.filterKeys.push_back(user->nickname);
+        }
+        if (!user->first_name.isEmpty()) {
+            candidate.filterKeys.push_back(user->first_name);
+        }
+        if (!user->last_name.isEmpty()) {
+            candidate.filterKeys.push_back(user->last_name);
+        }
+        if (!user->email.isEmpty()) {
+            candidate.filterKeys.push_back(user->email);
+        }
+        appendPerson(std::move(candidate));
+    };
+
+    const auto appendRemoteUser =
+        [&appendPerson](const UserAutocompleteProfile& user) {
+        if (user.username.isEmpty()) {
+            return;
+        }
+
+        Candidate candidate;
+        candidate.displayText = user.displayName();
+        if (candidate.displayText.isEmpty()) {
+            candidate.displayText = user.username;
+        }
+        candidate.insertText = user.username;
+        candidate.detailText = QStringLiteral("@") + user.username;
+        candidate.filterKeys.push_back(user.username);
+        if (!user.nickname.isEmpty()) {
+            candidate.filterKeys.push_back(user.nickname);
+        }
+        if (!user.firstName.isEmpty()) {
+            candidate.filterKeys.push_back(user.firstName);
+        }
+        if (!user.lastName.isEmpty()) {
+            candidate.filterKeys.push_back(user.lastName);
+        }
+        appendPerson(std::move(candidate));
+    };
+
+    // Resolve participants independently of the bounded channel sample.
+    // A root summary can cover unloaded replies, while live replies can be
+    // newer than the summary. Never enumerate the account directory.
+    QSet<QString> participants;
+    if (!_rootId.isEmpty()) {
+        const auto addParticipant = [&](const QString& id) {
+            if (id.isEmpty() || participants.contains(id))
+                return;
+            participants.insert(id);
+            const auto* user = _channel->storage.getUserById(id);
+            if (user && !user->delete_at && candidates.size() < MentionSearchLimit
+                && mentionUserMatchesPrefix(*user, query))
+                appendUser(user);
+        };
+        if (const auto* root = _channel->postIdToPost.value(_rootId)) {
+            addParticipant(root->user_id);
+            for (const auto& id : root->threadParticipantUserIds)
+                addParticipant(id);
+        }
+        // Reply identities survive eviction. Bound the fallback work even
+        // when thousands of historical bodies are no longer resident.
+        int remaining = 512;
+        for (const auto& id : _channel->replyIds(_rootId)) {
+            if (remaining-- == 0)
+                break;
+            const auto* reply = _channel->postIdToPost.value(id);
+            if (reply && !reply->isDeleted && !reply->delete_at)
+                addParticipant(reply->user_id);
+        }
+        for (const auto* results : {&_remoteInChannel, &_remoteOutOfChannel}) {
+            for (const auto& user : *results) {
+                if (participants.contains(user.id))
+                    appendRemoteUser(user);
+            }
+        }
+    }
+
+    const auto firstChannel = candidates.size();
+    for (const auto* user : localMentionUsers(*_channel, query, MentionSearchLimit))
+        appendUser(user);
+    for (const auto& user : _remoteInChannel)
+        appendRemoteUser(user);
+    const auto firstOutside = candidates.size();
+    for (const auto& user : _remoteOutOfChannel)
+        appendRemoteUser(user);
+
+    const auto firstNonUser = candidates.size();
     const auto appendSpecial = [&appendCandidate](const QString& name,
                                                          const QString& detail) {
         Candidate candidate;
@@ -386,94 +497,18 @@ QVector<ComposerCompletionCandidate> ComposerAutocomplete::mentionCandidates(con
         }
     }
 
-    // Both frontends check the literal input again before displaying a row.
-    // Make a matching transliteration searchable without changing insertText.
-    const auto appendPerson = [&](Candidate candidate) {
-        if (!query.isEmpty() && PersonSearch::local(query).size() > 1
-            && (PersonSearch::contains(candidate.displayText, query)
-                || std::any_of(candidate.filterKeys.cbegin(), candidate.filterKeys.cend(),
-                    [&](const QString& key) { return PersonSearch::contains(key, query); })))
-            candidate.filterKeys.append(query);
-        appendCandidate(std::move(candidate));
-    };
-    const auto appendUser = [&appendPerson](const BackendUser* user) {
-        if (!user || user->username.isEmpty()) {
-            return;
-        }
-
-        Candidate candidate;
-        candidate.displayText = user->getDisplayName();
-        if (candidate.displayText.isEmpty()) {
-            candidate.displayText = user->username;
-        }
-        candidate.insertText = user->username;
-        candidate.detailText = QStringLiteral("@") + user->username;
-        candidate.filterKeys.push_back(user->username);
-        if (!user->nickname.isEmpty()) {
-            candidate.filterKeys.push_back(user->nickname);
-        }
-        if (!user->first_name.isEmpty()) {
-            candidate.filterKeys.push_back(user->first_name);
-        }
-        if (!user->last_name.isEmpty()) {
-            candidate.filterKeys.push_back(user->last_name);
-        }
-        if (!user->email.isEmpty()) {
-            candidate.filterKeys.push_back(user->email);
-        }
-        appendPerson(std::move(candidate));
-    };
-
-    const auto appendRemoteUser =
-        [&appendPerson](const UserAutocompleteProfile& user) {
-        if (user.username.isEmpty()) {
-            return;
-        }
-
-        Candidate candidate;
-        candidate.displayText = user.displayName();
-        if (candidate.displayText.isEmpty()) {
-            candidate.displayText = user.username;
-        }
-        candidate.insertText = user.username;
-        candidate.detailText = QStringLiteral("@") + user.username;
-        candidate.filterKeys.push_back(user.username);
-        if (!user.nickname.isEmpty()) {
-            candidate.filterKeys.push_back(user.nickname);
-        }
-        if (!user.firstName.isEmpty()) {
-            candidate.filterKeys.push_back(user.firstName);
-        }
-        if (!user.lastName.isEmpty()) {
-            candidate.filterKeys.push_back(user.lastName);
-        }
-        appendPerson(std::move(candidate));
-    };
-
-    // Match the official client: synchronous work is deliberately bounded
-    // to a small local channel-member set. Never walk/sort Storage::allUsers
-    // from the keystroke path; remote discovery belongs to /users/autocomplete.
-    const auto firstUser = candidates.size();
-    const QVector<const BackendUser*> channelUsers =
-        localMentionUsers(*_channel, query, MentionSearchLimit);
-    for (const BackendUser* user : channelUsers) {
-        appendUser(user);
-    }
-
-    for (const auto& user : _remoteInChannel)
-        appendRemoteUser(user);
-    const auto firstOutside = candidates.size();
-    for (const auto& user : _remoteOutOfChannel)
-        appendRemoteUser(user);
-
-    // Promote an exact login within its tier without reordering other matches.
+    // Keep exact logins first within their own tier. An explicitly typed
+    // broadcast or group name must remain reachable even in a busy channel.
     if (!query.isEmpty()) {
-        const auto match = std::find_if(candidates.begin() + firstUser, candidates.end(),
+        const auto match = std::find_if(candidates.begin(), candidates.end(),
             [&query](const Candidate& item) {
                 return item.insertText.compare(query, Qt::CaseInsensitive) == 0;
             });
         if (match != candidates.end()) {
-            const auto first = match < candidates.begin() + firstOutside ? firstUser : firstOutside;
+            const auto index = match - candidates.begin();
+            const auto first = index >= firstNonUser ? 0
+                             : index >= firstOutside ? firstOutside
+                             : index >= firstChannel ? firstChannel : 0;
             std::rotate(candidates.begin() + first, match, match + 1);
         }
     }
