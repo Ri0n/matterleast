@@ -27,8 +27,11 @@ reason to need it:
 3. **Picker search.** The picker filters already-known emoji immediately and
    also calls `POST /emoji/search` after its debounce. Matching custom emoji
    use the same account-scoped registry and disk cache.
-4. **Explicit Custom-tab browsing.** Opening the Custom category loads only the
-   first browse page on demand.
+4. **Explicit Custom-tab browsing.** Opening Custom requests the first
+   page on demand. Desktop requests another 60 entries as the viewport
+   approaches the end, including when a page does not fill the viewport.
+   A short server page ends browsing. Reopening the category retries a
+   failed page. Concurrent requests for the same page share one transfer.
 
 The picker cache is a working set, not an exhaustive copy of the server's custom
 emoji catalog.
@@ -155,7 +158,15 @@ The buttons paint only a subtle selected/hover background and the centered emoji
 or custom-category icon, so active and inactive tabs have identical geometry and
 there is no separate tab-bar base line.
 
-The emoji body uses a real flow layout. Emoji buttons keep their fixed
+Desktop creates built-in category buttons on first selection. Search reads
+the catalog independently of initialized widgets. The Custom page stays in
+the stack while images arrive. It retains an append-only list of unique names
+for this picker and account, separate from the bounded registry, and resolves
+visible rows plus a small margin by name. Scrolling back can therefore restore
+evicted images without moving other entries. Changing accounts clears this
+list and disconnects pending page completions.
+
+Built-in categories and search use a flow layout. Emoji buttons keep their fixed
 interaction size while the layout wraps according to the current page width.
 This gives the page a small minimum width and makes resizing naturally reflow
 the contents instead of keeping a hidden fixed-width grid or manually moving

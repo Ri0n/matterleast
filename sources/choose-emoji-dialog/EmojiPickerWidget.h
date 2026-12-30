@@ -15,7 +15,6 @@
 class QAbstractButton;
 class QButtonGroup;
 class QHBoxLayout;
-class QLayout;
 class QLineEdit;
 class QPushButton;
 class QStackedWidget;
@@ -48,13 +47,8 @@ signals:
 
 private:
     void createEmojiTabs();
-    void rebuildSearchableEmojis();
-    void refreshCustomEmojiCatalog();
-    void createTabForCategory(uint32_t categoryIndex,
-                              uint32_t tabIndex,
-                              const QString& tabName,
-                              const QVector<Emoji>& emojis);
-    QLayout* createTab(uint32_t categoryIdx, int tabIndex);
+    class CustomGrid;
+    void populateCategory(int index);
     void updateSearchResults(const QString& text);
     void removeSearchTab();
     QPushButton* createEmojiButton(const Emoji& emoji, QWidget* parent);
@@ -77,14 +71,13 @@ private:
     QMetaObject::Connection sessionEndingConnection_;
     QMetaObject::Connection customEmojiConnection_;
     QMetaObject::Connection backendDestroyedConnection_;
-    QVector<Emoji> renderedCustomEmojis_;
+    CustomGrid* customGrid_ = nullptr;
     QLineEdit* searchEdit_ = nullptr;
     QWidget* categoryBar_ = nullptr;
     QStackedWidget* stackWidget_ = nullptr;
     QHBoxLayout* categoryBarLayout_ = nullptr;
     QButtonGroup* categoryButtonGroup_ = nullptr;
     QVector<QAbstractButton*> categoryButtons_;
-    QVector<Emoji> searchableEmojis_;
     QWidget* searchTab_ = nullptr;
     QTimer* searchTimer_ = nullptr;
     QTimer* customEmojiRefreshTimer_ = nullptr;

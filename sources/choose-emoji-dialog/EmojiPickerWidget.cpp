@@ -21,6 +21,9 @@
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScrollArea>
+#include <QScrollBar>
+#include <QScopedValueRollback>
+#include <QHash>
 #include <QSet>
 #include <QScreen>
 #include <QSizePolicy>
@@ -262,6 +265,176 @@ void useBaseBackground(QWidget& widget)
 
 } // namespace
 
+// Keep the ordered browse names independent of registry eviction. Only the
+// visible rows and one extra row on either side own buttons and animations.
+class EmojiPickerWidget::CustomGrid final : public QWidget
+{
+public:
+    explicit CustomGrid(EmojiPickerWidget* picker)
+        : QWidget(picker), picker_(picker), area_(createEmojiScrollArea(this))
+    {
+        auto* layout = new QVBoxLayout(this);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->addWidget(area_);
+        auto* content = new QWidget;
+        useBaseBackground(*content);
+        area_->setWidget(content);
+        area_->viewport()->installEventFilter(this);
+        connect(area_->verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
+            failedPage_ = false;
+            refresh();
+        });
+    }
+
+    void bind(bool reset)
+    {
+        disconnect(ready_);
+        disconnect(failed_);
+        pending_ = false;
+        failedPage_ = false;
+        if (reset) {
+            for (auto* button : buttons_) {
+                button->hide();
+                button->setEnabled(false);
+                button->deleteLater();
+            }
+            buttons_.clear();
+            names_.clear();
+            known_.clear();
+            previousPage_.clear();
+            page_ = 0;
+            more_ = true;
+            area_->verticalScrollBar()->setValue(0);
+        }
+        if (picker_->backend_ && picker_->registry_) {
+            auto& service = CustomEmojiService::instance(*picker_->backend_);
+            ready_ = connect(&service, &CustomEmojiService::browsePageReady, this,
+                [this](int page, const QStringList& names, bool more) {
+                    if (!pending_ || page != page_)
+                        return;
+                    pending_ = false;
+                    ++page_;
+                    // Stop if a server ignores the page parameter.
+                    more_ = more && names != previousPage_;
+                    previousPage_ = names;
+                    for (const auto& name : names)
+                        append(name);
+                    refresh();
+                });
+            failed_ = connect(&service, &CustomEmojiService::browsePageFailed, this,
+                [this](int page) {
+                    if (page == page_) {
+                        pending_ = false;
+                        failedPage_ = true;
+                    }
+                });
+        }
+        if (picker_->stackWidget_->currentWidget() == this)
+            activate();
+    }
+
+    void activate()
+    {
+        failedPage_ = false;
+        const auto emojis = picker_->registry_
+            ? picker_->registry_->getAllEmojis(EmojiCategory::custom, 0)
+            : EmojiInfo::getAllBuiltInEmojis(EmojiCategory::custom, 0);
+        for (const auto& emoji : emojis)
+            append(emoji.name);
+        refresh(true);
+    }
+
+    void imageAdded(const QString& name)
+    {
+        if (!names_.isEmpty())
+            append(name);
+    }
+
+    void append(const QString& name)
+    {
+        if (!known_.contains(name)) {
+            known_.insert(name);
+            names_.append(name);
+        }
+    }
+
+    void refresh(bool checkImages = false)
+    {
+        if (picker_->stackWidget_->currentWidget() != this || names_.isEmpty() || refreshing_)
+            return;
+        QScopedValueRollback<bool> guard(refreshing_, true);
+        constexpr int step = EmojiButtonExtent + 4;
+        const int columns = std::max(1, area_->viewport()->width() / step);
+        const int count = int(names_.size());
+        const int rows = (count + columns - 1) / columns;
+        auto* content = area_->widget();
+        content->setMinimumHeight(8 + rows * step);
+        const int top = area_->verticalScrollBar()->value();
+        const int bottom = top + area_->viewport()->height();
+        const int first = std::max(0, top / step - 1) * columns;
+        const int end = std::min(count, (bottom / step + 2) * columns);
+        for (auto it = buttons_.begin(); it != buttons_.end();) {
+            if (it.key() >= first && it.key() < end) {
+                ++it;
+                continue;
+            }
+            it.value()->hide();
+            it.value()->deleteLater();
+            it = buttons_.erase(it);
+        }
+        for (int i = first; i < end; ++i) {
+            auto* button = buttons_.value(i);
+            if (button && !checkImages) {
+                button->move((i % columns) * step, 8 + (i / columns) * step);
+                continue;
+            }
+            const QString name = names_.at(i);
+            const auto emoji = picker_->registry_ ? picker_->registry_->resolveByName(name)
+                                                  : EmojiInfo::resolveBuiltInByName(name);
+            if (!emoji)
+                continue;
+            if (button && button->property(EmojiValueProperty).toString() != emoji->unicodeString) {
+                button->hide();
+                button->deleteLater();
+                button = nullptr;
+            }
+            if (!button) {
+                button = picker_->createEmojiButton(*emoji, content);
+                buttons_.insert(i, button);
+            }
+            button->move((i % columns) * step, 8 + (i / columns) * step);
+            button->show();
+        }
+        if (isVisible() && picker_->backend_ && picker_->registry_ && more_
+            && !pending_ && !failedPage_ && (page_ == 0 || end == count)) {
+            pending_ = true;
+            CustomEmojiService::instance(*picker_->backend_).requestBrowsePage(page_);
+        }
+    }
+
+protected:
+    bool eventFilter(QObject* object, QEvent* event) override
+    {
+        if (event->type() == QEvent::Resize || event->type() == QEvent::Show)
+            QTimer::singleShot(0, this, [this] { refresh(); });
+        return QWidget::eventFilter(object, event);
+    }
+
+private:
+    EmojiPickerWidget* picker_;
+    QScrollArea* area_;
+    QMetaObject::Connection ready_, failed_;
+    QStringList names_;
+    QStringList previousPage_;
+    QSet<QString> known_;
+    QHash<int, QPushButton*> buttons_;
+    int page_ = 0;
+    bool refreshing_ = false;
+    bool more_ = true;
+    bool pending_ = false;
+    bool failedPage_ = false;
+};
+
 EmojiPickerWidget::EmojiPickerWidget(QWidget* parent)
     : QWidget(parent)
 {
@@ -296,11 +469,12 @@ EmojiPickerWidget::EmojiPickerWidget(QWidget* parent)
             return;
         defaultGender_ = gender;
         if (stackWidget_->count() > 0) {
-            const int current = stackWidget_->currentIndex();
-            createTabForCategory(EmojiCategory::people, tabIndexForCategory(EmojiCategory::people),
-                categoryDisplayNames[EmojiCategory::people],
-                EmojiInfo::getAllBuiltInEmojis(EmojiCategory::people, 0));
-            stackWidget_->setCurrentIndex(current);
+            const int people = tabIndexForCategory(EmojiCategory::people);
+            auto* tab = stackWidget_->widget(people);
+            if (auto* area = tab->findChild<QScrollArea*>())
+                delete area;
+            if (stackWidget_->currentIndex() == people)
+                populateCategory(people);
             updateSearchResults(searchEdit_->text());
         }
     });
@@ -334,11 +508,7 @@ EmojiPickerWidget::EmojiPickerWidget(QWidget* parent)
     connect(stackWidget_, &QStackedWidget::currentChanged,
             this, &EmojiPickerWidget::syncCurrentTabButton);
     connect(stackWidget_, &QStackedWidget::currentChanged,
-            this, [this](int index) {
-        if (backend_ && index == tabIndexForCategory(EmojiCategory::custom)) {
-            CustomEmojiService::instance(*backend_).ensureBrowsePageLoaded();
-        }
-    });
+            this, &EmojiPickerWidget::populateCategory);
 
     searchTimer_ = new QTimer(this);
     searchTimer_->setSingleShot(true);
@@ -366,8 +536,10 @@ EmojiPickerWidget::EmojiPickerWidget(QWidget* parent)
     customEmojiRefreshTimer_->setSingleShot(true);
     customEmojiRefreshTimer_->setInterval(50);
     connect(customEmojiRefreshTimer_, &QTimer::timeout, this, [this] {
-        refreshCustomEmojiCatalog();
-        if (!EmojiDialogSupport::normalizeSearchTerm(
+        if (customGrid_)
+            customGrid_->refresh(true);
+        if (searchTab_ && stackWidget_->currentWidget() == searchTab_
+            && !EmojiDialogSupport::normalizeSearchTerm(
                 searchEdit_->text()).isEmpty()) {
             updateSearchResults(searchEdit_->text());
         }
@@ -386,7 +558,8 @@ void EmojiPickerWidget::setContext(EmojiRegistry* registry, Backend* session)
             this, [this] { setContext(registry_.data(), nullptr); });
     }
 
-    if (registry_ != registry || !registry) {
+    const bool reset = registry_ != registry || !registry;
+    if (reset) {
         QObject::disconnect(customEmojiConnection_);
         QObject::disconnect(registryDestroyedConnection_);
         registry_ = registry;
@@ -394,27 +567,23 @@ void EmojiPickerWidget::setContext(EmojiRegistry* registry, Backend* session)
         resetSearch();
         if (registry) {
             customEmojiConnection_ = connect(registry, &EmojiRegistry::customEmojiAdded,
-                this, [this](const QString&) { customEmojiRefreshTimer_->start(); });
+                this, [this](const QString& name) {
+                    if (customGrid_)
+                        customGrid_->imageAdded(name);
+                    if (!customEmojiRefreshTimer_->isActive())
+                        customEmojiRefreshTimer_->start();
+                });
             registryDestroyedConnection_ = connect(registry, &QObject::destroyed,
                 this, [this] { setContext(nullptr, nullptr); });
         }
-        if (stackWidget_->count() > 0)
-            refreshCustomEmojiCatalog();
     }
-
-    if (backend_ && registry_ && stackWidget_->currentIndex()
-        == tabIndexForCategory(EmojiCategory::custom))
-        CustomEmojiService::instance(*backend_).ensureBrowsePageLoaded();
+    if (customGrid_)
+        customGrid_->bind(reset);
 }
 
 void EmojiPickerWidget::prepare()
 {
     createEmojiTabs();
-    refreshCustomEmojiCatalog();
-    if (backend_ && stackWidget_->currentIndex()
-        == tabIndexForCategory(EmojiCategory::custom)) {
-        CustomEmojiService::instance(*backend_).ensureBrowsePageLoaded();
-    }
     resetSearch();
 }
 
@@ -432,18 +601,19 @@ void EmojiPickerWidget::focusSearch()
     searchEdit_->setFocus(Qt::ShortcutFocusReason);
 }
 
-QLayout* EmojiPickerWidget::createTab(uint32_t categoryIdx, int tabIndex)
+void EmojiPickerWidget::populateCategory(int index)
 {
-    auto* tab = new QWidget;
-    tab->setObjectName(
-        QStringLiteral("tab") + QString::number(categoryIdx));
-    tab->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    useBaseBackground(*tab);
-
-    auto* pageLayout = new QVBoxLayout(tab);
-    pageLayout->setSpacing(0);
-    pageLayout->setContentsMargins(0, 0, 0, 0);
-
+    auto* tab = stackWidget_->widget(index);
+    if (!tab || tab == searchTab_)
+        return;
+    if (tab == customGrid_) {
+        customGrid_->activate();
+        return;
+    }
+    if (tab->layout()->count())
+        return;
+    const uint32_t categoryIndex = index < EmojiCategory::component ? index : index + 1;
+    auto* pageLayout = tab->layout();
     QScrollArea* scrollArea = createEmojiScrollArea(tab);
     auto* content = new QWidget;
     useBaseBackground(*content);
@@ -460,107 +630,7 @@ QLayout* EmojiPickerWidget::createTab(uint32_t categoryIdx, int tabIndex)
     scrollArea->setWidget(content);
     pageLayout->addWidget(scrollArea);
 
-    if (tabIndex >= stackWidget_->count()) {
-        stackWidget_->addWidget(tab);
-    } else {
-        QWidget* previousTab = stackWidget_->widget(tabIndex);
-        stackWidget_->removeWidget(previousTab);
-        if (previousTab && previousTab != searchTab_) {
-            previousTab->setEnabled(false);
-            previousTab->deleteLater();
-        }
-        stackWidget_->insertWidget(tabIndex, tab);
-    }
-
-    return flowLayout;
-}
-
-void EmojiPickerWidget::createEmojiTabs()
-{
-    if (stackWidget_->count() >= 1) {
-        return;
-    }
-
-    uint32_t tabIndex = 0;
-    for (uint32_t categoryIdx = 0;
-         categoryIdx < EmojiCategory::COUNT;
-         ++categoryIdx) {
-        if (categoryIdx == EmojiCategory::component) {
-            continue;
-        }
-
-        const QVector<Emoji> emojis =
-            categoryIdx == EmojiCategory::custom && registry_
-                ? registry_->getAllEmojis(categoryIdx, 0)
-                : EmojiInfo::getAllBuiltInEmojis(categoryIdx, 0);
-        createTabForCategory(
-            categoryIdx,
-            tabIndex,
-            categoryDisplayNames[categoryIdx],
-            emojis);
-        ++tabIndex;
-    }
-
-    rebuildSearchableEmojis();
-    renderedCustomEmojis_ = registry_
-        ? registry_->getAllEmojis(EmojiCategory::custom, 0)
-        : EmojiInfo::getAllBuiltInEmojis(EmojiCategory::custom, 0);
-
-    if (stackWidget_->count() > 0
-        && stackWidget_->currentIndex() < 0) {
-        stackWidget_->setCurrentIndex(0);
-    }
-    syncCurrentTabButton(stackWidget_->currentIndex());
-}
-
-void EmojiPickerWidget::rebuildSearchableEmojis()
-{
-    searchableEmojis_.clear();
-    for (uint32_t categoryIdx = 0;
-         categoryIdx < EmojiCategory::COUNT;
-         ++categoryIdx) {
-        if (categoryIdx == EmojiCategory::component) {
-            continue;
-        }
-        searchableEmojis_ += categoryIdx == EmojiCategory::custom && registry_
-            ? registry_->getAllEmojis(categoryIdx, 0)
-            : EmojiInfo::getAllBuiltInEmojis(categoryIdx, 0);
-    }
-}
-
-void EmojiPickerWidget::refreshCustomEmojiCatalog()
-{
-    rebuildSearchableEmojis();
-
-    const QVector<Emoji> customEmojis = registry_
-        ? registry_->getAllEmojis(EmojiCategory::custom, 0)
-        : EmojiInfo::getAllBuiltInEmojis(EmojiCategory::custom, 0);
-    if (stackWidget_->count() < 1
-        || (customEmojis.size() == renderedCustomEmojis_.size()
-            && std::equal(customEmojis.cbegin(), customEmojis.cend(),
-                          renderedCustomEmojis_.cbegin(), [](const Emoji& a, const Emoji& b) {
-                return a.name == b.name && a.unicodeString == b.unicodeString;
-            }))) {
-        return;
-    }
-
-    createTabForCategory(
-        EmojiCategory::custom,
-        tabIndexForCategory(EmojiCategory::custom),
-        categoryDisplayNames[EmojiCategory::custom],
-        customEmojis);
-    renderedCustomEmojis_ = customEmojis;
-}
-
-void EmojiPickerWidget::createTabForCategory(
-    uint32_t categoryIndex,
-    uint32_t tabIndex,
-    const QString& tabName,
-    const QVector<Emoji>& emojis)
-{
-    QLayout* flowLayout = createTab(categoryIndex, tabIndex);
-    QIcon categoryIcon;
-
+    const auto emojis = EmojiInfo::getAllBuiltInEmojis(categoryIndex, 0);
     for (const Emoji& emoji : emojis) {
         if (categoryIndex == EmojiCategory::people && defaultGender_ != EmojiGender::none) {
             const auto family = EmojiInfo::genderFamily(emoji.name);
@@ -570,28 +640,36 @@ void EmojiPickerWidget::createTabForCategory(
         QPushButton* pushButton = createEmojiButton(
             emoji, flowLayout->parentWidget());
         flowLayout->addWidget(pushButton);
-
-        if (categoryIndex == EmojiCategory::custom
-            && emoji.name == QStringLiteral("mattermost")) {
-            categoryIcon = pushButton->icon();
-        }
     }
+}
 
-    QString glyph;
-    if (categoryIndex != EmojiCategory::custom
-        && !emojis.isEmpty()) {
-        const uint32_t iconIndex =
-            indexForCategoryTab[categoryIndex];
-        if (iconIndex < static_cast<uint32_t>(emojis.size())) {
-            glyph = emojis.at(static_cast<int>(iconIndex)).unicodeString;
+void EmojiPickerWidget::createEmojiTabs()
+{
+    if (stackWidget_->count())
+        return;
+    for (uint32_t category = 0; category < EmojiCategory::COUNT; ++category) {
+        if (category == EmojiCategory::component)
+            continue;
+        QWidget* tab;
+        QIcon icon;
+        QString glyph;
+        if (category == EmojiCategory::custom) {
+            customGrid_ = new CustomGrid(this);
+            tab = customGrid_;
+            icon = QIcon(QStringLiteral(":/img/mattermost-emoji.png"));
+        } else {
+            tab = new QWidget;
+            auto* layout = new QVBoxLayout(tab);
+            layout->setContentsMargins(0, 0, 0, 0);
+            const auto emojis = EmojiInfo::getAllBuiltInEmojis(category, 0);
+            glyph = emojis.value(int(indexForCategoryTab[category])).unicodeString;
         }
+        tab->setObjectName(QStringLiteral("tab") + QString::number(category));
+        useBaseBackground(*tab);
+        const int index = stackWidget_->addWidget(tab);
+        setTabPresentation(index, glyph, categoryDisplayNames[category], icon);
     }
-
-    setTabPresentation(
-        static_cast<int>(tabIndex),
-        glyph,
-        tabName,
-        categoryIcon);
+    customGrid_->bind(true);
 }
 
 void EmojiPickerWidget::setTabPresentation(
@@ -614,7 +692,11 @@ void EmojiPickerWidget::setTabPresentation(
         connect(button, &QAbstractButton::clicked,
                 this, [this, index] {
             if (index >= 0 && index < stackWidget_->count()) {
-                stackWidget_->setCurrentIndex(index);
+                searchTimer_->stop();
+                if (stackWidget_->widget(index) == searchTab_)
+                    updateSearchResults(searchEdit_->text());
+                else
+                    stackWidget_->setCurrentIndex(index);
             }
         });
     }
@@ -662,26 +744,21 @@ void EmojiPickerWidget::updateSearchResults(const QString& text)
         searchReturnTabIndex_ = stackWidget_->currentIndex();
     }
 
-    if (searchTab_) {
-        const int oldIndex = stackWidget_->indexOf(searchTab_);
-        if (oldIndex >= 0) {
-            stackWidget_->removeWidget(searchTab_);
-            removeTabPresentation(oldIndex);
-        }
-        delete searchTab_;
-        searchTab_ = nullptr;
+    QVector<Emoji> searchable;
+    for (uint32_t category = 0; category < EmojiCategory::COUNT; ++category) {
+        if (category != EmojiCategory::component)
+            searchable += category == EmojiCategory::custom && registry_
+                ? registry_->getAllEmojis(category, 0)
+                : EmojiInfo::getAllBuiltInEmojis(category, 0);
     }
-
     QVector<Emoji> matches;
-    matches.reserve(std::min(
-        static_cast<int>(searchableEmojis_.size()),
-        MaxSearchResults));
+    matches.reserve(MaxSearchResults);
 
     QSet<QString> selectedNames;
     for (int pass = 0;
          pass < 2 && matches.size() < MaxSearchResults;
          ++pass) {
-        for (const Emoji& emoji : searchableEmojis_) {
+        for (const Emoji& emoji : searchable) {
             const QString name =
                 EmojiDialogSupport::normalizeSearchTerm(emoji.name);
             const bool prefix = name.startsWith(search);
@@ -703,14 +780,18 @@ void EmojiPickerWidget::updateSearchResults(const QString& text)
         }
     }
 
-    searchTab_ = new QWidget;
-    searchTab_->setSizePolicy(
-        QSizePolicy::Expanding, QSizePolicy::Expanding);
-    useBaseBackground(*searchTab_);
-
-    auto* pageLayout = new QVBoxLayout(searchTab_);
-    pageLayout->setContentsMargins(0, 0, 0, 0);
-    pageLayout->setSpacing(0);
+    if (!searchTab_) {
+        searchTab_ = new QWidget;
+        useBaseBackground(*searchTab_);
+        auto* layout = new QVBoxLayout(searchTab_);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->setSpacing(0);
+        const int index = stackWidget_->addWidget(searchTab_);
+        setTabPresentation(index, QStringLiteral("\U0001F50D"), tr("Search"));
+    }
+    auto* pageLayout = static_cast<QVBoxLayout*>(searchTab_->layout());
+    if (pageLayout->count())
+        delete pageLayout->itemAt(0)->widget();
 
     if (matches.isEmpty()) {
         auto* emptyLabel =
@@ -739,12 +820,7 @@ void EmojiPickerWidget::updateSearchResults(const QString& text)
         pageLayout->addWidget(scrollArea);
     }
 
-    const int searchIndex = stackWidget_->addWidget(searchTab_);
-    setTabPresentation(
-        searchIndex,
-        QStringLiteral("\U0001F50D"),
-        tr("Search"));
-    stackWidget_->setCurrentIndex(searchIndex);
+    stackWidget_->setCurrentWidget(searchTab_);
 }
 
 void EmojiPickerWidget::removeSearchTab()
@@ -754,6 +830,13 @@ void EmojiPickerWidget::removeSearchTab()
         return;
     }
 
+    if (stackWidget_->currentWidget() == searchTab_ && searchReturnTabIndex_ >= 0
+        && stackWidget_->count() > 0) {
+        stackWidget_->setCurrentIndex(
+            qBound(0,
+                   searchReturnTabIndex_,
+                   stackWidget_->count() - 1));
+    }
     const int searchIndex = stackWidget_->indexOf(searchTab_);
     if (searchIndex >= 0) {
         stackWidget_->removeWidget(searchTab_);
@@ -762,13 +845,6 @@ void EmojiPickerWidget::removeSearchTab()
     delete searchTab_;
     searchTab_ = nullptr;
 
-    if (searchReturnTabIndex_ >= 0
-        && stackWidget_->count() > 0) {
-        stackWidget_->setCurrentIndex(
-            qBound(0,
-                   searchReturnTabIndex_,
-                   stackWidget_->count() - 1));
-    }
     searchReturnTabIndex_ = -1;
 }
 

@@ -15,7 +15,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QSet>
-#include <QString>
+#include <QStringList>
 
 #include "HTTPConnector.h"
 
@@ -42,6 +42,11 @@ public:
      * category. This preserves browsing without eager startup downloads.
      */
     void ensureBrowsePageLoaded();
+    void requestBrowsePage(int page);
+
+signals:
+    void browsePageReady(int page, const QStringList& names, bool hasMore);
+    void browsePageFailed(int page);
 
 private:
     explicit CustomEmojiService(Backend& backend);
@@ -60,6 +65,7 @@ private:
     QPointer<EmojiRegistry> _registry;
     bool _flushScheduled = false;
     bool _batchLookupSupported = true;
+    QSet<int> _browsePagesInFlight;
     bool _browsePageRequested = false;
     qint64 _bytesSinceDiskPrune = 0;
 };

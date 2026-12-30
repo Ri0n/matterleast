@@ -232,6 +232,7 @@ void CustomEmojiService::resetSession()
     _searchesInFlight.clear();
     _flushScheduled = false;
     _batchLookupSupported = true;
+    _browsePagesInFlight.clear();
     _browsePageRequested = false;
     _bytesSinceDiskPrune = 0;
 }
@@ -314,14 +315,28 @@ void CustomEmojiService::ensureBrowsePageLoaded()
     }
     _browsePageRequested = true;
 
-    NetworkRequest request(_backend.networkSession(), QStringLiteral("emoji?page=0&per_page=60"));
+    requestBrowsePage(0);
+}
+
+void CustomEmojiService::requestBrowsePage(int page)
+{
+    if (!_registry || page < 0 || _browsePagesInFlight.contains(page))
+        return;
+    _browsePagesInFlight.insert(page);
+    constexpr int pageSize = 60;
+    NetworkRequest request(_backend.networkSession(),
+        QStringLiteral("emoji?page=%1&per_page=%2&sort=name").arg(page).arg(pageSize));
     _httpConnector.get(request, HttpResponseCallback(
-        [this](const QJsonDocument& doc, const QNetworkReply& reply) {
-            if (reply.error() != QNetworkReply::NoError) {
-                _browsePageRequested = false;
+        [this, page](const QJsonDocument& doc, const QNetworkReply& reply) {
+            _browsePagesInFlight.remove(page);
+            if (reply.error() != QNetworkReply::NoError || !doc.isArray()) {
+                if (page == 0)
+                    _browsePageRequested = false;
+                emit browsePageFailed(page);
                 return;
             }
 
+            QStringList names;
             for (const QJsonValue& value : doc.array()) {
                 const QJsonObject object = value.toObject();
                 const QString id = object.value(QStringLiteral("id")).toString();
@@ -331,6 +346,7 @@ void CustomEmojiService::ensureBrowsePageLoaded()
                     continue;
                 }
 
+                names.append(name);
                 _missingNames.remove(name);
                 _pendingNames.remove(name);
                 if (_inFlightNames.contains(name)) {
@@ -340,6 +356,7 @@ void CustomEmojiService::ensureBrowsePageLoaded()
                 _inFlightNames.insert(name);
                 ensureImage(id, name);
             }
+            emit browsePageReady(page, names, doc.array().size() >= pageSize);
         }));
 }
 

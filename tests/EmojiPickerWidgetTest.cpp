@@ -7,6 +7,13 @@
 #include <QTemporaryDir>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include "PreviewHttpServer.h"
+#include "backend/CustomEmojiService.h"
+#include "backend/NetworkSessionContext.h"
 #include <QStackedWidget>
 #include <QtTest>
 
@@ -72,6 +79,10 @@ private slots:
         QVERIFY(picker);
         auto* smileys = picker->findChild<QWidget*>("tab0");
         QVERIFY(smileys);
+        auto* stack = picker->findChild<QStackedWidget*>();
+        QVERIFY(stack);
+        QVERIFY(!hasEmoji(customPage(picker), "server_one"));
+        stack->setCurrentWidget(customPage(picker));
         QVERIFY(hasEmoji(customPage(picker), "server_one"));
         QVERIFY(!hasEmoji(customPage(picker), "server_two"));
         emit picker->emojiChosen({QStringLiteral("eyes"), QStringLiteral("eyes")});
@@ -118,6 +129,7 @@ private slots:
         const auto pageName = QStringLiteral("tab") + QString::number(EmojiCategory::custom);
         auto* page = picker.findChild<QWidget*>(pageName);
         QVERIFY(page);
+        picker.findChild<QStackedWidget*>()->setCurrentWidget(page);
         const auto hasRetained = [page] {
             for (auto* button : page->findChildren<QPushButton*>())
                 if (button->property("mattermostEmojiName").toString() == QStringLiteral("retained_emoji"))
@@ -132,6 +144,76 @@ private slots:
         picker.setContext(&registry, replacement.get());
         QCOMPARE(picker.findChild<QWidget*>(pageName), page);
         QVERIFY(hasRetained());
+    }
+
+    void customPagesFollowScrollAndKeepSelection()
+    {
+        Test::PreviewHttpServer server;
+        QVERIFY(server.isListening());
+        SingleAccountTestSession fixture(QStringLiteral("catalog"));
+        fixture.backend.networkSession().setHost(server.host());
+        auto& registry = fixture.account.emojiRegistry();
+        auto& service = CustomEmojiService::instance(fixture.backend);
+        QSignalSpy pages(&service, &CustomEmojiService::browsePageReady);
+        EmojiPickerWidget picker;
+        picker.setContext(&registry, &fixture.backend);
+        picker.prepare();
+        picker.resize(340, 180);
+        picker.show();
+        auto* stack = picker.findChild<QStackedWidget*>();
+        QVERIFY(stack);
+        auto* page = stack->widget(stack->count() - 1);
+        auto* area = page->findChild<QScrollArea*>();
+        QVERIFY(area);
+        auto* bar = area->verticalScrollBar();
+        const auto path = [](int page) {
+            return QStringLiteral("/api/v4/emoji?page=%1&per_page=60&sort=name").arg(page);
+        };
+        const auto reply = [&server](int start, int count) {
+            QJsonArray entries;
+            for (int i = start; i < start + count; ++i) {
+                entries.append(QJsonObject{{"id", QStringLiteral("id%1").arg(i)},
+                                           {"name", QStringLiteral("item_%1").arg(i)}});
+            }
+            const auto data = QJsonDocument(entries).toJson(QJsonDocument::Compact);
+            server.held->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                               "Connection: close\r\nContent-Length: " + QByteArray::number(data.size())
+                               + "\r\n\r\n" + data);
+            server.held->disconnectFromHost();
+            server.held.clear();
+        };
+        server.holdPath = path(0);
+        stack->setCurrentWidget(page);
+        QTRY_VERIFY(server.held);
+        reply(0, 60);
+        server.holdPath = path(1);
+        QTRY_COMPARE(pages.size(), 1);
+        QTRY_VERIFY(bar->maximum() > 0);
+        QCOMPARE(stack->currentWidget(), page);
+        QCOMPARE(server.requests.count(path(1)), 0);
+        const int previous = bar->maximum();
+        bar->setValue(previous);
+        QTRY_VERIFY(server.held);
+        reply(60, 25);
+        QTRY_COMPARE(pages.size(), 2);
+        QTRY_VERIFY(bar->maximum() > previous);
+        QCOMPARE(bar->value(), previous);
+        bar->setValue(bar->maximum());
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        registry.addCustomEmoji("item_84", dir.filePath("last.png"));
+        const auto hasLast = [page] {
+            for (auto* button : page->findChildren<QPushButton*>())
+                if (button->isVisible() && button->toolTip() == QStringLiteral("item_84"))
+                    return true;
+            return false;
+        };
+        QTRY_VERIFY(hasLast());
+        QCOMPARE(stack->currentWidget(), page);
+        QCOMPARE(server.requests.count(path(1)), 1);
+        QCOMPARE(server.requests.count(path(2)), 0);
+        bar->setValue(0);
+        QVERIFY(!hasLast());
     }
 
     void reactionRankingIsIndependentPerServer()
@@ -191,6 +273,8 @@ private slots:
         QVERIFY(stack);
         auto* people = stack->widget(1);
         QVERIFY(people);
+        QVERIFY(people->findChildren<QPushButton*>().isEmpty());
+        stack->setCurrentWidget(people);
         QPushButton* shrug = nullptr;
         for (auto* button : people->findChildren<QPushButton*>()) {
             const auto base = button->property("mattermostEmojiBaseName").toString();
