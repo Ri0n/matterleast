@@ -124,3 +124,11 @@ discovery. Each scope completes once for the whole spelling set. Merge all
 channel members before out-of-channel matches. Apply the global fallback
 decision once to the merged result. The completion label may match through
 a Latin spelling, but the inserted token remains the actual login.
+
+The shared QtCore `mentionTeamFor` policy gives the channel team priority.
+Only DM/GM conversations may use an explicit context that exists in the
+account's Storage. The same scope applies to completion, group link rendering
+and opening. A reused desktop chat rebinds its active query and refreshes
+resident links on a team change. Late member results from another team or
+session cannot open the desktop popup. A teamless collection row without a
+conversation context does not infer a team from sidebar order.

@@ -1075,14 +1075,24 @@ bool MobileController::copyProfileUsername(const QString& account, const QString
     return true;
 }
 
+QString MobileController::groupMentionTeam(const BackendChannel& channel) const
+{
+    // Collections have no active DM team. Never borrow a sidebar fallback.
+    if (_channel.data() == &channel && _autocomplete)
+        return _autocomplete->teamContextId();
+    return mentionTeamFor(channel, {});
+}
+
 QVariantMap MobileController::mentionGroups(const QString& channelId, quint64 revision) const
 {
     Q_UNUSED(revision);
     QVariantMap result;
     const auto* channel = _account ? _account->storage()->getChannelById(channelId) : nullptr;
-    if (!channel || !channel->team || !_account->backend())
+    if (!channel || !_account->backend() || _manager.isRetiring(_account->backend()))
         return result;
-    const auto groups = MentionGroupService::instance(*_account->backend()).mentionIds(channel->team->id);
+    const auto team = groupMentionTeam(*channel);
+    if (team.isEmpty()) return result;
+    const auto groups = MentionGroupService::instance(*_account->backend()).mentionIds(team);
     for (auto it = groups.cbegin(); it != groups.cend(); ++it)
         result.insert(it.key(), it.value());
     return result;
@@ -1131,9 +1141,11 @@ void MobileController::openMentionLink(const QString& channelId, const QString& 
         return;
     auto* session = _account->backend();
     if (url.scheme() == QLatin1String("mattermost-group")) {
-        if (!session || !channel->team || _manager.isRetiring(session))
+        if (!session || _manager.isRetiring(session))
             return;
-        const auto* group = MentionGroupService::instance(*session).groupById(channel->team->id, value);
+        const auto team = groupMentionTeam(*channel);
+        if (team.isEmpty()) return;
+        const auto* group = MentionGroupService::instance(*session).groupById(team, value);
         if (group && _userGroups.openMention(*_account, *group))
             emit mentionGroupRequested();
         return;
@@ -2674,6 +2686,8 @@ void MobileController::openConversation(const QString& id, const QString& rootId
     }
     _autocomplete = new ComposerAutocomplete(*_account, *channel, _composerTeamContext, _rootId,
         [this] { emit composerCompletionsChanged(); }, _channelContext);
+    ++_mentionRevision;
+    emit mentionsChanged();
     connect(channel, &BackendChannel::onLeave, _channelContext, [this] { closeChannel(false); });
     connect(channel, &QObject::destroyed, _channelContext, [this] { closeChannel(false); });
     connect(channel, &BackendChannel::onUpdated, _channelContext, [this] { emit channelChanged(); });

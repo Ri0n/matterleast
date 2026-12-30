@@ -113,6 +113,42 @@ private slots:
         QVERIFY(!mentionUserMatchesPrefix(user, QStringLiteral("lice")));
     }
 
+    void teamlessMentionContextIsExplicitAndAccountScoped()
+    {
+        AccountManager manager;
+        auto* account = manager.createAccount();
+        auto& storage = *account->storage();
+        auto* first = storage.addTeam({{"id", "first"}});
+        auto* second = storage.addTeam({{"id", "second"}});
+        QVERIFY(first && second);
+        QVERIFY(storage.addTeamChannel(*first, {{"id", "one"}, {"type", "O"}, {"team_id", "first"},
+                                                {"name", "channel-one"}}));
+        QVERIFY(storage.addTeamChannel(*second, {{"id", "two"}, {"type", "O"}, {"team_id", "second"},
+                                                 {"name", "channel-two"}}));
+        BackendChannel foreign(*manager.createAccount()->storage(),
+            QJsonObject{{"id", "conversation"}, {"type", "D"}});
+        QVERIFY(mentionTeamFor(foreign, "first").isEmpty());
+        BackendChannel room(storage, QJsonObject{{"id", "room"}, {"type", "O"}, {"team_id", "first"}});
+        QCOMPARE(mentionTeamFor(room, "second"), QStringLiteral("first"));
+        for (const auto& type : QStringList{"D", "G"}) {
+            BackendChannel channel(storage, QJsonObject{{"id", "conversation"}, {"type", type}});
+            QVERIFY(mentionTeamFor(channel, {}).isEmpty());
+            QVERIFY(mentionTeamFor(channel, "unknown").isEmpty());
+            QCOMPARE(mentionTeamFor(channel, "first"), QStringLiteral("first"));
+            ComposerAutocomplete completion(*account, channel, "first", {}, {}, nullptr);
+            completion.setQuery("~", "channel");
+            const auto before = completion.candidates("~");
+            QCOMPARE(before.size(), 1);
+            QVERIFY(before.first().insertText.contains("channel-one"));
+            completion.setTeamContext("second");
+            const auto after = completion.candidates("~");
+            QCOMPARE(after.size(), 1);
+            QVERIFY(after.first().insertText.contains("channel-two"));
+            completion.setTeamContext({});
+            QVERIFY(completion.candidates("~").isEmpty());
+        }
+    }
+
     void threadPeoplePrecedeChannelMembersAndBroadcasts()
     {
         AccountManager manager;

@@ -326,6 +326,7 @@ void ChatArea::setupComposerUi()
     auto* editor = ui->outgoingPostCreator;
     auto* autocomplete = new ComposerAutocomplete(account_, channel, teamContextId(), isThread ? root_id : QString(),
         [editor] { editor->refreshCompletions(); }, editor);
+    connect(this, &ChatArea::teamContextChanged, autocomplete, &ComposerAutocomplete::setTeamContext);
     QVector<InteractiveTextEdit::CompletionRule> rules;
     for (const auto& trigger : {QStringLiteral("@"), QStringLiteral("~"), QStringLiteral(":")}) {
         InteractiveTextEdit::CompletionRule rule;

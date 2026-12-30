@@ -105,6 +105,7 @@
 #include "backend/Backend.h"
 #include "backend/ReadReceiptService.h"
 #include "backend/MentionGroupService.h"
+#include "chat-area/outgoing-post/MentionAutocomplete.h"
 #include "backend/PostProps.h"
 #include "backend/PostRepository.h"
 #include "backend/Storage.h"
@@ -752,15 +753,18 @@ void PostWidget::bindSession(Backend* transport)
         emit networkActionsChanged();
     });
     const QString teamId = mentionTeamId();
-    if (!teamId.isEmpty()) {
+    if (parentChatArea) {
         auto& groupService = MentionGroupService::instance(*transport);
         connect(&groupService, &MentionGroupService::groupsChanged,
-                sessionConnections_, [this, teamId](const QString& changedTeamId) {
-            if (changedTeamId == teamId) {
+                sessionConnections_, [this](const QString& changedTeamId) {
+            if (!changedTeamId.isEmpty() && changedTeamId == mentionTeamId()) {
                 refreshMentionLinks();
             }
         });
-        groupService.ensureTeamGroups(teamId);
+        connect(parentChatArea.data(), &ChatArea::teamContextChanged, sessionConnections_,
+                [this] { refreshMentionLinks(); });
+        if (!teamId.isEmpty())
+            groupService.ensureTeamGroups(teamId);
     }
 
     // Profile requests are lazy and may finish after a post widget has already
@@ -3190,8 +3194,9 @@ EmojiRegistry& PostWidget::emojiRegistry() const
 
 QString PostWidget::mentionTeamId() const
 {
-    return parentChatArea && parentChatArea->channel.team
-        ? parentChatArea->channel.team->id : QString();
+    if (!parentChatArea || parentChatArea->channel.id != post.channel_id)
+        return {};
+    return mentionTeamFor(parentChatArea->channel, parentChatArea->teamContextId());
 }
 
 void PostWidget::refreshMentionLinks()
@@ -3412,13 +3417,15 @@ void PostWidget::openGroupMention(const QString& groupId)
 
     auto& service = MentionGroupService::instance(*session());
     const MentionGroup* group = service.groupById(teamId, groupId);
-    const QString title = group && !group->displayName.isEmpty()
-        ? group->displayName : QStringLiteral("@") + (group ? group->name : QString());
+    if (!group) return;
+    const QString title = !group->displayName.isEmpty()
+        ? group->displayName : QStringLiteral("@") + group->name;
 
     QPointer<PostWidget> guard(this);
     service.retrieveMembers(groupId,
-        [guard, title](QVector<MentionGroupMember> members) {
-            if (!guard || !guard->presentationActive()) {
+        [guard, title, teamId, transport = QPointer<Backend>(session())](QVector<MentionGroupMember> members) {
+            if (!guard || !guard->presentationActive() || !transport
+                || guard->session() != transport.data() || guard->mentionTeamId() != teamId) {
                 return;
             }
 

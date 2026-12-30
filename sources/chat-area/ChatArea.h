@@ -195,6 +195,7 @@ signals:
     void searchInConversationRequested(const QString& channelId);
     void threadToggleRequested(const QString& rootId);
     void threadInCurrentTabRequested(const QString& rootId);
+    void teamContextChanged(const QString& teamId);
     void headerActionsChanged();
     void headerPaletteChanged();
 

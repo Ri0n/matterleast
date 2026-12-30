@@ -27,6 +27,10 @@ QVector<const BackendUser*> localMentionUsers(const BackendChannel& channel,
 
 bool mentionUserMatchesPrefix(const BackendUser& user, const QString& prefix);
 
+// The owning team wins. Only DM/GM conversations may borrow an explicit
+// context from this account, never a guessed team from another view.
+QString mentionTeamFor(const BackendChannel& channel, const QString& context);
+
 struct ComposerCompletionCandidate {
     QString displayText;
     QString insertText;
@@ -40,6 +44,8 @@ class ComposerAutocomplete final : public QObject {
 public:
     ComposerAutocomplete(Account& account, BackendChannel& channel, QString teamContext, QString rootId,
                          std::function<void()> changed, QObject* parent);
+    QString teamContextId() const;
+    void setTeamContext(const QString& team);
     void setQuery(const QString& trigger, const QString& query);
     void clear();
     QVector<ComposerCompletionCandidate> candidates(const QString& trigger) const;
@@ -49,9 +55,9 @@ private:
         QString displayName;
         QString purpose;
     };
+    void rebind();
     void bindSession();
     void searchMentionUsers(bool scoped);
-    QString teamContextId() const;
     Backend* session() const;
     QVector<ComposerCompletionCandidate> mentionCandidates(const QString& query) const;
     QVector<ComposerCompletionCandidate> channelCandidates(const QString& query) const;

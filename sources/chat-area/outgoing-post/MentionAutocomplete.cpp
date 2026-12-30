@@ -111,21 +111,31 @@ ComposerAutocomplete::ComposerAutocomplete(Account& account, BackendChannel& cha
     : QObject(parent), _account(&account), _channel(&channel), _teamContext(std::move(teamContext)),
       _rootId(std::move(rootId)), _changed(std::move(changed))
 {
-    connect(&account, &Account::sessionChanged, this, [this](Backend*) {
-        const auto trigger = _trigger;
-        const auto query = _query;
-        clear();
-        bindSession();
-        setQuery(trigger, query);
-        if (_changed)
-            _changed();
-    });
+    connect(&account, &Account::sessionChanged, this, &ComposerAutocomplete::rebind);
     connect(&account.emojiRegistry(), &EmojiRegistry::customEmojiAdded, this, [this](const QString& name) {
         if (_trigger == QLatin1String(":") && !_query.isEmpty()
             && name.startsWith(_query, Qt::CaseInsensitive) && _changed)
             _changed();
     });
     bindSession();
+}
+
+void ComposerAutocomplete::setTeamContext(const QString& team)
+{
+    if (_teamContext == team) return;
+    _teamContext = team;
+    rebind();
+}
+
+void ComposerAutocomplete::rebind()
+{
+    const auto trigger = _trigger;
+    const auto query = _query;
+    clear();
+    bindSession();
+    setQuery(trigger, query);
+    if (_changed)
+        _changed();
 }
 
 void ComposerAutocomplete::bindSession()
@@ -154,9 +164,19 @@ Backend* ComposerAutocomplete::session() const
     return _account ? _account->backend() : nullptr;
 }
 
+QString mentionTeamFor(const BackendChannel& channel, const QString& context)
+{
+    if (channel.team)
+        return channel.team->id;
+    if ((channel.type == BackendChannel::directChannel || channel.type == BackendChannel::groupChannel)
+        && !context.isEmpty() && channel.storage.getTeamById(context))
+        return context;
+    return {};
+}
+
 QString ComposerAutocomplete::teamContextId() const
 {
-    return _channel && _channel->team ? _channel->team->id : _teamContext;
+    return _channel ? mentionTeamFor(*_channel, _teamContext) : QString();
 }
 
 void ComposerAutocomplete::clear()

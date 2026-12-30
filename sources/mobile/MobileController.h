@@ -501,6 +501,7 @@ private:
     bool historyStep(bool forward);
     bool historyLocationAvailable(const ViewNavigationSession::Location& location) const;
     bool historyLocationGone(const ViewNavigationSession::Location& location) const;
+    QString groupMentionTeam(const BackendChannel& channel) const;
     static QString conversationTitle(const BackendChannel& channel, const QString& rootId);
     bool presentHistoryLocation(const ViewNavigationSession::Location& location);
     bool _replayingHistory = false;

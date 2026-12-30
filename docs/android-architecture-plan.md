@@ -543,3 +543,8 @@ The Quick editor and Widgets preview use the same Markdown formatter. See
 [page lifecycle and conflict handling](android/b2-basic-text-client.md#markdown-pages).
 Qt 6 syntax, QML compilation and isolated merge checks passed. Live concurrent
 editing and Android document-provider checks remain outstanding.
+
+- [B6 teamless group mentions](android/b6-feature-parity.md#teamless-group-mentions-502-579)
+  aligns active DM/GM group links with the existing QtCore composer context.
+  Quick still owns link activation and uses the account group service. Coverage
+  includes team changes and missing context. Physical verification remains open.
