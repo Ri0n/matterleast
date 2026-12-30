@@ -1387,6 +1387,39 @@ private slots:
             list->mapTo(&widget, list->rect().bottomRight())));
     }
 
+    void reactionsWrapAtChipBoundaryAndShrinkBack()
+    {
+        Storage storage;
+        EmojiRegistry registry;
+        PostReactionList list(storage, registry);
+        for (int i = 0; i < 3; ++i)
+            list.addReaction(QString::number(i), QString::fromUtf8("👍"),
+                             BackendPostReaction {QStringLiteral("User A")});
+        list.show();
+        QApplication::processEvents();
+        const auto chips = list.findChildren<PostReaction*>();
+        QCOMPARE(chips.size(), 3);
+        const QSize row = list.sizeHint();
+        list.resize(row);
+        QTRY_COMPARE(chips.last()->y(), chips.first()->y());
+        const auto chipSize = chips.last()->size();
+
+        list.resize(row.width() - 1, row.height());
+        QTRY_VERIFY(chips.last()->y() > chips.first()->geometry().bottom());
+        QCOMPARE(chips[1]->y(), chips.first()->y());
+        QCOMPARE(chips.last()->x(), chips.first()->x());
+        QCOMPARE(chips.last()->size(), chipSize);
+        QVERIFY(list.rect().contains(chips.last()->geometry()));
+        QSignalSpy spy(&list, &PostReactionList::reactionClicked);
+        QTest::mouseClick(chips.last(), Qt::LeftButton);
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.first().first().toString(), QStringLiteral("2"));
+
+        list.resize(row.width(), list.height());
+        QTRY_COMPARE(list.minimumHeight(), row.height());
+        QCOMPARE(chips.last()->y(), chips.first()->y());
+    }
+
     void secondChipIsOneClickableHitTarget()
     {
         Storage storage;

@@ -23,10 +23,7 @@
 #include <QWidget>
 
 class QEvent;
-
-namespace Ui {
-class PostReactionList;
-}
+class QResizeEvent;
 
 namespace Mattermost {
 
@@ -41,7 +38,7 @@ class PostReactionList: public QWidget
     Q_OBJECT
 public:
     explicit PostReactionList(Storage& storage, EmojiRegistry& registry, QWidget* parent = nullptr);
-    ~PostReactionList();
+    QSize sizeHint() const override;
     void retirePresentation();
 
     void addReaction(const QString& emojiName,
@@ -54,13 +51,13 @@ signals:
     void dimensionsChanged();
 
 protected:
+    void resizeEvent(QResizeEvent* event) override;
     void changeEvent(QEvent* event) override;
 
 private:
-    void applyPresentationFont();
+    void updateRowHeight();
     Storage& storage_;
     EmojiRegistry& registry_;
-    Ui::PostReactionList* ui_;
 };
 
 } /* namespace Mattermost */
