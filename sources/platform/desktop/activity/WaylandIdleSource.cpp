@@ -58,14 +58,19 @@ public:
             wl_registry_add_listener(_registry, &listener, this);
         }
 
-        if (!pump() || _invalid
-            || now - (_lastSync >= 0 ? _lastSync : _connectedAt) > 5000) {
+        // Check the gap before dispatching queued acknowledgements after sleep.
+        if (now - (_lastSync >= 0 ? _lastSync : _connectedAt) > 5000
+            || !pump() || _invalid) {
             reset();
             return -1;
         }
         // A sync is also a liveness fence: a hung or disconnected compositor
         // must not leave the last "active" state valid indefinitely.
         if (!_sync) {
+            if (!verifyIdle()) {
+                reset();
+                return -1;
+            }
             _sync = wl_display_sync(_display);
             if (!_sync) {
                 reset();
@@ -117,6 +122,7 @@ private:
         // The connection is dedicated to this source. Destroy local proxies
         // without sending requests to a possibly broken compositor.
         if (_sync) wl_proxy_destroy(reinterpret_cast<wl_proxy*>(_sync));
+        if (_probe) wl_proxy_destroy(reinterpret_cast<wl_proxy*>(_probe));
         if (_notification) wl_proxy_destroy(reinterpret_cast<wl_proxy*>(_notification));
         if (_notifier) wl_proxy_destroy(reinterpret_cast<wl_proxy*>(_notifier));
         if (_seat) wl_proxy_destroy(reinterpret_cast<wl_proxy*>(_seat));
@@ -127,6 +133,8 @@ private:
         _seat = nullptr;
         _notifier = nullptr;
         _notification = nullptr;
+        _probe = nullptr;
+        _probeSince = -1;
         _sync = nullptr;
         _seatName = _notifierName = 0;
         _lastSync = -1;
@@ -134,6 +142,43 @@ private:
         _invalid = false;
         _evidence = {};
         _retryAt = _now + RetryMs;
+    }
+
+    // KWin can keep a v1 watch idle across both an inhibitor and user input.
+    // Leave it subscribed to resumed while a second watch checks continuity.
+    bool verifyIdle()
+    {
+        if (!_notification || ext_idle_notifier_v1_get_version(_notifier) >=
+                EXT_IDLE_NOTIFIER_V1_GET_INPUT_IDLE_NOTIFICATION_SINCE_VERSION)
+            return true;
+
+        if (!_probe) {
+            if (!_evidence.isIdle())
+                return true;
+            _probe = ext_idle_notifier_v1_get_idle_notification(
+                _notifier, WaylandIdleEvidence::WatchTimeoutMs, _seat);
+            if (!_probe)
+                return false;
+            _probeSince = -1;
+            listen(_probe);
+        } else if (!_evidence.isIdle()) {
+            ext_idle_notification_v1_destroy(_probe);
+            _probe = nullptr;
+        } else if (_probeSince >= 0 && _now - _probeSince >= WaylandIdleEvidence::InitialObservationMs) {
+            // The new, acknowledged watch stayed active. Keep it for the
+            // transition back to idle when playback ends.
+            ext_idle_notification_v1_destroy(_notification);
+            _notification = _probe;
+            _probe = nullptr;
+            _evidence.resumed();
+        }
+        return true;
+    }
+
+    void listen(ext_idle_notification_v1* watch)
+    {
+        static const ext_idle_notification_v1_listener listener {idled, resumed};
+        ext_idle_notification_v1_add_listener(watch, &listener, this);
     }
 
     void arm()
@@ -153,8 +198,7 @@ private:
             return;
         }
         _evidence.arm(_now);
-        static const ext_idle_notification_v1_listener listener {idled, resumed};
-        ext_idle_notification_v1_add_listener(_notification, &listener, this);
+        listen(_notification);
     }
 
     static void global(void* data, wl_registry* registry, uint32_t name,
@@ -191,15 +235,23 @@ private:
         wl_callback_destroy(callback);
         self._sync = nullptr;
         self._lastSync = self._now;
+        if (self._probe && self._probeSince < 0)
+            self._probeSince = self._now;
         if (self._syncObservesWatch)
             self._evidence.confirm(self._now);
         if (!self._notification)
             self._invalid = true; // No idle protocol or usable seat.
     }
 
-    static void idled(void* data, ext_idle_notification_v1*)
+    static void idled(void* data, ext_idle_notification_v1* watch)
     {
         auto& self = *static_cast<WaylandIdleSource*>(data);
+        if (watch == self._probe) {
+            // A confirming notification must not restart the idle interval.
+            ext_idle_notification_v1_destroy(watch);
+            self._probe = nullptr;
+            return;
+        }
         self._evidence.idled(self._now);
     }
 
@@ -213,6 +265,8 @@ private:
     wl_seat* _seat = nullptr;
     ext_idle_notifier_v1* _notifier = nullptr;
     ext_idle_notification_v1* _notification = nullptr;
+    ext_idle_notification_v1* _probe = nullptr;
+    qint64 _probeSince = -1;
     wl_callback* _sync = nullptr;
     uint32_t _seatName = 0, _notifierName = 0;
     qint64 _now = 0, _retryAt = 0, _connectedAt = 0, _lastSync = -1;

@@ -1,0 +1,69 @@
+name: Wayland idle compatibility
+on:
+  pull_request:
+    paths:
+      - 'sources/platform/desktop/activity/**'
+      - 'sources/backend/PresenceActivityPolicy.h'
+      - 'sources/backend/UserActivityMonitor.*'
+      - 'tests/idlecheck/**'
+      - '.github/workflows/wayland-idle.yml'
+  workflow_dispatch:
+concurrency:
+  group: wayland-idle-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  idle:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: debian:trixie
+            qt: 6
+            package: qt6-base-dev
+          - image: ubuntu:24.04
+            qt: 5
+            package: qtbase5-dev
+    container: ${{ matrix.image }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install nested desktops
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends g++ pkg-config mpv ${{ matrix.package }} libwayland-dev wayland-utils kwin-wayland xvfb xauth xdotool dbus-daemon sway mutter libgl1-mesa-dri libegl-mesa0 xkb-data fonts-dejavu-core
+          useradd -m tester
+          # Use a regular unprivileged executable in the nested X11 session.
+          install -m755 /usr/bin/kwin_wayland /usr/local/bin/kwin_wayland
+          dpkg-query -W kwin-wayland sway mutter
+      - name: Compile production idle provider
+        run: |
+          src=sources/platform/desktop/activity
+          wayland-scanner client-header "$src/ext-idle-notify-v1.xml" ext-idle-notify-v1-client.h
+          wayland-scanner private-code "$src/ext-idle-notify-v1.xml" idle.c
+          gcc -c idle.c
+          g++ -std=c++20 -fPIC -I"$src" -I. -DMATTERLEAST_HAVE_WAYLAND_IDLE -DMATTERLEAST_HAVE_MUTTER_IDLE tests/idlecheck/sample.cpp "$src/WaylandIdleSource.cpp" idle.o $(pkg-config --cflags --libs Qt${{ matrix.qt }}Core Qt${{ matrix.qt }}DBus wayland-client) -o /tmp/sample
+          cp tests/idlecheck/run.sh /tmp/idlecheck.sh
+      - name: Check keyboard, pointer and idle
+        run: |
+          cd /tmp
+          rc=0
+          display=97
+          jobs=""
+          for wm in kwin sway mutter; do
+            timeout 140 runuser -u tester -- xvfb-run -n "$display" dbus-run-session -- bash /tmp/idlecheck.sh "$wm" >"$wm.log" 2>&1 &
+            jobs="$jobs $!"
+            display=$((display + 1))
+          done
+          for task in $jobs; do wait "$task" || rc=1; done
+          for wm in kwin sway mutter; do
+            echo "Checking $wm"
+            cat "$wm.log"
+          done
+          exit "$rc"

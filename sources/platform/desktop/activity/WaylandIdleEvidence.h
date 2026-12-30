@@ -30,6 +30,9 @@ public:
         // someone who stopped typing just before the watch was installed.
     }
 
+    // Also true when the seat was idle at startup and its duration is unknown.
+    bool isIdle() const { return _idleSince >= 0; }
+
     void resumed()
     {
         _activeObserved = true;
@@ -40,7 +43,7 @@ public:
     {
         if (!_confirmed || _armedAt < 0 || now < _armedAt)
             return -1;
-        if (_idleSince >= 0)
+        if (isIdle())
             return _activeObserved && now >= _idleSince
                 ? WatchTimeoutMs + now - _idleSince : -1;
         if (!_activeObserved && now - _armedAt < InitialObservationMs)
