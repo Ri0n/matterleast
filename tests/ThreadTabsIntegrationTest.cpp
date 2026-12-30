@@ -5649,6 +5649,13 @@ private slots:
                     && topic->geometry().contains(topic->x(), title->geometry().center().y())
                     && topic->width() >= topic->previewWidth());
         QCOMPARE(separator->text(), QStringLiteral("·"));
+        QCOMPARE(topic->indent(), 0);
+        const auto baseline = [](QLabel* label) {
+            const auto metrics = label->fontMetrics();
+            return label->y() + label->contentsRect().center().y()
+                + (metrics.ascent() - metrics.descent()) / 2;
+        };
+        QVERIFY(qAbs(baseline(title) - baseline(topic)) <= 1);
         const int leftGap = separator->x() + separator->contentsRect().left()
             - title->geometry().right() - 1;
         const int rightGap = topic->x() + topic->contentsRect().left()

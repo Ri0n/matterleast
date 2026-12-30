@@ -548,7 +548,6 @@ void ChatArea::setupHeaderUi()
         topicSeparator = new QLabel(QStringLiteral("·"), ui->headerPanel);
         topicSeparator->setAlignment(Qt::AlignCenter);
         topicSeparator->setObjectName(QStringLiteral("topicSeparator"));
-        topicSeparator->setForegroundRole(QPalette::PlaceholderText);
         topicSeparator->hide();
         ui->titlelLayout->insertWidget(1, topicSeparator, 0, Qt::AlignVCenter);
         ui->horizontalSpacer->changeSize(0, 20, QSizePolicy::Expanding, QSizePolicy::Minimum);
@@ -642,11 +641,6 @@ void ChatArea::setupHeaderUi()
         ui->statusLabel->setFont(font);
         updateHeaderTitleFont();
         updateHeaderActionHeight();
-        if (topicSeparator) {
-            const int gap = qMax(4, QFontMetrics(font).height() / 2);
-            const int inset = ui->statusLabel->contentsMargins().left();
-            topicSeparator->setContentsMargins(gap + inset, 0, gap, 0);
-        }
         updateHeaderHeight();
     });
 }
@@ -654,6 +648,18 @@ void ChatArea::setupHeaderUi()
 void ChatArea::updateHeaderHeight()
 {
     const auto font = ui->statusLabel->font();
+    if (topicSeparator) {
+        const auto title = ui->titleLabel->fontMetrics();
+        const auto topic = ui->statusLabel->fontMetrics();
+        // For vertically centered text the baseline is (ascent - descent) / 2
+        // below center. Top padding moves that center by half its size.
+        const int offset = title.ascent() - title.descent() - topic.ascent() + topic.descent();
+        const int inset = 1;
+        ui->statusLabel->setContentsMargins(inset, compactHeader ? qMax(0, offset) : 0,
+                                           0, compactHeader ? qMax(0, -offset) : 3);
+        const int gap = qMax(4, topic.height() / 2);
+        topicSeparator->setContentsMargins(gap + inset, 0, gap, 0);
+    }
     // Match the sidebar toolbar and filter rows, including the outer
     // layout's padding and the gap following each visible row.
     const int toolbar = headerToolbarHeight(font);
