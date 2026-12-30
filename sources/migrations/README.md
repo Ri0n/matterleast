@@ -90,7 +90,7 @@ safely stored. The legacy reader accepts both forms.
 Within a storage profile, `login-token-v2-*` binds a local account ID to its
 canonical installation URL, verified remote user ID and login. Newly created
 and reassigned records use only this key. Logout, explicit reauthentication
-and reassignment advance `tokenGeneration`, so even a locked keyring cannot
+and reassignment advance `sessionGeneration`, so even a locked keyring cannot
 bring back a revoked credential. Generation zero in older catalogs allows fallback on a missing entry for a verified, unique server/login pair.
 The old key folded path case. Disable fallback for every conflicting record
 before edits can make one appear unique.

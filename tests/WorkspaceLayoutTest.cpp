@@ -47,8 +47,8 @@ private slots:
         const auto first = layout.upsertAuthenticatedAccount("https://host/App", "a", "login", "One");
         const auto second = layout.upsertAuthenticatedAccount("https://host/app", "b", "login", "Two");
         const auto third = layout.upsertAuthenticatedAccount("https://host/app", "c", "other", "Three");
-        const auto old = layout.toJson().replace(",\"tokenGeneration\":1", "");
-        QVERIFY(!old.contains("tokenGeneration"));
+        const auto old = layout.toJson().replace(",\"sessionGeneration\":1", "");
+        QVERIFY(!old.contains("sessionGeneration"));
         auto restored = WorkspaceLayout::fromJson(old);
         QVERIFY(restored && restored->accounts.size() == 3);
         QVERIFY(restored->account(first)->tokenGeneration);

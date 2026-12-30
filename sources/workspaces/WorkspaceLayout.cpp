@@ -708,7 +708,7 @@ QByteArray WorkspaceLayout::toJson() const
             {QStringLiteral("serverBaseUrl"), account.serverBaseUrl},
             {QStringLiteral("serverUserId"), account.serverUserId},
             {QStringLiteral("loginName"), account.loginName},
-            {QStringLiteral("tokenGeneration"), qint64(account.tokenGeneration)},
+            {QStringLiteral("sessionGeneration"), qint64(account.tokenGeneration)},
             {QStringLiteral("savedSearchCache"), searches},
             {QStringLiteral("pendingSavedSearches"), account.pendingSavedSearches}});
     }
@@ -792,7 +792,7 @@ WorkspaceLayout::fromJson(const QByteArray& json, QString* error)
             }
             account.serverUserId = object.value(QStringLiteral("serverUserId")).toString();
             account.loginName = object.value(QStringLiteral("loginName")).toString();
-            const auto generation = object.value(QStringLiteral("tokenGeneration"));
+            const auto generation = object.value(QStringLiteral("sessionGeneration"));
             account.tokenGeneration = qMax(1, generation.toInt());
             if (account.hasConnectionIdentity()) {
                 if (generation.isUndefined() || generation.toInt(1) == 0)
