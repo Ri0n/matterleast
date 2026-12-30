@@ -566,7 +566,11 @@ private slots:
         bubble.show();
         QApplication::processEvents();
         QTRY_VERIFY(bubbleThread->geometry().right() < list->x());
-        const int wideHeight = bubble.sizeHint().height();
+        // Other post content can finish measuring asynchronously after show.
+        // Compare the exact height of the row that owns both controls.
+        auto* engagement = list->parentWidget();
+        QCOMPARE(engagement, bubbleThread->parentWidget());
+        const int inlineHeight = engagement->sizeHint().height();
         const int singleRow = list->sizeHint().height();
         bubble.resize(320, 400);
         QTRY_VERIFY(list->minimumHeight() > singleRow);
@@ -574,14 +578,16 @@ private slots:
         QCOMPARE(list->x(), bubbleThread->x());
         QCOMPARE(static_cast<QWidget*>(bubbleThread)->layout()->itemAt(0)->widget(), bubbleThread->openThreadControl());
         QCOMPARE(list->minimumHeight(), list->layout()->heightForWidth(list->width()));
-        // The timeline must not reserve one line per chip at zero probe width.
-        QVERIFY(bubble.sizeHint().height() < wideHeight + list->layout()->heightForWidth(0));
-        QVERIFY(bubble.sizeHint().height() > wideHeight);
+        QTRY_VERIFY(engagement->sizeHint().height() >= list->minimumHeight() + bubbleThread->height());
+        const int narrowHeight = bubble.sizeHint().height();
 
         bubble.resize(1000, 400);
         QTRY_COMPARE(list->minimumHeight(), singleRow);
         QTRY_VERIFY(bubbleThread->geometry().right() < list->x());
-        QTRY_COMPARE(bubble.sizeHint().height(), wideHeight);
+        QTRY_COMPARE(engagement->sizeHint().height(), inlineHeight);
+        QTRY_VERIFY(bubble.sizeHint().height() < narrowHeight);
+        // The timeline must not reserve one line per chip at zero probe width.
+        QVERIFY(narrowHeight - bubble.sizeHint().height() < list->layout()->heightForWidth(0));
     }
 
     void floatingToolbarStaysVisibleWhenPointerReturnsToItsPost()
