@@ -229,6 +229,7 @@ private:
     void refreshHeaderAppearance();
     void refreshHeaderTitle(bool hovered = false, bool requestDirectory = true);
     void updateHeaderActionHeight();
+    void updateTopicPlacement();
     void rebuildHeaderActions();
     void setTeamContextId(const QString& teamId);
     void bindSession(Backend* session);
@@ -308,6 +309,8 @@ public:
 	void deinit();
 
 	bool isThread;
+    QLabel* topicSeparator = nullptr;
+    bool topicPlacementPending = false;
     QLabel* threadTitleIcon = nullptr;
     QLabel* threadIn = nullptr;
     AliasLabel* threadAlias = nullptr;

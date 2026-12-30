@@ -72,6 +72,7 @@ private slots:
     void collapsedLabelClearsTooltipOnLeaveAndTextChange();
     void nativeWidthExpandsOnlyWhenTextDoesNotFit();
     void nativeWidthIncludesLabelMarginsAndIndent();
+    void inlinePreviewKeepsFullTopicBelowTitle();
     void newlineExpandsEvenWhenTextFits();
     void replacingLongTopicWithShortTopicUpdatesOverflow();
 };
@@ -629,6 +630,42 @@ void ChannelHeaderTextLabelTest::nativeWidthIncludesLabelMarginsAndIndent()
     QVERIFY(showPopover(label));
     QVERIFY(host.findChild<QScrollArea*>(
         QStringLiteral("channelHeaderTextPopover")));
+}
+
+void ChannelHeaderTextLabelTest::inlinePreviewKeepsFullTopicBelowTitle()
+{
+    QWidget host;
+    host.resize(900, 400);
+    QLabel title(QStringLiteral("Channel A"), &host);
+    title.setGeometry(10, 10, 120, 28);
+    ChannelHeaderTextLabel label(&host);
+    label.setInlineTitle(&title);
+    label.setText(QStringLiteral("# Heading A\n\nDetails B"));
+    label.setGeometry(140, 10, label.previewWidth(), label.sizeHint().height());
+    host.show();
+    QTextDocument preview;
+    preview.setDefaultFont(label.font());
+    preview.setHtml(label.text());
+    QVERIFY(preview.toPlainText().contains(QStringLiteral("Heading A")));
+    QVERIFY(!preview.toPlainText().contains(QStringLiteral("Details B")));
+    const auto heading = preview.find(QStringLiteral("Heading A"));
+    QVERIFY(!heading.isNull());
+    QCOMPARE(QFontMetrics(heading.charFormat().font()).height(),
+             QFontMetrics(label.font()).height());
+
+    QVERIFY(showPopover(label));
+    auto* panel = host.findChild<QScrollArea*>("channelHeaderTextPopover");
+    QVERIFY(panel);
+    QTRY_VERIFY(panel->y() > label.geometry().bottom());
+    QTRY_VERIFY(panel->isVisible());
+    const auto rendered = [panel] {
+        QString text;
+        for (auto* browser : panel->findChildren<QTextBrowser*>())
+            text += browser->toPlainText();
+        return text;
+    };
+    QTRY_VERIFY(rendered().contains(QStringLiteral("Heading A")));
+    QTRY_VERIFY(rendered().contains(QStringLiteral("Details B")));
 }
 
 void ChannelHeaderTextLabelTest::newlineExpandsEvenWhenTextFits()

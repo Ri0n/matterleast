@@ -57,6 +57,8 @@ public:
     // type, so ChatArea's existing calls resolve to this formatting wrapper.
     void setText(const QString& text);
     void refreshPalette();
+    int previewWidth() const;
+    void setInlineTitle(QLabel* title);
     void setLinkHandler(LinkHandler handler);
     void bindMarkdownLinks(MessageContentWidget& content);
     // The same team slug used to resolve ~channel references in chat posts.
@@ -87,6 +89,7 @@ private:
     void ensurePopover();
     void updatePopoverGeometry(bool animate);
     QRect targetPopoverGeometry() const;
+    int popoverTop(QWidget* host) const;
     void updatePopoverMargins();
     void configureMarkdownLinks(MessageContentWidget& content);
     void animatePopoverTo(const QRect& target, bool hideAfterAnimation);
@@ -99,6 +102,7 @@ private:
     void ensureEmojiRegistry();
     Backend* linkBackend() const;
 
+    QPointer<QLabel> inlineTitle;
     QString sourceText;
     QPointer<QTextDocument> _collapsedDocument;
     QString _linkTeamName;

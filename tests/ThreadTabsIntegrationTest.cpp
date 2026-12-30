@@ -98,6 +98,7 @@
 #include "channel-tree/SidebarItem.h"
 #include "channel-tree/FollowingNavigation.h"
 #include "chat-area/ChatArea.h"
+#include "chat-area/ChannelHeaderTextLabel.h"
 #include "chat-area/FormattingToolbarOverlay.h"
 #include "graphics/AppearancePalette.h"
 #include "chat-area/ChatLogWidget.h"
@@ -5623,6 +5624,40 @@ private slots:
         QTest::keyClick(tabComposer, Qt::Key_F, Qt::ControlModifier);
         QTRY_VERIFY(tabbed->findChild<QLineEdit*>(QStringLiteral("threadFindInput")));
         QVERIFY(tabbed->findChild<QLineEdit*>(QStringLiteral("threadFindInput"))->hasFocus());
+    }
+
+    void channelTopicMovesBetweenTitleAndSecondRow()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        AccountTestSession::seedLoginUser(fixture.backend, {{"id", "user"}, {"username", "user-a"}});
+        auto* group = fixture.account.storage()->addGroupChannel({{"id", "group"}, {"type", "G"}});
+        QVERIFY(group);
+        ChatArea area(&fixture.account, *group, QString(), false);
+        auto* title = area.findChild<QLabel*>("titleLabel");
+        auto* topic = area.findChild<ChannelHeaderTextLabel*>("statusLabel");
+        auto* separator = area.findChild<QLabel*>("topicSeparator");
+        QVERIFY(title && topic && separator);
+        title->setText(QStringLiteral("Channel A"));
+        topic->setText(QStringLiteral("Topic A · Topic B · Topic C · Topic D\n")
+                       + QString(500, QLatin1Char('x')));
+        const int wide = topic->previewWidth() + 600;
+        area.resize(wide, 600);
+        area.show();
+        QTRY_VERIFY(separator->isVisible());
+        QTRY_VERIFY(topic->geometry().left() > title->geometry().right());
+        QVERIFY(topic->geometry().contains(topic->x(), title->geometry().center().y()));
+        QVERIFY(topic->width() >= topic->previewWidth());
+        const int timelineTop = area.chatLog()->y();
+
+        area.resize(topic->previewWidth(), 600);
+        QTRY_VERIFY(!separator->isVisible());
+        QTRY_VERIFY(topic->y() > title->geometry().bottom());
+        QCOMPARE(area.chatLog()->y(), timelineTop);
+        area.resize(wide, 600);
+        QTRY_VERIFY(separator->isVisible());
+        topic->setText(QString());
+        QTRY_VERIFY(!separator->isVisible());
+        QVERIFY(topic->isHidden());
     }
 
     void delayedHeaderControlsKeepTimelinePosition()

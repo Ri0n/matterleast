@@ -8,6 +8,15 @@ ChatArea reserves the count buttons' height in the title row before counts
 arrive. Direct messages also reserve the avatar slot while the peer loads.
 These updates must keep the timeline in place even when the topic is empty.
 
+For channel and group headers, measure the first Markdown line at the
+normal topic font size. Place it after the title and a middle dot only when
+the entire preview fits alongside the action controls. Otherwise use the
+existing second row. Placement must not change the header height or impose
+a minimum pane width. The inline popover opens below the label, aligned
+with the title, and renders the complete original Markdown including heading
+sizes. Resizing only moves the same preview widget and never resolves links
+again.
+
 Unlike an instant popup, opening requires a tooltip-style mouse dwell (style
 hint `QStyle::SH_ToolTip_WakeUpDelay`, clamped to 250–700 ms). Start the
 single-shot show timer only on the collapsed label's Enter. Cancel it on
