@@ -76,7 +76,8 @@ private:
     TimelineModel model{nullptr, TimelineModel::TimestampMode::Clock24};
     ScrollMomentum momentum;
     QTimer animation;
-    QElapsedTimer elapsed;
+    ScrollMomentum::Time motionStart = 0;
+    ScrollMomentum::Time lastFrame = 0;
     void stopMotion();
     void advanceMotion();
     TimelineReadBinding reads;

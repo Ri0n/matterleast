@@ -121,12 +121,17 @@ def exercise_client(home, mode):
         assert select.select([stream.stdout], [], [], 6)[0], "missing WebSocket fixture event"
         return stream.stdout.readline().strip()
 
-    def wait(marker):
+    def wait(marker, repeat_input=None):
         repaint = mode == "login" and marker
         offset = len(transcript)
         deadline = time.monotonic() + 5
+        next_input = 0
         while time.monotonic() < deadline:
-            if select.select([master], [], [], 0.05)[0]:
+            now = time.monotonic()
+            if repeat_input and now >= next_input:
+                os.write(master, repeat_input)
+                next_input = now + 0.003
+            if select.select([master], [], [], next_input - now if repeat_input else 0.05)[0]:
                 chunk = os.read(master, 16384)
                 transcript.extend(chunk)
                 if b"\x1b[5n" in chunk:
@@ -520,6 +525,9 @@ def exercise_client(home, mode):
                     assert b"WheelBeacon" not in transcript[mark:]
                     os.write(master, b"\x1b[<65;60;6M")
                     wait(b"WheelBeacon")
+                    # Return to the start while wheel pulses are still arriving
+                    # faster than the 16 ms frame timer. No quiet period to coast.
+                    wait(b"TopBeacon", repeat_input=b"\x1b[<64;60;6M")
                     os.write(master, b"G")
                     wait(b"TailBeacon")
                     assert not server.read_mark.is_set()

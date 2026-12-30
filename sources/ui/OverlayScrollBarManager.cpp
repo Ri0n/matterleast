@@ -39,6 +39,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QVariant>
+#include <QWheelEvent>
 #include <QWidget>
 
 namespace Mattermost {
@@ -282,12 +283,15 @@ void animateOpacity(QGraphicsOpacityEffect* effect,
     if (!effect || !animation) {
         return;
     }
+    if (animation->state() == QAbstractAnimation::Running && animation->endValue().toReal() == target)
+        return;
+    // Cancel the opposite in-flight animation even when its first frame still
+    // equals the new target (e.g. leaving immediately after a reveal starts).
+    animation->stop();
     if (std::abs(effect->opacity() - target) < 0.01) {
         effect->setOpacity(target);
         return;
     }
-
-    animation->stop();
     animation->setDuration(duration);
     animation->setStartValue(effect->opacity());
     animation->setEndValue(target);
@@ -316,6 +320,33 @@ struct OverlayScrollBarManager::State {
     bool horizontalEnabled = false;
     bool cursorInside = false;
     bool paletteRefreshPending = false;
+
+    // The bar stays mapped at zero opacity for edge hover. Invisible arrows
+    // and their larger hit areas must release the underlying content.
+    void syncEdgeButtons()
+    {
+        if (!verticalOpacity)
+            return;
+        const bool enabled = verticalEnabled && scrollable(sourceVertical) && edgeButtonsEnabled(*area);
+        const QString label = area->property(BottomBadgeProperty).toString();
+        const auto update = [](QToolButton* button, QWidget* guard, bool available, qreal opacity) {
+            const bool visible = available && opacity > 0;
+            if (visible) {
+                const qreal alpha = button->underMouse() ? EdgeButtonHoverOpacity : EdgeButtonIdleOpacity;
+                static_cast<QGraphicsOpacityEffect*>(button->graphicsEffect())->setOpacity(alpha * opacity);
+            }
+            guard->setVisible(visible);
+            button->setVisible(visible);
+        };
+        const qreal opacity = verticalOpacity->opacity();
+        update(scrollToStartButton, scrollToStartGuard,
+               enabled && scrollToStartButtonEnabled(*area) && sourceVertical->value() > sourceVertical->minimum(),
+               opacity);
+        const bool awayFromEnd = enabled && sourceVertical->value() < sourceVertical->maximum();
+        scrollToEndBadge->setLabel(label);
+        scrollToEndBadge->setVisible(awayFromEnd && !label.isEmpty());
+        update(scrollToEndButton, scrollToEndGuard, awayFromEnd, label.isEmpty() ? opacity : 1.0);
+    }
 };
 
 void OverlayScrollBarManager::install(QApplication& application)
@@ -441,6 +472,8 @@ void OverlayScrollBarManager::registerArea(QAbstractScrollArea* area)
             new OverlayEdgeBadge(state->scrollToEndGuard);
         state->scrollToEndBadge->setObjectName(
             QString::fromLatin1(BottomBadgeObjectName));
+        connect(state->verticalOpacity, &QGraphicsOpacityEffect::opacityChanged, area,
+                [state] { state->syncEdgeButtons(); });
         area->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     }
     if (state->horizontalEnabled) {
@@ -461,22 +494,13 @@ void OverlayScrollBarManager::registerArea(QAbstractScrollArea* area)
             sync(*state);
             layout(*state);
             if (cursorOverOverlay(*state)) {
-                if (state->fadeTimer) {
-                    state->fadeTimer->stop();
-                }
+                scheduleFade(*state);
                 reveal(*state);
             }
         });
         connect(source, &QScrollBar::valueChanged, this, [this, state](int) {
-            sync(*state);
             reveal(*state);
-            if (cursorOverOverlay(*state)) {
-                if (state->fadeTimer) {
-                    state->fadeTimer->stop();
-                }
-            } else {
-                scheduleFade(*state);
-            }
+            scheduleFade(*state);
         });
 
         // Mirror the overlay's user interaction onto the hidden source scrollbar
@@ -497,11 +521,9 @@ void OverlayScrollBarManager::registerArea(QAbstractScrollArea* area)
         });
         connect(overlay, &QScrollBar::sliderReleased, this, [this, state, source] {
             source->setSliderDown(false);
-            if (cursorOverOverlay(*state)) {
+            if (cursorOverOverlay(*state))
                 reveal(*state);
-            } else {
-                scheduleFade(*state);
-            }
+            scheduleFade(*state);
         });
 
         // Page-step, wheel and keyboard actions over the overlay do not put the
@@ -528,6 +550,7 @@ void OverlayScrollBarManager::registerArea(QAbstractScrollArea* area)
             || (state->overlayHorizontal && state->overlayHorizontal->isSliderDown());
         if (dragging || cursorOverOverlay(*state)) {
             reveal(*state);
+            scheduleFade(*state); // Recheck even if Qt loses the eventual Leave event.
             return;
         }
         fade(*state);
@@ -543,9 +566,7 @@ void OverlayScrollBarManager::registerArea(QAbstractScrollArea* area)
     state->cursorInside = containsCursor(*state);
     if (state->cursorInside) {
         reveal(*state);
-        if (!cursorOverOverlay(*state)) {
-            scheduleFade(*state);
-        }
+        scheduleFade(*state);
     }
 }
 
@@ -582,36 +603,7 @@ void OverlayScrollBarManager::sync(State& state)
         }
     }
 
-    const bool verticalScrollable =
-        state.verticalEnabled && scrollable(state.sourceVertical);
-    if (state.scrollToStartButton) {
-        const bool awayFromStart =
-            state.sourceVertical->value() > state.sourceVertical->minimum();
-        const bool visible = verticalScrollable
-            && edgeButtonsEnabled(*state.area)
-            && scrollToStartButtonEnabled(*state.area)
-            && awayFromStart;
-        state.scrollToStartGuard->setVisible(visible);
-        state.scrollToStartButton->setVisible(visible);
-    }
-    if (state.scrollToEndButton) {
-        const bool awayFromEnd =
-            state.sourceVertical->value() < state.sourceVertical->maximum();
-        const bool visible = verticalScrollable
-            && edgeButtonsEnabled(*state.area)
-            && awayFromEnd;
-        state.scrollToEndGuard->setVisible(visible);
-        state.scrollToEndButton->setVisible(visible);
-        if (state.scrollToEndBadge) {
-            const QString label = state.area->property(BottomBadgeProperty)
-                                      .toString();
-            state.scrollToEndBadge->setLabel(label);
-            const bool badgeVisible = visible && !label.isEmpty();
-            if (state.scrollToEndBadge->isHidden() == badgeVisible) {
-                state.scrollToEndBadge->setVisible(badgeVisible);
-            }
-        }
-    }
+    state.syncEdgeButtons();
 }
 
 void OverlayScrollBarManager::layout(State& state)
@@ -742,7 +734,6 @@ void OverlayScrollBarManager::reveal(State& state)
 
     if (state.overlayVertical && state.verticalEnabled && scrollable(state.sourceVertical)) {
         state.overlayVertical->show();
-        state.overlayVertical->raise();
         animateOpacity(state.verticalOpacity,
                        state.verticalAnimation,
                        1.0,
@@ -801,7 +792,7 @@ bool OverlayScrollBarManager::cursorOverOverlay(const State& state) const
 
     const QPoint local = state.area->mapFromGlobal(QCursor::pos());
     const auto containsBar = [local](const QScrollBar* bar) {
-        return bar && scrollable(bar) && bar->geometry().contains(local);
+        return bar && bar->isVisible() && scrollable(bar) && bar->geometry().contains(local);
     };
     const auto containsGuard = [local](const QWidget* guard) {
         return guard && guard->isVisible() && guard->geometry().contains(local);
@@ -837,20 +828,9 @@ bool OverlayScrollBarManager::eventFilter(QObject* watched, QEvent* event)
                     statePtr->cursorInside = containsCursor(*statePtr);
                     if (statePtr->cursorInside) {
                         reveal(*statePtr);
-                        if (cursorOverOverlay(*statePtr)) {
-                            if (statePtr->fadeTimer) {
-                                statePtr->fadeTimer->stop();
-                            }
-                        } else {
-                            scheduleFade(*statePtr);
-                        }
+                        scheduleFade(*statePtr);
                     }
                 });
-                break;
-            case QEvent::PaletteChange:
-            case QEvent::ApplicationPaletteChange:
-            case QEvent::StyleChange:
-                // Handled below together with viewport palette changes.
                 break;
             case QEvent::FontChange:
                 if (state.scrollToStartButton) {
@@ -891,14 +871,37 @@ bool OverlayScrollBarManager::eventFilter(QObject* watched, QEvent* event)
 
     QWidget* widget = qobject_cast<QWidget*>(watched);
     State* state = widget ? stateForWidget(widget) : nullptr;
+    const bool edgeGuard = state && (widget == state->scrollToStartGuard || widget == state->scrollToEndGuard);
+    const bool verticalControl = state && (widget == state->overlayVertical || edgeGuard
+        || widget == state->scrollToStartButton || widget == state->scrollToEndButton);
+    if (verticalControl && event->type() == QEvent::Wheel && state->area->viewport()) {
+        // The overlay is a plain QScrollBar whose own wheel step is
+        // singleStep * wheelScrollLines(). Route the wheel to the viewport so it
+        // scrolls exactly as it does over the content (the area's own
+        // wheelEvent decides the distance, e.g. LongListWidget's text lines).
+        auto* wheel = static_cast<QWheelEvent*>(event);
+        QWidget* viewport = state->area->viewport();
+        const QPointF global = wheel->globalPosition();
+        QWheelEvent forwarded(QPointF(viewport->mapFromGlobal(global.toPoint())),
+                              global,
+                              wheel->pixelDelta(),
+                              wheel->angleDelta(),
+                              wheel->buttons(),
+                              wheel->modifiers(),
+                              wheel->phase(),
+                              wheel->inverted(),
+                              wheel->source()
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+                              , wheel->pointingDevice()
+#endif
+        );
+        forwarded.setTimestamp(wheel->timestamp());
+        QCoreApplication::sendEvent(viewport, &forwarded);
+        wheel->setAccepted(forwarded.isAccepted());
+        return true;
+    }
     if (state) {
-        const bool edgeGuard = widget == state->scrollToStartGuard
-            || widget == state->scrollToEndGuard;
-        const bool overlayWidget = widget == state->overlayVertical
-            || widget == state->overlayHorizontal
-            || widget == state->scrollToStartButton
-            || widget == state->scrollToEndButton
-            || edgeGuard;
+        const bool overlayWidget = verticalControl || widget == state->overlayHorizontal;
         const bool areaBoundary = widget == state->area
             || (state->area && widget == state->area->viewport());
 
@@ -929,44 +932,22 @@ bool OverlayScrollBarManager::eventFilter(QObject* watched, QEvent* event)
             }
             break;
         case QEvent::Enter:
-            if (widget == state->scrollToStartButton
-                || widget == state->scrollToEndButton) {
-                if (auto* opacity =
-                        qobject_cast<QGraphicsOpacityEffect*>(widget->graphicsEffect())) {
-                    opacity->setOpacity(EdgeButtonHoverOpacity);
-                }
-            }
             if (overlayWidget) {
-                if (state->fadeTimer) {
-                    state->fadeTimer->stop();
-                }
+                scheduleFade(*state);
                 reveal(*state);
             } else if (areaBoundary && !state->cursorInside && containsCursor(*state)) {
                 state->cursorInside = true;
                 reveal(*state);
-                if (cursorOverOverlay(*state)) {
-                    if (state->fadeTimer) {
-                        state->fadeTimer->stop();
-                    }
-                } else {
-                    scheduleFade(*state);
-                }
+                scheduleFade(*state);
             }
             break;
         case QEvent::Leave:
-            if (widget == state->scrollToStartButton
-                || widget == state->scrollToEndButton) {
-                if (auto* opacity =
-                        qobject_cast<QGraphicsOpacityEffect*>(widget->graphicsEffect())) {
-                    opacity->setOpacity(EdgeButtonIdleOpacity);
-                }
-            }
+            if (widget == state->scrollToStartButton || widget == state->scrollToEndButton)
+                state->syncEdgeButtons();
             if (overlayWidget && state->area) {
                 QTimer::singleShot(0, state->area, [this, state] {
                     if (cursorOverOverlay(*state)) {
-                        if (state->fadeTimer) {
-                            state->fadeTimer->stop();
-                        }
+                        scheduleFade(*state);
                         reveal(*state);
                     } else if (containsCursor(*state)) {
                         state->cursorInside = true;
@@ -988,13 +969,7 @@ bool OverlayScrollBarManager::eventFilter(QObject* watched, QEvent* event)
         case QEvent::Wheel:
             state->cursorInside = containsCursor(*state);
             reveal(*state);
-            if (cursorOverOverlay(*state)) {
-                if (state->fadeTimer) {
-                    state->fadeTimer->stop();
-                }
-            } else {
-                scheduleFade(*state);
-            }
+            scheduleFade(*state);
             break;
         default:
             break;
