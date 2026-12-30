@@ -985,7 +985,9 @@ void MediaViewer::applyView(const MediaNavigationSource::View &view)
     currentFilePath_ = view.path;
     updateSaveButton();
     setWindowTitle(view.name.isEmpty() ? tr("Media") : view.name);
-    position_->setText(QStringLiteral("%1 / %2").arg(view.index).arg(view.total));
+    position_->setText((view.moreBefore ? QStringLiteral("… ") : QString())
+                       + QStringLiteral("%1 / %2").arg(view.index).arg(view.total)
+                       + (view.moreAfter ? QStringLiteral(" …") : QString()));
     const bool loading = view.state == MediaNavigationSource::State::Loading;
     quietLoading_ = loading && view.quietLoading;
     const bool determinate = loading && view.progressPercent >= 0;
@@ -1001,9 +1003,9 @@ void MediaViewer::applyView(const MediaNavigationSource::View &view)
     controls_->findChild<QToolButton *>("mediaRetry")->setVisible(
         view.state == MediaNavigationSource::State::Failed);
     controls_->findChild<QToolButton *>("mediaPrevious")
-        ->setEnabled(!view.navigating && view.total && (view.index == 0 || view.index > 1));
+        ->setEnabled(!view.navigating && (view.moreBefore || (view.total && view.index != 1)));
     controls_->findChild<QToolButton *>("mediaNext")
-        ->setEnabled(!view.navigating && view.total && view.index < view.total);
+        ->setEnabled(!view.navigating && (view.moreAfter || view.index < view.total));
     if (view.video && !video_) {
         const QPointer<MediaViewer> guard(this);
         video_ = view.video(this, [guard] {

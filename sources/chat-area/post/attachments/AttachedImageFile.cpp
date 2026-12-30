@@ -44,6 +44,8 @@
 #include <QRunnable>
 #include <QStandardPaths>
 #include <QThreadPool>
+#include <QTimer>
+#include "chat-area/AbstractPostSource.h"
 #include "backend/types/BackendFile.h"
 #include "backend/AttachmentService.h"
 #include "AttachmentSaveFile.h"
@@ -515,59 +517,25 @@ bool galleryMedia(const BackendFile& file)
 #endif
 }
 
-// Snapshot attachment identities, not PostWidget or BackendPost pointers.
-// A viewer remains usable after message virtualization. The first integration
-// only enumerates a bounded contiguous resident run of the logical source.
-QVector<BackendFile> galleryFiles(QWidget* owner, const BackendFile& selected)
-{
-    PostWidget* post = nullptr;
-    ChatLogWidget* log = nullptr;
-    for (auto* widget = owner; widget; widget = widget->parentWidget()) {
-        if (!post) post = qobject_cast<PostWidget*>(widget);
-        if (!log) log = qobject_cast<ChatLogWidget*>(widget);
-    }
-    QVector<BackendFile> files;
-    QSet<QString> seen;
-    const auto append = [&](const BackendPost& row) {
-        if (row.isDeleted) return;
-        for (const auto& file : row.files) {
-            if (galleryMedia(file) && !seen.contains(file.id)) {
-                seen.insert(file.id);
-                files.append(file);
-            }
-        }
-    };
-    auto* source = log ? log->source() : nullptr;
-    const int center = source && post ? source->indexOfPost(post->post.id) : -1;
-    if (center >= 0) {
-        int first = center;
-        int last = center;
-        while (first > qMax(0, center - 200) && source->isAvailable(first - 1)) --first;
-        while (last + 1 < source->itemCount() && last - center < 200
-               && source->isAvailable(last + 1)) ++last;
-        for (int i = first; i <= last; ++i) {
-            if (i == center) append(post->post);
-            else if (auto* row = source->postAt(i)) append(*row);
-        }
-    } else if (post) {
-        append(post->post);
-    }
-    if (!seen.contains(selected.id))
-        files.append(selected);
-    return files;
-}
-
 class AttachmentGallerySource final : public MediaNavigationSource {
 public:
-    AttachmentGallerySource(AttachmentService& service, QVector<BackendFile> files, QString selected,
+    AttachmentGallerySource(AttachmentService& service, AbstractPostSource* source,
+                            const BackendPost* post, const BackendFile& selected,
                             QWidget* borrowedPlayer, QWidget* origin)
-        : service_(&service), files_(std::move(files)), selected_(std::move(selected)),
+        : source_(source), service_(&service), selected_(selected.id),
           borrowedPlayer_(borrowedPlayer), origin_(origin)
     {
+        snapshot(post, selected);
+        deadline_.setSingleShot(true);
+        connect(&deadline_, &QTimer::timeout, this, [this] { finishScan(false); });
         const auto closeViewer = [this] {
+            cancelScan();
             ++generation_;
+            service_.clear();
             if (auto* widget = qobject_cast<QWidget*>(parent())) widget->close();
         };
+        if (source_)
+            connect(source_.data(), &QObject::destroyed, this, closeViewer);
         connect(&service, &AttachmentService::accountDataCleared, this, closeViewer);
         connect(&service, &QObject::destroyed, this, closeViewer);
         connect(&service, &AttachmentService::localFileSaved, this, [this](const QString& fileId) {
@@ -599,20 +567,52 @@ public:
     void setFilter(MediaFilter filter) override
     {
         if (filter_ == filter && startedLoading_) return;
+        if (startedLoading_) {
+            const int first = source_ ? source_->indexOfPost(firstPost_) : -1;
+            const int last = source_ ? source_->indexOfPost(lastPost_) : -1;
+            moreBefore_ = first >= 0 && (first > 0 || source_->canRequestBeforeFirst());
+            moreAfter_ = last >= 0 && last + 1 < source_->itemCount();
+        }
         filter_ = filter;
         if (started_) rebuild();
     }
 
     void adjacent(int direction) override
     {
-        if (visible_.isEmpty()) { emit changed(view_); return; }
-        const int next = qBound(0, index_ + direction, int(visible_.size()) - 1);
-        if (next == index_) { emit changed(view_); return; }
-        index_ = next;
-        load();
+        if (!service_ || view_.navigating || !direction)
+            return;
+        direction = direction < 0 ? -1 : 1;
+        const int next = index_ + direction;
+        if (next >= 0 && next < visible_.size()) {
+            index_ = next;
+            load();
+            return;
+        }
+        if (!source_ || !(filter_.types & (MediaFilter::Images | MediaFilter::Videos))
+            || !(filter_.availability & (MediaFilter::Complete | MediaFilter::Remote))
+            || !(direction < 0 ? view_.moreBefore : view_.moreAfter)) {
+            emit changed(view_);
+            return;
+        }
+        view_.navigating = true;
+        cursor_ = direction < 0 ? firstPost_ : lastPost_;
+        direction_ = direction;
+        scheduleScan();
+        emit changed(view_);
     }
 
-    void retry() override { if (index_ >= 0 && index_ < visible_.size()) load(); }
+    bool enqueueAdjacent(int direction) override
+    {
+        if (!view_.navigating || direction * direction_ >= 0) return false;
+        cancelScan();
+        adjacent(direction);
+        return true;
+    }
+
+    void retry() override
+    {
+        if (!view_.navigating && index_ >= 0 && index_ < visible_.size()) load();
+    }
 
     bool saveAs(QWidget* parent) override
     {
@@ -641,18 +641,147 @@ private:
         return MediaFilter::Remote;
     }
 
+    bool matches(const BackendFile& file) const
+    {
+        if (!galleryMedia(file)) return false;
+        const auto type = file.mimeType.startsWith(QLatin1String("image/"), Qt::CaseInsensitive)
+            ? MediaFilter::Images : MediaFilter::Videos;
+        const int all = MediaFilter::Remote | MediaFilter::Complete;
+        return (filter_.types & type) && ((filter_.availability & all) == all
+            || (filter_.availability & availability(file)));
+    }
+
+    // Keep a bounded window for immediate navigation and the position label.
+    // Only post identities survive a range request, never row indices or post pointers.
+    void snapshot(const BackendPost* post, const BackendFile& selected)
+    {
+        files_.clear();
+        firstPost_.clear();
+        lastPost_.clear();
+        QSet<QString> seen;
+        const auto append = [&](const BackendPost& row) {
+            if (row.isDeleted) return;
+            for (const auto& file : row.files) {
+                if (galleryMedia(file) && !seen.contains(file.id)) {
+                    seen.insert(file.id);
+                    files_.append(file);
+                }
+            }
+        };
+        const int center = source_ && post ? source_->indexOfPost(post->id) : -1;
+        moreBefore_ = moreAfter_ = false;
+        if (center >= 0) {
+            int first = center, last = center;
+            while (first > 0 && center - first < blockSize && source_->isAvailable(first - 1))
+                --first;
+            while (last + 1 < source_->itemCount() && last - center < blockSize
+                   && source_->isAvailable(last + 1))
+                ++last;
+            firstPost_ = source_->postIdAt(first);
+            lastPost_ = source_->postIdAt(last);
+            moreBefore_ = first > 0 || source_->canRequestBeforeFirst();
+            moreAfter_ = last + 1 < source_->itemCount();
+            for (int i = first; i <= last; ++i) {
+                if (i == center) append(*post);
+                else if (auto* row = source_->postAt(i)) append(*row);
+            }
+        } else if (post) {
+            append(*post);
+        }
+        if (!seen.contains(selected.id))
+            files_.append(selected);
+    }
+
+    void cancelScan()
+    {
+        deadline_.stop();
+        ++scanGeneration_;
+        disconnect(completion_);
+        view_.navigating = false;
+    }
+
+    void finishScan(bool exhausted)
+    {
+        cancelScan();
+        if (exhausted) {
+            if (direction_ < 0) view_.moreBefore = moreBefore_ = false;
+            else view_.moreAfter = moreAfter_ = false;
+        }
+        emit changed(view_);
+    }
+
+    void scheduleScan(bool afterRequest = false)
+    {
+        // A cached range may finish synchronously, before the source settles
+        // its projection. Resume on the next turn and re-locate the cursor.
+        QTimer::singleShot(0, this, [this, generation = scanGeneration_, afterRequest] {
+            if (generation == scanGeneration_ && source_ && service_)
+                scan(afterRequest);
+        });
+    }
+
+    void scan(bool afterRequest)
+    {
+        const int anchor = source_->indexOfPost(cursor_);
+        if (anchor < 0) return finishScan(false);
+        int row = anchor + direction_;
+        for (int n = 0; n < blockSize; ++n, row += direction_) {
+            const bool prepend = row < 0 && source_->canRequestBeforeFirst();
+            if (!prepend && (row < 0 || row >= source_->itemCount()))
+                return finishScan(true);
+            if (prepend || !source_->isAvailable(row)) {
+                // A failed/offline request must not spin. Another arrow press retries.
+                if (afterRequest && n == 0) return finishScan(false);
+                // Compatibility sources can decline a prepend while offline.
+                deadline_.start(30000);
+                const auto resume = [this] {
+                    deadline_.stop();
+                    disconnect(completion_);
+                    scheduleScan(true);
+                };
+                using Reason = AbstractPostSource::RequestReason;
+                if (prepend) {
+                    completion_ = connect(source_.data(), &AbstractPostSource::beforeFirstRequestFinished,
+                                          this, resume);
+                    source_->requestBeforeFirst(Reason::Scroll, 0);
+                } else {
+                    completion_ = connect(source_.data(), &AbstractPostSource::rangeRequestFinished,
+                        this, [row, resume](int first, int last) {
+                            if (first == row && last == row) resume();
+                        });
+                    source_->requestRange(row, row, Reason::Scroll, 0);
+                }
+                return;
+            }
+            const auto* post = source_->postAt(row);
+            if (!post || post->id.isEmpty()) return finishScan(false);
+            cursor_ = post->id;
+            if (post->isDeleted) continue;
+            const BackendFile* match = nullptr;
+            for (const auto& file : post->files) {
+                if (file.id == selected_ || !matches(file)) continue;
+                match = &file;
+                if (direction_ > 0) break;
+            }
+            if (match) {
+                selected_ = match->id;
+                snapshot(post, *match);
+                rebuild();
+                return;
+            }
+        }
+        scheduleScan();
+    }
+
     void rebuild()
     {
+        cancelScan();
         startedLoading_ = true;
         visible_.clear();
         int selectedIndex = -1;
         for (int i = 0; i < files_.size(); ++i) {
             const auto& file = files_[i];
-            const auto type = file.mimeType.startsWith(QLatin1String("image/"), Qt::CaseInsensitive)
-                ? MediaFilter::Images : MediaFilter::Videos;
-            if (!(filter_.types & type)) continue;
-            const int all = MediaFilter::Remote | MediaFilter::Complete;
-            if ((filter_.availability & all) != all && !(filter_.availability & availability(file))) continue;
+            if (!matches(file)) continue;
             if (file.id == selected_) selectedIndex = visible_.size();
             visible_.append(i);
         }
@@ -660,6 +789,8 @@ private:
             ++generation_;
             index_ = -1;
             view_ = {};
+            view_.moreBefore = moreBefore_;
+            view_.moreAfter = moreAfter_;
             view_.state = State::Empty;
             view_.error = tr("No matching media");
             emit changed(view_);
@@ -667,6 +798,8 @@ private:
         }
         index_ = selectedIndex >= 0 ? selectedIndex : 0;
         if (view_.key == files_[visible_[index_]].id) {
+            view_.moreBefore = moreBefore_;
+            view_.moreAfter = moreAfter_;
             view_.index = index_ + 1;
             view_.total = visible_.size();
             emit changed(view_);
@@ -682,6 +815,8 @@ private:
         const auto generation = ++generation_;
         selected_ = file.id;
         view_ = {};
+        view_.moreBefore = moreBefore_;
+        view_.moreAfter = moreAfter_;
         view_.key = file.id;
         view_.name = file.name;
         view_.index = index_ + 1;
@@ -770,6 +905,14 @@ private:
         }
     }
 
+    static constexpr int blockSize = 64;
+    QPointer<AbstractPostSource> source_;
+    QTimer deadline_;
+    QMetaObject::Connection completion_;
+    QString firstPost_, lastPost_, cursor_;
+    int direction_ = 0;
+    quint64 scanGeneration_ = 0;
+    bool moreBefore_ = false, moreAfter_ = false;
     QPointer<AttachmentService> service_;
     QVector<BackendFile> files_;
     QString selected_;
@@ -785,6 +928,13 @@ private:
 
 } // namespace
 
+MediaNavigationSource* AttachedImageFile::createGallery(AttachmentService& service,
+    AbstractPostSource* source, const BackendPost* post, const BackendFile& selected,
+    QWidget* borrowedPlayer, QWidget* origin)
+{
+    return new AttachmentGallerySource(service, source, post, selected, borrowedPlayer, origin);
+}
+
 void AttachedImageFile::openPreview(AttachmentService& attachments, const QString& fileId,
                                    const QString& name, const QString& author,
                                    const QString& mimeType, const QString& extension, QWidget* owner,
@@ -793,8 +943,14 @@ void AttachedImageFile::openPreview(AttachmentService& attachments, const QStrin
     Q_UNUSED(author)
     BackendFile selected(QJsonObject{{QStringLiteral("id"), fileId}, {QStringLiteral("name"), name},
                                      {QStringLiteral("mime_type"), mimeType}, {QStringLiteral("extension"), extension}});
-    MediaViewer::showImage({}, name, new AttachmentGallerySource(attachments, galleryFiles(owner, selected), fileId,
-                                                                  borrowedPlayer, owner), fullscreen);
+    PostWidget* post = nullptr;
+    ChatLogWidget* log = nullptr;
+    for (auto* widget = owner; widget; widget = widget->parentWidget()) {
+        if (!post) post = qobject_cast<PostWidget*>(widget);
+        if (!log) log = qobject_cast<ChatLogWidget*>(widget);
+    }
+    MediaViewer::showImage({}, name, createGallery(attachments, log ? log->source() : nullptr,
+        post ? &post->post : nullptr, selected, borrowedPlayer, owner), fullscreen);
 }
 
 } /* namespace Mattermost */

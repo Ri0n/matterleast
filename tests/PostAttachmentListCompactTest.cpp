@@ -29,6 +29,8 @@ static_assert(BUILD_MULTIMEDIA == MATTERLEAST_EXPECT_MULTIMEDIA,
 #include "AccountTestSession.h"
 #include "PreviewHttpServer.h"
 #include "backend/types/BackendFile.h"
+#include "backend/types/BackendPost.h"
+#include "chat-area/AbstractPostSource.h"
 #include "chat-area/post/attachments/PostAttachmentList.h"
 #include "chat-area/post/attachments/AttachmentSaveFile.h"
 #include "chat-area/post/attachments/AttachedBinaryFile.h"
@@ -256,6 +258,127 @@ private slots:
         service.clearSessionState();
         QCOMPARE(service.localFilePath(id), QString());
     }
+
+    void galleryPagesByIdentityAndIgnoresRetiredRequests()
+    {
+        struct Timeline final : AbstractPostSource {
+            QVector<BackendPost*> rows;
+            int requested = -1;
+            int requests = 0;
+            int itemCount() const override { return int(rows.size()); }
+            bool isAvailable(int i) const override { return rows.value(i) != nullptr; }
+            BackendPost* postAt(int i) const override { return rows.value(i); }
+            QString postIdAt(int i) const override { return postAt(i) ? postAt(i)->id : QString(); }
+            int indexOfPost(const QString& id) const override
+            {
+                for (int i = 0; i < itemCount(); ++i)
+                    if (postIdAt(i) == id) return i;
+                return -1;
+            }
+            void requestRange(int first, int last, RequestReason reason, quint64) override
+            {
+                QCOMPARE(reason, RequestReason::Scroll);
+                QCOMPARE(first, last);
+                requested = first;
+                ++requests;
+            }
+            void complete()
+            {
+                const int row = requested;
+                requested = -1;
+                emit rangeRequestFinished(row, row);
+            }
+        };
+        Backend backend;
+        AttachmentService service;
+        Timeline thread, unrelated;
+        std::list<BackendPost> posts;
+        for (int i = 0; i < 260; ++i) {
+            posts.emplace_back(QJsonObject{{"id", QStringLiteral("post-%1").arg(i)},
+                {"channel_id", "channel"}, {"root_id", "thread"}}, backend.getStorage());
+            thread.rows.append(&posts.back());
+        }
+        auto* first = thread.rows.front();
+        auto* last = thread.rows.back();
+        first->files = files(2);
+        last->files.emplace_back(QJsonObject{{"id", "end"}, {"name", "end.png"},
+                                              {"mime_type", "image/png"}});
+        auto* missing = thread.rows[128];
+        thread.rows[128] = nullptr;
+        unrelated.rows = {last, nullptr, first};
+        const auto gallery = [&](Timeline& source, BackendPost* post) {
+            return std::unique_ptr<MediaNavigationSource>(AttachedImageFile::createGallery(
+                service, &source, post, post->files.front(), nullptr, nullptr));
+        };
+        auto source = gallery(thread, first);
+        MediaNavigationSource::View view;
+        connect(source.get(), &MediaNavigationSource::changed, this,
+                [&](const MediaNavigationSource::View& value) { view = value; });
+        source->start();
+        QCOMPARE(view.key, first->files.front().id);
+        QVERIFY(!view.moreBefore && view.moreAfter);
+        source->adjacent(-1);
+        QCOMPARE(view.key, first->files.front().id);
+        source->adjacent(1);
+        QCOMPARE(view.key, first->files.back().id);
+        source->adjacent(1);
+        QTRY_COMPARE(thread.requested, 128);
+        QVERIFY(view.navigating);
+        QCOMPARE(unrelated.requests, 0);
+        thread.complete(); // A failed request must stop, without skipping the gap.
+        QTRY_VERIFY(!view.navigating);
+        QCOMPARE(thread.requests, 1);
+        QCOMPARE(view.key, first->files.back().id);
+        source->adjacent(1);
+        QTRY_COMPARE(thread.requested, 128);
+        thread.rows[128] = missing;
+        posts.emplace_front(QJsonObject{{"id", "earlier"}}, backend.getStorage());
+        thread.rows.prepend(&posts.front());
+        thread.complete();
+        QTRY_COMPARE(view.key, QStringLiteral("end"));
+        QVERIFY(!view.moreAfter);
+        source->adjacent(1);
+        QCOMPARE(view.key, QStringLiteral("end"));
+        source->adjacent(-1);
+        QTRY_COMPARE(view.key, first->files.back().id);
+
+        auto other = gallery(unrelated, last);
+        QString otherKey;
+        connect(other.get(), &MediaNavigationSource::changed, this,
+                [&](const MediaNavigationSource::View& value) { otherKey = value.key; });
+        other->start();
+        other->adjacent(1);
+        QTRY_COMPARE(unrelated.requested, 1);
+        service.clearSessionState();
+        unrelated.rows[1] = missing;
+        unrelated.complete();
+        QCoreApplication::processEvents();
+        QCOMPARE(otherKey, QStringLiteral("end"));
+        QCOMPARE(thread.requests, 2);
+    }
+
+#if BUILD_MULTIMEDIA
+    void galleryReturnsBorrowedPlayerWhenSelectingImage()
+    {
+        Backend backend;
+        AttachmentService service;
+        BackendPost post(QJsonObject{{"id", "mixed"}}, backend.getStorage());
+        post.files.emplace_back(QJsonObject{{"id", "video"}, {"name", "clip.mp4"},
+                                             {"mime_type", "video/mp4"}});
+        post.files.emplace_back(QJsonObject{{"id", "image"}, {"name", "still.png"},
+                                             {"mime_type", "image/png"}});
+        QWidget origin;
+        QPointer<QWidget> player = new QWidget(&origin);
+        MediaViewer viewer(QImage{});
+        auto* gallery = AttachedImageFile::createGallery(service, nullptr, &post,
+            post.files.front(), player.data(), &origin);
+        viewer.setNavigationSource(gallery);
+        QVERIFY(player && viewer.isAncestorOf(player.data()));
+        gallery->adjacent(1);
+        QVERIFY(player && player->parentWidget() == &origin);
+        QCOMPARE(viewer.windowTitle(), QStringLiteral("still.png"));
+    }
+#endif
 
     void savedImageOpensInInternalViewer()
     {

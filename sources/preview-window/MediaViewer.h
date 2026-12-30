@@ -41,6 +41,7 @@ public:
         int                                                        progressPercent = -1; // Unknown/indeterminate.
         State                                                      state      = State::Ready;
         bool                                                       navigating = false;
+        bool                                                       moreBefore = false, moreAfter = false;
         bool                                                       quietLoading = false; // Cached image decode.
         std::function<QWidget *(QWidget *, std::function<void()>)> video;
         // A borrowed inline player is returned to its chat instead of being

@@ -24,6 +24,8 @@
 #include <QString>
 #include <QWidget>
 
+class MediaNavigationSource;
+
 namespace Ui {
 class AttachedImageFile;
 }
@@ -32,6 +34,8 @@ namespace Mattermost {
 
 class AttachmentService;
 class BackendFile;
+class BackendPost;
+class AbstractPostSource;
 
 class AttachedImageFile: public QWidget {
     Q_OBJECT
@@ -47,6 +51,9 @@ public:
     void setTileSize(const QSize& size);
     void setAvailableWidth(int width);
     void saveImageAs();
+    static MediaNavigationSource* createGallery(AttachmentService& service, AbstractPostSource* source,
+                                                const BackendPost* post, const BackendFile& selected,
+                                                QWidget* borrowedPlayer, QWidget* origin);
     static void openPreview(AttachmentService& attachments, const QString& fileId,
                             const QString& name, const QString& author,
                             const QString& mimeType, const QString& extension, QWidget* owner,
