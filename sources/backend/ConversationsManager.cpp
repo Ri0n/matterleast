@@ -965,7 +965,7 @@ QStringList ConversationsManager::visibleDirectConversationIds(const BackendChan
                 ? storage.getUserById(channel->name) : nullptr;
             if (!matchesConversationSearch(
                     _conversationSearchTerm, channel->display_name,
-                    user ? user->getDisplayName(false) : QString(),
+                    user ? user->getDisplayName(false) : channel->localDisplayName(false),
                     user ? user->username : QString(),
                     user ? user->email : QString()))
                 return;
@@ -1031,7 +1031,7 @@ QStringList ConversationsManager::visibleChannelIds(const SidebarCategory& categ
             ? storage_.getUserById(channel->name) : nullptr;
         return matchesConversationSearch(
             _conversationSearchTerm, channel->display_name,
-            user ? user->getDisplayName(false) : QString(),
+            user ? user->getDisplayName(false) : channel->localDisplayName(false),
             user ? user->username : QString(),
             user ? user->email : QString());
     };

@@ -38,6 +38,7 @@ QString BackendChannel::groupTitle(bool local, bool request) const
         return {};
     }
 
+    bool localized = false;
     QStringList names;
     names.reserve(members.size());
 
@@ -54,10 +55,12 @@ QString BackendChannel::groupTitle(bool local, bool request) const
             // channel member profiles are available.
             return {};
         }
-        names.push_back(local ? user->getDisplayName(request) : user->serverDisplayName());
+        const auto label = local ? storage.directoryName(userId, user->username, request) : QString();
+        if (!label.isEmpty()) localized = true;
+        names.push_back(label.isEmpty() ? user->serverDisplayName() : label);
     }
 
-    if (names.isEmpty()) {
+    if (names.isEmpty() || (local && !localized)) {
         return {};
     }
 

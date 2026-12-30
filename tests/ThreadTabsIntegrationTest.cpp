@@ -6830,6 +6830,13 @@ private slots:
         QCOMPARE(storage.getUserDisplayNameByUserId("peer"), local);
         QCOMPARE(storage.directoryName("uncached-id", "user-b"), local);
         QCOMPARE(dm->localDisplayName(), local);
+        auto* group = storage.addGroupChannel({{"id", "group"}, {"type", "G"}, {"display_name", "Group"}});
+        QVERIFY(group);
+        group->addMember(storage, {{"user_id", "peer"}});
+        group->addMember(storage, {{"user_id", "user"}});
+        const auto originalGroup = group->display_name;
+        QCOMPARE(group->localDisplayName(), local);
+        QCOMPARE(group->display_name, originalGroup);
         BackendPost post(QJsonObject{{"id", "post"}, {"user_id", "peer"}, {"channel_id", "dm"}}, storage);
         QCOMPARE(post.getDisplayAuthorName(), local);
         QCOMPARE(post.serverAuthorName(), original);
@@ -6846,6 +6853,7 @@ private slots:
         directory->setConnected(false);
         QCOMPARE(storage.getUserDisplayNameByUserId("peer"), original);
         QCOMPARE(post.getDisplayAuthorName(), original);
+        QCOMPARE(group->localDisplayName(), originalGroup);
         QCOMPARE(title->text(), original);
         QVERIFY(!link->text().contains(local.toHtmlEscaped()));
 

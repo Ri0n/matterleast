@@ -158,7 +158,7 @@ public:
         const BackendChannel* channel =
             backend->getStorage().getChannelById(conversationId);
         if (!channel) return {};
-        const QString display = channel->display_name.trimmed();
+        const QString display = channel->localDisplayName().trimmed();
         return display.isEmpty() ? channel->name.trimmed() : display;
     }
 
@@ -226,7 +226,7 @@ public:
         const BackendChannel* channel =
             backend->getStorage().getChannelById(channelId);
         if (!channel) return {};
-        const QString display = channel->display_name.trimmed();
+        const QString display = channel->localDisplayName().trimmed();
         return display.isEmpty() ? channel->name.trimmed() : display;
     }
 

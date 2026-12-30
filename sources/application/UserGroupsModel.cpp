@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <utility>
 #include "backend/Account.h"
+#include "backend/ActiveDirectory.h"
 #include "backend/Backend.h"
 #include "backend/UserProfileService.h"
 #include "backend/types/BackendUser.h"
@@ -18,9 +19,9 @@ QVariantMap groupRow(const MentionGroup& group)
             {"count", group.memberCount}, {"editable", group.isCustom() && !group.isArchived()},
             {"archived", group.isArchived()}};
 }
-QVariantMap memberRow(const MentionGroupMember& member)
+QVariantMap memberRow(const MentionGroupMember& member, const QString& label)
 {
-    return {{"id", member.id}, {"label", member.displayName.isEmpty() ? member.username : member.displayName},
+    return {{"id", member.id}, {"label", label},
             {"username", member.username}};
 }
 }
@@ -60,16 +61,25 @@ QVariantList UserGroupsModel::groups() const
 
 QVariantMap UserGroupsModel::group() const { return groupRow(_group); }
 
+QString UserGroupsModel::memberName(const MentionGroupMember& member) const
+{
+    if (active()) {
+        const auto local = _session->getStorage().directoryName(member.id, member.username);
+        if (!local.isEmpty()) return local;
+    }
+    return member.displayName.isEmpty() ? member.username : member.displayName;
+}
+
 QVariantList UserGroupsModel::members() const
 {
     auto members = _members.values();
+    for (auto& member : members) member.displayName = memberName(member);
     std::sort(members.begin(), members.end(), [](const auto& a, const auto& b) {
-        return (a.displayName.isEmpty() ? a.username : a.displayName)
-            .compare(b.displayName.isEmpty() ? b.username : b.displayName, Qt::CaseInsensitive) < 0;
+        return a.displayName.compare(b.displayName, Qt::CaseInsensitive) < 0;
     });
     QVariantList rows;
     for (const auto& member : members)
-        rows.append(memberRow(member));
+        rows.append(memberRow(member, member.displayName));
     return rows;
 }
 
@@ -78,7 +88,7 @@ QVariantList UserGroupsModel::candidates() const
     QVariantList rows;
     for (const auto& candidate : _candidates)
         if (!_members.contains(candidate.id))
-            rows.append(memberRow(candidate));
+            rows.append(memberRow(candidate, memberName(candidate)));
     return rows;
 }
 
@@ -103,6 +113,7 @@ void UserGroupsModel::reset()
         disconnect(_owner.data(), nullptr, this, nullptr);
     if (_session)
         disconnect(_session.data(), nullptr, this, nullptr);
+    disconnect(_directoryConnection);
     _owner.clear();
     _session.clear();
     _groups.clear();
@@ -126,6 +137,12 @@ bool UserGroupsModel::bindOwner(Account& owner)
         clear();
         return false;
     }
+#ifdef MATTERLEAST_HAS_DIRECTORY
+    if (auto* directory = ActiveDirectory::forSession(_session.data()))
+        _directoryConnection = connect(directory, &ActiveDirectory::changed, this, [this] {
+            if (_editing && active()) emit changed();
+        });
+#endif
     connect(&owner, &Account::stateChanged, this, [this] { if (!active()) clear(); });
     connect(&owner, &Account::sessionChanged, this, [this](Backend*) { if (!active()) clear(); });
     connect(&owner, &Account::retainedDataClearing, this, &UserGroupsModel::clear);
@@ -292,7 +309,7 @@ void UserGroupsModel::fetchUsers()
             guard->_candidates.clear();
             for (const auto* user : users)
                 if (user && !user->id.isEmpty() && !user->delete_at)
-                    guard->_candidates.insert(user->id, {user->id, user->username, user->getDisplayName()});
+                    guard->_candidates.insert(user->id, {user->id, user->username, user->serverDisplayName()});
             emit guard->changed();
         });
 }

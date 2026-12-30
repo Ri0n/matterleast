@@ -72,6 +72,8 @@ private:
     void finishSave(MentionGroupMutationResult result);
     QPointer<Account> _owner;
     QPointer<Backend> _session;
+    QMetaObject::Connection _directoryConnection;
+    QString memberName(const MentionGroupMember& member) const;
     QTimer _groupTimer, _userTimer;
     quint64 _generation = 0, _userGeneration = 0;
     QString _query, _userQuery, _error;

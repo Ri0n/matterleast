@@ -710,7 +710,23 @@ void PostWidget::bindSession(Backend* transport)
 #ifdef MATTERLEAST_HAS_DIRECTORY
     if (auto* directory = ActiveDirectory::forSession(transport)) {
         connect(directory, &ActiveDirectory::changed, sessionConnections_, [this] {
-            if (post.author && presentationActive()) refreshDirectoryName();
+            if (!presentationActive()) return;
+            if (post.author) refreshDirectoryName();
+            if (forwardedInfoLabel_) refreshForwardedInfo();
+            if (!messageContent || !post.message.contains(QLatin1Char('@'))) return;
+            bool changed = false;
+            for (auto* browser : messageContent->findChildren<QTextBrowser*>()) {
+                auto& document = *browser->document();
+                for (const auto& login : UserMentionLinkifier::userMentions(document)) {
+                    if (const auto* user = storage().getUserByUsername(login))
+                        changed |= UserMentionLinkifier::setUserDisplayName(
+                            document, login, user->getDisplayName(isVisible()));
+                }
+            }
+            if (changed) {
+                updateBubbleWidth();
+                emit dimensionsChanged();
+            }
         });
         if (directory->enabled() && post.author)
             QTimer::singleShot(240, sessionConnections_, [this] { refreshDirectoryName(); });
@@ -777,7 +793,7 @@ void PostWidget::bindSession(Backend* transport)
             bool changed = false;
             for (auto* browser : messageContent->findChildren<QTextBrowser*>())
                 changed |= UserMentionLinkifier::setUserDisplayName(
-                    *browser->document(), author->username, author->getDisplayName());
+                    *browser->document(), author->username, author->getDisplayName(false));
             if (changed) {
                 updateBubbleWidth();
                 emit dimensionsChanged();
@@ -3435,12 +3451,21 @@ void PostWidget::openGroupMention(const QString& groupId)
                 emptyAction->setEnabled(false);
             } else {
                 for (const MentionGroupMember& member : members) {
-                    QString label = member.displayName;
-                    if (!member.username.isEmpty()
-                        && member.displayName.compare(member.username, Qt::CaseInsensitive) != 0) {
-                        label += QStringLiteral(" (@") + member.username + QLatin1Char(')');
-                    }
-                    QAction* action = menu->addAction(label);
+                    auto* action = menu->addAction(QString());
+                    const auto refresh = [guard, action, member] {
+                        if (!guard || !guard->presentationActive()) return;
+                        auto label = guard->storage().directoryName(member.id, member.username);
+                        if (label.isEmpty()) label = member.displayName;
+                        if (!member.username.isEmpty()
+                            && label.compare(member.username, Qt::CaseInsensitive) != 0)
+                            label += QStringLiteral(" (@") + member.username + QLatin1Char(')');
+                        action->setText(label.replace("&", "&&"));
+                    };
+                    refresh();
+#ifdef MATTERLEAST_HAS_DIRECTORY
+                    if (auto* directory = ActiveDirectory::forSession(guard->session()))
+                        QObject::connect(directory, &ActiveDirectory::changed, action, refresh);
+#endif
                     const QString username = member.username;
                     QObject::connect(action, &QAction::triggered, guard,
                                      [guard, username] {
