@@ -244,6 +244,7 @@ void FollowingModel::detachBackend(Backend& backend)
 
 void FollowingModel::clear()
 {
+    const auto removed = threadChannels(true);
     if (backend_)
         detachBackend(*backend_);
     manualUnreadMarkers_.clear();
@@ -251,6 +252,7 @@ void FollowingModel::clear()
     entries_.clear();
     rebuildThreadIndex();
     initialized_ = false;
+    if (!removed.isEmpty()) emit treeHistoryChanged(removed, false);
     emit changed({});
 }
 
@@ -882,8 +884,11 @@ void FollowingModel::refreshThreads()
                     }
                     guard->resolveNewFollows();
                 }
-                guard->applyThreadSnapshot(std::move(threads));
+                const auto channels = guard->applyThreadSnapshot(std::move(threads));
+                emit guard->threadSnapshotReady(channels);
+                if (!guard) return;
                 emit guard->changed({});
+                if (!guard) return;
             } else {
                 // Keep the previous authoritative snapshot if a realtime
                 // mutation occurred during the request or the request failed.
@@ -900,7 +905,7 @@ void FollowingModel::refreshThreads()
         }, cursor);
 }
 
-void FollowingModel::applyThreadSnapshot(
+QSet<QString> FollowingModel::applyThreadSnapshot(
     QVector<ThreadFollowService::ThreadSummary> threads)
 {
     QVector<Entry> next;
@@ -913,22 +918,15 @@ void FollowingModel::applyThreadSnapshot(
         }
     }
 
-    // Normalize pagination overlap without introducing an auxiliary identity map;
-    // the loaded Following page is deliberately small and a linear lookup keeps
-    // ownership in one structure.
+    // The unread overlay and retained manual roots can be much larger than one page.
+    QHash<QString, int> positions;
+    positions.reserve(threads.size());
     for (const ThreadFollowService::ThreadSummary& thread : std::as_const(threads)) {
         if (thread.id.isEmpty() || thread.channelId.isEmpty()) {
             continue;
         }
 
-        int existingNextIndex = -1;
-        for (int i = 0; i < next.size(); ++i) {
-            if (next.at(i).isThread() && next.at(i).threadId == thread.id) {
-                existingNextIndex = i;
-                break;
-            }
-        }
-
+        const int existingNextIndex = positions.value(thread.id, -1);
         Entry entry;
         if (const Entry* old = findThread(thread.id)) {
             entry = *old;
@@ -990,6 +988,7 @@ void FollowingModel::applyThreadSnapshot(
         if (existingNextIndex >= 0) {
             next[existingNextIndex] = std::move(entry);
         } else {
+            positions.insert(thread.id, int(next.size()));
             next.push_back(std::move(entry));
         }
     }
@@ -1003,38 +1002,41 @@ void FollowingModel::applyThreadSnapshot(
             || !manualAttentionKeys_.contains(manualUnreadKey(old.channelId, old.threadId))) {
             continue;
         }
-        bool present = false;
-        for (const Entry& candidate : std::as_const(next)) {
-            if (candidate.isThread() && candidate.threadId == old.threadId) {
-                present = true;
-                break;
-            }
-        }
-        if (!present) {
+        if (!positions.contains(old.threadId)) {
+            positions.insert(old.threadId, int(next.size()));
             next.push_back(old);
         }
     }
 
-    // Keep only temporary root mentions that have not yet been replaced by a
-    // real server ThreadResponse. They are already part of the shared structure.
-    for (const Entry& old : std::as_const(entries_)) {
-        if (!old.isThread() || !old.synthetic) {
+    for (const auto& old : std::as_const(entries_)) {
+        if (old.isThread() && old.synthetic && !positions.contains(old.threadId)) {
+            positions.insert(old.threadId, int(next.size()));
+            next.push_back(old);
+        }
+    }
+
+    QSet<QString> channels;
+    for (const auto& old : std::as_const(entries_)) {
+        if (!old.isThread()) continue;
+        const int index = positions.value(old.threadId, -1);
+        if (index < 0) {
+            channels.insert(old.channelId);
             continue;
         }
-        bool replaced = false;
-        for (const Entry& candidate : std::as_const(next)) {
-            if (candidate.isThread() && candidate.threadId == old.threadId) {
-                replaced = true;
-                break;
-            }
-        }
-        if (!replaced) {
-            next.push_back(old);
+        const auto& row = next.at(index);
+        if (row.channelId != old.channelId || row.lastReplyAt != old.lastReplyAt
+            || row.authorId != old.authorId || row.message != old.message
+            || row.hasAttachment != old.hasAttachment || row.synthetic != old.synthetic
+            || row.unreadMentions != old.unreadMentions || row.requiresAttention() != old.requiresAttention()) {
+            channels.insert(old.channelId);
+            channels.insert(row.channelId);
         }
     }
-
+    for (auto it = positions.cbegin(); it != positions.cend(); ++it)
+        if (!threadIndex_.contains(it.key())) channels.insert(next.at(it.value()).channelId);
     entries_ = std::move(next);
     rebuildThreadIndex();
+    return channels;
 }
 
 bool FollowingModel::isAfter(uint64_t lhsCreateAt,

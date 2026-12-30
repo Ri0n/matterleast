@@ -83,6 +83,7 @@ public:
 
     QHash<QString, QSet<QString>> threadParents;
 signals:
+    void threadSnapshotReady(QString accountId);
     void threadProjectionChanged(QString accountId, QSet<QString> channels, bool history, bool failed);
     void accountRemoved(const QString& accountId);
     void sessionChanged(const QString& accountId);

@@ -184,7 +184,12 @@ bool SidebarChannelSources::admitAccount(Account& account)
     });
     connect(&account.following(), &FollowingModel::changed, context,
             [this, id](const QString& channel) {
-        emit threadProjectionChanged(id, channel.isEmpty() ? QSet<QString>{} : QSet<QString>{channel}, false, false);
+        if (!channel.isEmpty()) emit threadProjectionChanged(id, {channel}, false, false);
+    });
+    connect(&account.following(), &FollowingModel::threadSnapshotReady, context,
+            [this, id](const QSet<QString>& channels) {
+        if (!channels.isEmpty()) emit threadProjectionChanged(id, channels, false, false);
+        emit threadSnapshotReady(id);
     });
     connect(&account.following(), &FollowingModel::treeHistoryChanged, context,
             [this, id](const QSet<QString>& channels, bool failed) {

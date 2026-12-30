@@ -436,11 +436,16 @@ void ChannelItemDelegate::moveEmojiHover(const QPoint& position)
 
 bool ChannelItemDelegate::eventFilter(QObject* watched, QEvent* event)
 {
-    if (!view_ || (watched != view_ && watched != view_->viewport()))
+    // The parent can still deliver events from QWidget's destructor after
+    // QAbstractItemView is gone, before QObject clears guarded pointers.
+    auto* view = qobject_cast<QAbstractItemView*>(parent());
+    if (!view && !view_.isNull())
+        return false;
+    if (!view || (watched != view && watched != view->viewport()))
         return QStyledItemDelegate::eventFilter(watched, event);
-    if (showAliases_ && watched == view_->viewport() && event->type() == QEvent::ToolTip) {
+    if (showAliases_ && watched == view->viewport() && event->type() == QEvent::ToolTip) {
         auto* help = static_cast<QHelpEvent*>(event);
-        const auto row = view_->indexAt(help->pos());
+        const auto row = view->indexAt(help->pos());
         if (!rowAlias(row).isEmpty()) {
             QString original = row.data().toString();
             const auto message = row.data(Qt::ToolTipRole).toString();
@@ -452,11 +457,11 @@ bool ChannelItemDelegate::eventFilter(QObject* watched, QEvent* event)
                 if (!local.isEmpty()) original = local;
             }
             QToolTip::showText(help->globalPos(), QStringLiteral("<qt>%1</qt>").arg(original.toHtmlEscaped()),
-                               view_->viewport(), view_->visualRect(row));
+                               view->viewport(), view->visualRect(row));
             return true;
         }
     }
-    if (watched == view_->viewport() && event->type() == QEvent::MouseMove) {
+    if (watched == view->viewport() && event->type() == QEvent::MouseMove) {
         auto* mouse = static_cast<QMouseEvent*>(event);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
         const auto pos = mouse->position().toPoint();
@@ -464,11 +469,11 @@ bool ChannelItemDelegate::eventFilter(QObject* watched, QEvent* event)
         const auto pos = mouse->pos();
 #endif
         moveEmojiHover(pos);
-        const auto row = view_->indexAt(pos);
+        const auto row = view->indexAt(pos);
         const int kind = row.data(SidebarItem::KindRole).toInt();
         QModelIndex branch;
         if (kind == SidebarItem::Thread || kind == SidebarItem::ThreadBranch) {
-            auto gutter = threadGutter(view_->visualRect(row));
+            auto gutter = threadGutter(view->visualRect(row));
             if (kind == SidebarItem::ThreadBranch) gutter.adjust(0, 0, 16, 0);
             if (gutter.contains(pos)) branch = row.parent();
         }

@@ -174,6 +174,11 @@ ChannelTree::ChannelTree (QWidget* parent)
         changedThreadChannels_.clear();
         if (threadMode_ && !threadUpdate_->isActive()) threadUpdate_->start(0);
     };
+    connect(&_sources, &SidebarChannelSources::threadSnapshotReady, this, [this](const QString& id) {
+        if (!threadMode_ || !accountVisible(id)) return;
+        refreshHistoryError();
+        if (!historyPaused_ && !historyDelay_->isActive()) historyDelay_->start(400);
+    });
     connect(&_sources, &SidebarChannelSources::threadProjectionChanged, this,
             [this](const QString& account, const QSet<QString>& channels, bool history, bool failed) {
         if (!threadMode_ || !accountVisible(account)) return;

@@ -287,6 +287,7 @@ public:
     }
     bool failUnreadThreadSnapshot = false;
     bool pagedThreads = false;
+    bool failHistoryPage = false;
     qint64 pageTime = 0;
     QStringList olderRequests;
     QUrl lastOlderRequest;
@@ -477,6 +478,7 @@ public:
                                     threads.append(QJsonObject{{"id", rootId(i)}, {"post", post(i)},
                                         {"last_reply_at", pageTime ? pageTime + i : 0}});
                             } else {
+                                failed = failHistoryPage;
                                 olderRequests.append(before);
                                 lastOlderRequest = url;
                                 threads.append(QJsonObject{{"id", rootId(100)}, {"post", post(100)},
@@ -3892,6 +3894,44 @@ private slots:
         QCOMPARE(server.olderRequests.size(), 1);
         tree.setThreadFilter(0, false);
         QVERIFY(model.treeHistory().isEmpty());
+    }
+
+    void historyFailuresAreAccountLocal()
+    {
+        Server first, second;
+        first.failHistoryPage = true;
+        first.threadSnapshotFixture = second.threadSnapshotFixture = true;
+        first.pagedThreads = second.pagedThreads = true;
+        QVERIFY(first.listen(QHostAddress::LocalHost));
+        QVERIFY(second.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession a(QStringLiteral("history-a")), b(QStringLiteral("history-b"));
+        const auto prepare = [](SingleAccountTestSession& fixture, Server& server) {
+            auto& backend = fixture.backend;
+            backend.networkSession().setHost(serverBaseUrl(server));
+            QVERIFY(AccountTestSession::seedLoginUser(backend, {{"id", "user-a"}, {"username", "user-a"}}));
+            QVERIFY(backend.getStorage().addTeam({{"id", "team-a"}, {"name", "team-a"}}));
+            QVERIFY(backend.getStorage().addGroupChannel({{"id", "channel"}, {"type", "G"}}));
+            emit backend.onAllTeamChannelsPopulated();
+            fixture.account.following().refreshThreads();
+        };
+        prepare(a, first);
+        prepare(b, second);
+        auto& failedModel = a.account.following();
+        auto& workingModel = b.account.following();
+        QTRY_VERIFY(failedModel.findEntry("channel", rootId(125)));
+        QTRY_VERIFY(workingModel.findEntry("channel", rootId(125)));
+        const quint64 since = 1000000000000ULL;
+        failedModel.requestTreeHistory({"team-a"}, since);
+        QTRY_VERIFY(failedModel.treeHistoryFailed());
+        workingModel.requestTreeHistory({"team-a"}, since);
+        QTRY_VERIFY(workingModel.treeHistory().contains(rootId(100)));
+        QVERIFY(!workingModel.treeHistoryFailed());
+        first.failHistoryPage = false;
+        failedModel.requestTreeHistory({}, since);
+        failedModel.requestTreeHistory({"team-a"}, since);
+        QTRY_VERIFY(failedModel.treeHistory().contains(rootId(100)));
+        QCOMPARE(first.olderRequests.size(), 2);
+        QCOMPARE(second.olderRequests.size(), 1);
     }
 
     void sharedThreadHistory_data()

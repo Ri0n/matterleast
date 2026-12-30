@@ -17,6 +17,7 @@
 #include "channel-tree/AttentionList.h"
 #include "channel-tree/ChannelQuickList.h"
 #include "channel-tree/ChannelTree.h"
+#include "channel-tree/ChannelItemDelegate.h"
 #include "channel-tree/SidebarItem.h"
 #include "Settings.h"
 #include "options/MLOptions.h"
@@ -245,6 +246,28 @@ private slots:
         check(&channels);
         check(&unread);
         check(&attention);
+    }
+
+    void threadTitleTracksLateProfile()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("author-test"));
+        ChannelTree tree;
+        QVERIFY(tree.registerAccount(fixture.account));
+        auto* delegate = tree.findChild<ChannelItemDelegate*>();
+        QVERIFY(delegate && delegate->threadTitle);
+        auto* row = tree.appendNode();
+        row->setData(SidebarItem::KindRole, SidebarItem::Thread);
+        row->setData(SidebarItem::AccountIdRole, fixture.account.id());
+        row->setData(SidebarItem::UserIdRole, "author-a");
+        row->setData(SidebarItem::ThreadTitleRole, "12:34");
+        const auto index = tree.indexFromItem(row);
+        const auto initial = delegate->threadTitle(index);
+        QVERIFY(fixture.account.storage()->addUser(
+            {{"id", "author-a"}, {"username", "author-a"}, {"first_name", "Author"}}, false));
+        const auto resolved = delegate->threadTitle(index);
+        QVERIFY(resolved != initial);
+        QVERIFY(resolved.contains("Author"));
+        QVERIFY(resolved.endsWith("12:34"));
     }
 
     void explicitlyUnreadThreadTrees()

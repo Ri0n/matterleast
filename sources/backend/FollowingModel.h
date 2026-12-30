@@ -176,6 +176,7 @@ public:
 signals:
     // Empty only when an account-wide snapshot or reset changed the projection.
     void changed(QString channelId);
+    void threadSnapshotReady(QSet<QString> channels);
     void treeHistoryChanged(QSet<QString> channels, bool failed);
 
 private:
@@ -200,7 +201,7 @@ private:
     void advanceSubscriptions(quint64 generation);
     void saveSubscriptionActivity();
     bool canUnfollow(const ThreadFollowService::ThreadSummary& thread) const;
-    void applyThreadSnapshot(QVector<ThreadFollowService::ThreadSummary> threads);
+    QSet<QString> applyThreadSnapshot(QVector<ThreadFollowService::ThreadSummary> threads);
 
     QString nextCachedPostId(const BackendChannel& channel,
                              const QString& threadId,
