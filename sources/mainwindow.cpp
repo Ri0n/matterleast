@@ -111,9 +111,6 @@ public:
     {
         setFrame(false);
         setAttribute(Qt::WA_MacShowFocusRect, false);
-        QPalette transparentBase;
-        transparentBase.setColor(QPalette::Base, Qt::transparent);
-        setPalette(transparentBase);
         setClearButtonEnabled(true);
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
         updateInsets();
@@ -134,7 +131,7 @@ protected:
             QPainter painter(this);
             painter.setRenderHint(QPainter::Antialiasing);
             auto fill = colors.color(QPalette::WindowText);
-            fill.setAlpha(22);
+            fill.setAlpha(15);
             painter.setBrush(fill);
             painter.setPen(hasFocus() ? QPen(colors.color(QPalette::Highlight), 1) : QPen(Qt::NoPen));
             painter.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 7, 7);
@@ -142,7 +139,7 @@ protected:
             const int side = iconExtent();
             const int x = isRightToLeft() ? width() - side - 8 : 8;
             painter.drawPixmap(x, (height() - side) / 2, IconUtils::tintedSymbolicPixmap(
-                QStringLiteral(":/icons/search"), palette().color(QPalette::PlaceholderText),
+                QStringLiteral(":/icons/search"), colors.color(QPalette::PlaceholderText),
                 QSize(side, side), devicePixelRatioF()));
         }
         QLineEdit::paintEvent(event);

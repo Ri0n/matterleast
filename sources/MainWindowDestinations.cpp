@@ -18,6 +18,7 @@
 
 #include <QApplication>
 #include <QHBoxLayout>
+#include <QLineEdit>
 #include <QMenu>
 #include <QStackedWidget>
 #include <QTabBar>
@@ -205,6 +206,14 @@ void MainWindow::refreshSidebarBackground()
     channelTabs->tabBar()->setPalette(tab);
     const auto header = documentHeaderPalette(channelTabs->tabBar()->palette());
     sidebarFilterRow->setPalette(header);
+    QPalette filter;
+    filter.setColor(QPalette::Base, Qt::transparent);
+    for (auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
+        auto hint = sidebarFilterRow->palette().color(group, QPalette::PlaceholderText);
+        hint.setAlphaF(hint.alphaF() * 0.78);
+        filter.setColor(group, QPalette::PlaceholderText, hint);
+    }
+    sidebarFilterEdit->setPalette(filter);
     for (auto* toolbar : {unreadFilterButton->parentWidget(), _unreadFollowingButton->parentWidget()}) {
         toolbar->setPalette(header);
     }

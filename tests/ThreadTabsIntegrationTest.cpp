@@ -8392,6 +8392,10 @@ private slots:
                 auto* filter = window.findChild<QLineEdit*>("sidebarChannelFilter");
                 QVERIFY(filter && filter->isVisible());
                 QVERIFY(!filter->hasFrame() && filter->isClearButtonEnabled());
+                const auto rowColors = filter->parentWidget()->palette();
+                QCOMPARE(filter->palette().color(QPalette::Text), rowColors.color(QPalette::Text));
+                QVERIFY(filter->palette().color(QPalette::PlaceholderText).alphaF()
+                        < rowColors.color(QPalette::PlaceholderText).alphaF());
                 QCOMPARE(filter->x(), 8);
                 QCOMPARE(filter->parentWidget()->width() - filter->geometry().right() - 1, 8);
                 QCOMPARE(list->mapTo(&window, QPoint()).y()
