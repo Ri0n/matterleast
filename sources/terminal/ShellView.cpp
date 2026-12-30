@@ -116,17 +116,24 @@ void Shell::paint()
         frame.clear();
         shortcuts.paint(frame, terminal.size(), true);
         return terminal.present(std::move(frame), ++ticket);
-    } else if (page == Page::ConfirmLocal) {
-        const auto* item = runtime.accounts().accountForBackend(confirmationTarget.data());
+    } else if (page == Page::ConfirmLocal || page == Page::ConfirmRemove) {
+        const bool remove = page == Page::ConfirmRemove;
+        const auto* item = remove ? runtime.accounts().account(editingId)
+                                  : runtime.accounts().accountForBackend(confirmationTarget.data());
         const auto* saved = item ? item->record() : nullptr;
-        line(1, tr("Remember session on this host?"), Style::Accent);
+        line(1, remove ? tr("Remove this account?") : tr("Remember session on this host?"), Style::Accent);
         if (saved) {
             line(2, saved->serverBaseUrl);
             line(3, saved->loginName);
         }
-        line(5, tr("Anyone with the profile files and"), Style::Warning);
-        line(6, tr("host ID can recover the token."), Style::Warning);
-        hints = tr(" y Save   Enter/Esc No");
+        if (remove) {
+            if (saved) line(4, saved->name);
+            hints = tr(" y Remove   Enter/Esc No");
+        } else {
+            line(5, tr("Anyone with the profile files and"), Style::Warning);
+            line(6, tr("host ID can recover the token."), Style::Warning);
+            hints = tr(" y Save   Enter/Esc No");
+        }
     } else if (page == Page::ConfirmHttp || page == Page::ConfirmLogout) {
         line(2, page == Page::ConfirmHttp ? fields[0] : rows.value(selected).title, Style::Warning);
         line(4, tr("Press y to confirm or Esc to cancel"));
@@ -145,12 +152,12 @@ void Shell::paint()
             if (item->backend() && unsavedSessions.contains(row.account))
                 hints = tr(" s Remember session   Enter Open  F3 Channels");
             else if (!item->backend() && item->state() == AccountConnectionState::AuthenticationRequired)
-                hints = tr(" e Sign in again   F3 Channels   L Layout   F10 Quit");
+                hints = tr(" e Sign in again   x Remove   F3 Channels   L Layout   F10 Quit");
             else if (wide) {
                 if (item->backend()) line(8, tr("d Disconnect   l Logout"));
                 else if (item->loginInProgress() || item->state() == AccountConnectionState::Unavailable)
                     line(8, tr("d Cancel connection"));
-                else line(8, tr("c Connect   e Sign in again"));
+                else line(8, tr("c Connect   e Sign in again   x Remove"));
             }
         }
     } else if (wide) {

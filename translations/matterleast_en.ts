@@ -2823,6 +2823,26 @@
 <context>
     <name>Main</name>
     <message>
+        <source>Display name (optional)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Save without signing in</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Leave empty to save without signing in.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove account</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove this account from all profiles and views?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Updates</source>
         <translation>Updates</translation>
     </message>
@@ -3671,6 +3691,22 @@
 </context>
 <context>
     <name>Mattermost::Account</name>
+    <message>
+        <source>This login already belongs to another account.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Account identity mismatch.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This account is already configured.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not save server settings.</source>
+        <translation type="unfinished"></translation>
+    </message>
     <message>
         <location filename="../sources/backend/Account.cpp" line="452"/>
         <source>Invalid server or credentials.</source>
@@ -5410,6 +5446,14 @@
 <context>
     <name>Mattermost::LoginDialog</name>
     <message>
+        <source>Save without signing in</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Enter a server URL and username.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Enter one HTTP or HTTPS mirror URL per line without credentials, query or fragment.</source>
         <translation>Enter one HTTP or HTTPS mirror URL per line without credentials, query or fragment.</translation>
     </message>
@@ -6229,6 +6273,14 @@ Channel: %3</source>
 </context>
 <context>
     <name>Mattermost::MobileController</name>
+    <message>
+        <source>Could not save server settings. Check the URL and login.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not remove this account.</source>
+        <translation type="unfinished"></translation>
+    </message>
     <message>
         <source>Enter one HTTP or HTTPS mirror URL per line without credentials, query or fragment.</source>
         <translation>Enter one HTTP or HTTPS mirror URL per line without credentials, query or fragment.</translation>
@@ -8333,6 +8385,22 @@ Channel: %3</source>
 </context>
 <context>
     <name>Mattermost::ServersSidebarPage</name>
+    <message>
+        <source>Remove server…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove server</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove this server from all profiles and views?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not remove server.</source>
+        <translation type="unfinished"></translation>
+    </message>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="605"/>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="606"/>

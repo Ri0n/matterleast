@@ -10,9 +10,28 @@
 #include <QSet>
 #include <QUrl>
 #include <QUuid>
+#include <algorithm>
 #include <utility>
 
 namespace Mattermost {
+namespace {
+
+bool validBaseUrl(const QUrl& url)
+{
+    return url.isValid() && !url.host().isEmpty() && !url.hasQuery() && !url.hasFragment()
+        && !url.authority().contains(QLatin1Char('@'))
+        && (url.scheme() == QStringLiteral("https") || url.scheme() == QStringLiteral("http"));
+}
+
+bool validConfigurationText(const QString& text)
+{
+    return !text.trimmed().isEmpty() && std::none_of(text.cbegin(), text.cend(), [](QChar c) {
+        return c.category() == QChar::Other_Control || c.category() == QChar::Separator_Line
+            || c.category() == QChar::Separator_Paragraph;
+    });
+}
+
+} // namespace
 
 std::optional<QStringList> WorkspaceLayout::parseMirrors(const QString& text)
 {
@@ -23,9 +42,7 @@ std::optional<QStringList> WorkspaceLayout::parseMirrors(const QString& text)
             continue;
         QUrl url(value, QUrl::StrictMode);
         const bool https = url.scheme() == QStringLiteral("https");
-        if (!url.isValid() || url.host().isEmpty() || url.hasQuery() || url.hasFragment()
-            || url.authority().contains(QLatin1Char('@'))
-            || (!https && url.scheme() != QStringLiteral("http")))
+        if (!validBaseUrl(url))
             return std::nullopt;
         if (url.port() == (https ? 443 : 80))
             url.setPort(-1);
@@ -138,34 +155,13 @@ bool hasString(const QJsonObject& object, const char* key)
     return object.value(QLatin1String(key)).isString();
 }
 
-QString remoteIdentityKey(const WorkspaceLayout::Account& account)
-{
-    if (!account.hasConnectionIdentity())
-        return {};
-    const QUrl url(account.serverBaseUrl);
-    // Configuration is a plain server base URL, not a navigable link.
-    if (!url.isValid() || url.hasQuery() || url.hasFragment())
-        return {};
-    return accountIdentityKey(account.serverBaseUrl, account.serverUserId);
-}
-
 } // namespace
 
-namespace {
-
-QString newAccountId()
+bool WorkspaceLayout::Account::matchesConfiguration(const QString& server, const QString& login) const
 {
-    return QUuid::createUuid().toString(QUuid::WithoutBraces);
+    return login == loginName && isConfigured() && validBaseUrl(QUrl(server, QUrl::StrictMode))
+        && accountIdentityKey(serverBaseUrl, QStringLiteral("origin")) == accountIdentityKey(server, QStringLiteral("origin"));
 }
-
-QString accountIdentity(const WorkspaceLayout::Account& record)
-{
-    return record.hasConnectionIdentity()
-        ? accountIdentityKey(record.serverBaseUrl, record.serverUserId)
-        : QString();
-}
-
-} // namespace
 
 const WorkspaceLayout::Account* WorkspaceLayout::account(const QString& accountId) const
 {
@@ -281,6 +277,80 @@ const WorkspaceLayout::Account* WorkspaceLayout::uniqueAccountForServer(const QS
     return found;
 }
 
+void WorkspaceLayout::appendIndependentAccount(const Account& record)
+{
+    // Only an explicit layout edit may join an existing simultaneous-login
+    // profile. Adding another server does not switch the active workspace.
+    accounts.append(record);
+    addProfile(record.name, record.id);
+    if (activeViewId.isEmpty())
+        activeViewId = views.constLast().id;
+}
+
+bool WorkspaceLayout::configureAccount(const QString& id, const QString& server, const QString& login,
+                                       const QString& displayName, const QStringList& mirrors)
+{
+    if (id.isEmpty() || server.isEmpty())
+        return false;
+    WorkspaceLayout next = *this;
+    if (!next.account(id))
+        next.appendIndependentAccount({id, displayName});
+    for (auto& record : next.accounts) {
+        if (record.id != id) continue;
+        if (!record.matchesConfiguration(server, login)) {
+            // A new endpoint or login must not inherit the previous user's
+            // remote identity, searches or pending preference writes.
+            record = {id, displayName, server, {}, login};
+        }
+        record.name = displayName;
+        record.mirrors = mirrors;
+        break;
+    }
+    if (!next.validate()) return false;
+    *this = std::move(next);
+    return true;
+}
+
+bool WorkspaceLayout::removeAccount(const QString& id)
+{
+    WorkspaceLayout next = *this;
+    const auto record = std::find_if(next.accounts.begin(), next.accounts.end(),
+                                     [&](const Account& item) { return item.id == id; });
+    if (record == next.accounts.end())
+        return false;
+    next.accounts.erase(record);
+    if (next.accounts.isEmpty()) {
+        *this = {};
+        return true;
+    }
+
+    for (int p = next.profiles.size() - 1; p >= 0; --p) {
+        auto& profile = next.profiles[p];
+        if (!profile.accountIds.removeAll(id) || !profile.accountIds.isEmpty()) continue;
+        // Layout edits may leave accounts outside every profile. Recreate
+        // one independent view if removing the last occupied profile.
+        const QString profileId = profile.id;
+        if (next.profiles.size() == 1) {
+            const auto& first = next.accounts.constFirst();
+            next.addProfile(first.name, first.id);
+        }
+        if (!next.removeProfile(profileId)) return false;
+    }
+    for (int i = next.views.size() - 1; i >= 0; --i) {
+        auto& view = next.views[i];
+        if (!view.accountIds.removeAll(id) || !view.accountIds.isEmpty()) continue;
+        if (next.removeView(view.id)) continue;
+        // The last view of a surviving profile lost its only visible member.
+        // Keep the profile selectable without changing its connections.
+        const auto* profile = next.findProfile(view.profileId);
+        if (!profile || profile->accountIds.isEmpty()) return false;
+        view.accountIds.append(profile->accountIds.first());
+    }
+    if (!next.validate()) return false;
+    *this = std::move(next);
+    return true;
+}
+
 QString WorkspaceLayout::upsertAuthenticatedAccount(
     const QString& serverBaseUrl, const QString& serverUserId,
     const QString& loginName, const QString& displayName, const QString& newId)
@@ -296,7 +366,7 @@ QString WorkspaceLayout::upsertAuthenticatedAccount(
 
     WorkspaceLayout next = *this;
     for (Account& record : next.accounts) {
-        if (accountIdentity(record) != key)
+        if (accountIdentityKey(record.serverBaseUrl, record.serverUserId) != key)
             continue;
         record.loginName = loginName;
         if (!next.validate())
@@ -307,50 +377,31 @@ QString WorkspaceLayout::upsertAuthenticatedAccount(
     }
 
     Account record;
-    record.id = newId.isEmpty() ? newAccountId() : newId;
+    record.id = newId.isEmpty() ? QUuid::createUuid().toString(QUuid::WithoutBraces) : newId;
     record.name = displayName;
     record.serverBaseUrl = serverBaseUrl;
     record.serverUserId = serverUserId;
     record.loginName = loginName;
-    const QString addedId = record.id;
-    next.accounts.append(record);
-
-    // A new server starts independently. Only an explicit layout edit may
-    // add it to an existing simultaneous-login profile.
-    Profile profile;
-    profile.id = newAccountId();
-    profile.name = displayName;
-    profile.accountIds.append(addedId);
-    const QString profileId = profile.id;
-    next.profiles.append(std::move(profile));
-
-    View view;
-    view.id = newAccountId();
-    view.profileId = profileId;
-    view.name = displayName;
-    view.accountIds.append(addedId);
-    next.views.append(view);
-    // Adding a server must not silently switch the current workspace.
-    // AccountManager's selected account and active View stay consistent.
-    if (next.activeViewId.isEmpty())
-        next.activeViewId = view.id;
+    next.appendIndependentAccount(record);
     if (!next.validate())
         return {};
     *this = std::move(next);
-    return addedId;
+    return record.id;
 }
 
 bool WorkspaceLayout::resolveUnconfiguredAccount(
     const QString& accountId, const QString& serverBaseUrl,
     const QString& serverUserId, const QString& loginName)
 {
-    if (loginName.trimmed().isEmpty())
+    if (loginName.trimmed().isEmpty() || serverUserId.isEmpty())
         return false;
     WorkspaceLayout next = *this;
     for (Account& record : next.accounts) {
         if (record.id != accountId)
             continue;
         if (record.hasConnectionIdentity())
+            return false;
+        if (record.isConfigured() && !record.matchesConfiguration(serverBaseUrl, loginName))
             return false;
         record.serverBaseUrl = serverBaseUrl;
         record.serverUserId = serverUserId;
@@ -543,15 +594,19 @@ bool WorkspaceLayout::validate(QString* error) const
     QSet<QString> accountIds;
     QSet<QString> identities;
     for (const Account& account : accounts) {
-        if (account.id.isEmpty() || account.name.isEmpty()
+        if (!validConfigurationText(account.id) || !validConfigurationText(account.name)
             || accountIds.contains(account.id))
             return reject(error, QStringLiteral("Invalid or duplicate account"));
-        const bool anyIdentity = !account.serverBaseUrl.isEmpty()
-            || !account.serverUserId.isEmpty() || !account.loginName.isEmpty();
-        if (anyIdentity) {
-            if (!account.hasConnectionIdentity() || account.loginName.trimmed().isEmpty())
-                return reject(error, QStringLiteral("Incomplete account identity"));
-            const QString key = remoteIdentityKey(account);
+        if (account.isConfigured() || !account.loginName.isEmpty() || !account.serverUserId.isEmpty()) {
+            if (!validConfigurationText(account.loginName)
+                || !validBaseUrl(QUrl(account.serverBaseUrl, QUrl::StrictMode)))
+                return reject(error, QStringLiteral("Invalid account configuration"));
+        }
+        for (const auto& mirror : account.mirrors)
+            if (!validBaseUrl(QUrl(mirror, QUrl::StrictMode)))
+                return reject(error, QStringLiteral("Invalid server mirror"));
+        if (account.hasConnectionIdentity()) {
+            const QString key = accountIdentityKey(account.serverBaseUrl, account.serverUserId);
             if (key.isEmpty() || identities.contains(key))
                 return reject(error, QStringLiteral("Invalid or duplicate remote account"));
             identities.insert(key);

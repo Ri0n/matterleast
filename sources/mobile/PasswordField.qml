@@ -13,6 +13,15 @@ TextField {
     implicitHeight: 48
     Accessible.name: personalAccessToken ? qsTr("Personal access token") : qsTr("Password")
 
+    // clear() is undoable, and assigning empty text skips the reset if
+    // the user already deleted the secret. Truncation clears both histories.
+    function discardSecret() {
+        passwordVisible = false
+        const limit = maximumLength
+        maximumLength = 0
+        maximumLength = limit
+    }
+
     onTextChanged: {
         if (text.length === 0)
             passwordVisible = false

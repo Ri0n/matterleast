@@ -13,6 +13,8 @@ namespace Mattermost {
 struct LoginFailure {
     QString summary;
     QString details;
+    QString duplicateAccountId = {};
+    bool unavailable = false;
 };
 
 inline LoginFailure describeLoginFailure(QNetworkReply::NetworkError error,
@@ -66,7 +68,8 @@ inline LoginFailure describeLoginFailure(QNetworkReply::NetworkError error,
         if (!secret.isEmpty())
             details.replace(secret, QStringLiteral("[redacted]"));
     }
-    return {summary, details.left(4096)};
+    return {summary, details.left(4096), {},
+            httpStatus != 401 || error == QNetworkReply::SslHandshakeFailedError};
 }
 
 struct LoginResponseValidation {

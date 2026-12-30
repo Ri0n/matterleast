@@ -69,7 +69,8 @@ public:
 	explicit Backend (QObject *parent = nullptr);
     // The composing owner supplies retained Storage; Backend has
     // no dependency on the type or lifetime policy of that owner.
-    Backend(QObject* parent, std::shared_ptr<Storage> sharedStorage, QString expectedIdentity);
+    using IdentityCheck = std::function<LoginFailure(const QString&, const QString&)>;
+    Backend(QObject* parent, std::shared_ptr<Storage> sharedStorage, IdentityCheck checkIdentity);
     // End the session while preserving the externally supplied data store.
     void suspendSession();
     // Terminal shutdown: the object may await deleteLater but cannot start work.
@@ -543,7 +544,7 @@ private:
     ExternalImagePolicy::ProxyMode _imageProxyMode = ExternalImagePolicy::ProxyMode::Unknown;
     // Account owns the persistent store; this lease covers deferred teardown.
     const std::shared_ptr<Storage>   _storage;
-    const QString                    _expectedIdentity;
+    const IdentityCheck              _checkIdentity;
     Storage&                         storage;
     QPointer<AttachmentUploadService> _attachmentUploads;
     QPointer<PostCreateService>       _postCreator;

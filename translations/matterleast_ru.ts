@@ -2920,6 +2920,26 @@
 <context>
     <name>Main</name>
     <message>
+        <source>Display name (optional)</source>
+        <translation>Отображаемое имя (необязательно)</translation>
+    </message>
+    <message>
+        <source>Save without signing in</source>
+        <translation>Сохранить без входа</translation>
+    </message>
+    <message>
+        <source>Leave empty to save without signing in.</source>
+        <translation>Оставьте поле пустым, чтобы сохранить настройки без входа.</translation>
+    </message>
+    <message>
+        <source>Remove account</source>
+        <translation>Удалить учётную запись</translation>
+    </message>
+    <message>
+        <source>Remove this account from all profiles and views?</source>
+        <translation>Удалить эту учётную запись из всех профилей и представлений?</translation>
+    </message>
+    <message>
         <source>Signing in…</source>
         <translation>Вход…</translation>
     </message>
@@ -3799,6 +3819,22 @@
 </context>
 <context>
     <name>Mattermost::Account</name>
+    <message>
+        <source>This login already belongs to another account.</source>
+        <translation>Это имя пользователя уже связано с другой учётной записью.</translation>
+    </message>
+    <message>
+        <source>Account identity mismatch.</source>
+        <translation>Идентификатор учётной записи не совпадает.</translation>
+    </message>
+    <message>
+        <source>This account is already configured.</source>
+        <translation>Эта учётная запись уже настроена.</translation>
+    </message>
+    <message>
+        <source>Could not save server settings.</source>
+        <translation>Не удалось сохранить настройки сервера.</translation>
+    </message>
     <message>
         <location filename="../sources/backend/Account.cpp" line="452"/>
         <source>Invalid server or credentials.</source>
@@ -5561,6 +5597,14 @@
 <context>
     <name>Mattermost::LoginDialog</name>
     <message>
+        <source>Save without signing in</source>
+        <translation>Сохранить без входа</translation>
+    </message>
+    <message>
+        <source>Enter a server URL and username.</source>
+        <translation>Введите адрес сервера и имя пользователя.</translation>
+    </message>
+    <message>
         <source>Could not open the browser.</source>
         <translation>Не удалось открыть браузер.</translation>
     </message>
@@ -6492,6 +6536,14 @@ Channel: %3</source>
 </context>
 <context>
     <name>Mattermost::MobileController</name>
+    <message>
+        <source>Could not save server settings. Check the URL and login.</source>
+        <translation>Не удалось сохранить настройки сервера. Проверьте адрес сервера и имя пользователя.</translation>
+    </message>
+    <message>
+        <source>Could not remove this account.</source>
+        <translation>Не удалось удалить эту учётную запись.</translation>
+    </message>
     <message>
         <source>Could not open the browser.</source>
         <translation>Не удалось открыть браузер.</translation>
@@ -8632,6 +8684,22 @@ Channel: %3</source>
 </context>
 <context>
     <name>Mattermost::ServersSidebarPage</name>
+    <message>
+        <source>Remove server…</source>
+        <translation>Удалить сервер…</translation>
+    </message>
+    <message>
+        <source>Remove server</source>
+        <translation>Удалить сервер</translation>
+    </message>
+    <message>
+        <source>Remove this server from all profiles and views?</source>
+        <translation>Удалить этот сервер из всех профилей и представлений?</translation>
+    </message>
+    <message>
+        <source>Could not remove server.</source>
+        <translation>Не удалось удалить сервер.</translation>
+    </message>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="605"/>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="606"/>

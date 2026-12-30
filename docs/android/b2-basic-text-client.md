@@ -239,3 +239,26 @@ cards, mentions and emoji. The page has no post attachments and leaves external
 image loading disabled. Widgets uses MessageContentWidget with the topic's link
 bindings and the normal message code controls. The bookmark preview test opens
 a page from the bar and verifies the code text, copy control and channel link.
+
+## Unverified account retries
+
+Failed sign-in used to discard new accounts. Reopening an editor could also
+restore a password or token after the form was dismissed. Account now stores
+only one configuration per local ID. Save and Sign in commit edits, even if the
+request fails or is cancelled. AccountManager owns identity checks and storage
+invalidation. Both Quick sign-in paths select the account through AccountManager
+on success so exclusive profiles switch together.
+
+Keep the local ID for retries. Only the active form keeps the entered secret.
+Discard the field and its undo history on dismissal and on changes to the
+server, login or credential type. Plain TextInput.clear() can be undone after
+reopening the dialog, even if the text was already blank. Servers reopens
+with non-secret settings and the most recent in-memory diagnostic.
+Ask for confirmation before removing a disconnected account from all views.
+
+Quick smoke covers loopback rejection, retry on the same ID, discarding secrets
+on dismissal, confirmed removal, offline save, catalog reload, exclusive
+profile switching and cancellation after a server change. An offscreen host
+check with a mock controller verified credential reset, including undo, and
+confirmation using the actual forms. Device checks for the keyboard, Back
+and restart remain pending.

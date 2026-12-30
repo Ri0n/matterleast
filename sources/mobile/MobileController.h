@@ -107,14 +107,12 @@ class MobileController final : public QObject
     Q_PROPERTY(QObject* postThreadFollow READ postThreadFollow CONSTANT)
     Q_PROPERTY(bool threadFollowing READ threadFollowing NOTIFY threadFollowChanged)
     Q_PROPERTY(bool canToggleThreadFollowing READ canToggleThreadFollowing NOTIFY threadFollowChanged)
-    Q_PROPERTY(QString server READ server NOTIFY accountChanged)
     Q_PROPERTY(QStringList ssoProviders READ ssoProviders NOTIFY loginHintChanged)
     Q_PROPERTY(bool ssoPending READ ssoPending NOTIFY ssoChanged)
     Q_PROPERTY(bool awaitingSsoReturn READ awaitingSsoReturn NOTIFY ssoChanged)
     Q_PROPERTY(QString loginHint READ loginHint NOTIFY loginHintChanged)
     Q_PROPERTY(bool serverEditBusy READ serverEditBusy NOTIFY serverEditChanged)
     Q_PROPERTY(bool serverCredentialsEditable READ serverCredentialsEditable NOTIFY serverEditChanged)
-    Q_PROPERTY(QString loginName READ loginName NOTIFY accountChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(QString statusDetails READ statusDetails NOTIFY statusChanged)
     Q_PROPERTY(QString conversationNotice READ conversationNotice NOTIFY conversationNoticeChanged)
@@ -237,14 +235,14 @@ public:
     bool threadFollowing() const { return _threadFollow.following(); }
     bool canToggleThreadFollowing() const;
     Q_INVOKABLE void toggleThreadFollowing();
-    QString server() const;
-    QString loginName() const;
+    Q_INVOKABLE bool requiresLogin(const QString& id) const;
+    Q_INVOKABLE QVariantMap beginLogin(const QString& id);
     QString loginHint() const;
     QStringList ssoProviders() const;
     bool ssoPending() const { return _sso != nullptr; }
     bool awaitingSsoReturn() const;
     Q_INVOKABLE void requestSignInOptions(const QString& server);
-    Q_INVOKABLE void startSso(int index, const QString& mirrors);
+    Q_INVOKABLE void startSso(int index, const QString& mirrors, const QString& alias);
     Q_INVOKABLE void pasteSsoReturn();
     Q_INVOKABLE void cancelSso();
     Q_INVOKABLE void requestLoginHint(const QString& server);
@@ -315,7 +313,7 @@ public:
     Q_INVOKABLE QUrl avatarSource(const QString& userId, const QString& digest, quint64 revision);
     Q_INVOKABLE QUrl accountAvatarSource(const QString& account, const QString& userId, quint64 revision);
     Q_INVOKABLE void login(const QString& server, const QString& user, const QString& secret,
-                           bool personalAccessToken = false, const QString& mirrors = QString());
+                           bool personalAccessToken, const QString& mirrors, const QString& alias, bool saveOnly);
     Q_INVOKABLE void openWorkspace(const QString& viewId, const QString& accountId);
     Q_INVOKABLE void toggleServerConnection(const QString& viewId, const QString& accountId);
     Q_INVOKABLE QVariantMap beginWorkspaceEdit();
@@ -329,6 +327,7 @@ public:
     Q_INVOKABLE void saveServerEdit(const QString& alias, const QString& server,
                                     const QString& login, const QString& secret, bool tokenMode,
                                     const QString& mirrors);
+    Q_INVOKABLE void removeServerEdit();
     Q_INVOKABLE void cancelServerEdit();
     bool serverEditBusy() const { return _serverEditBusy; }
     bool serverCredentialsEditable() const;
@@ -412,7 +411,7 @@ signals:
     void ssoChanged();
     void ssoSuggested();
     void serverEditChanged();
-    void serverEditFinished(bool success, const QString& error);
+    void serverEditFinished(bool success, const QString& error, const QString& details);
     void reactionDetailsReady(const QString& key, const QString& name, const QStringList& readers, bool initial);
     void scopedSearchInputRequested();
     void accountsChanged();
@@ -432,7 +431,7 @@ signals:
     void pollActionFinished(const QString& key, const QString& context, const QString& request,
                             bool success, bool management, const QString& error);
     void notificationChanged();
-    void loginSucceeded();
+    void configurationSaved();
     void draftChanged();
     void schedulingChanged();
     void scheduledCountChanged();
@@ -476,6 +475,7 @@ private:
     QStringList _ssoRoutes;
     LoginHintProbe* _loginHintProbe = nullptr;
     QString _loginHint;
+    QString _loginAccountId;
     void setStatus(const QString& status, bool busy = false, const QString& details = {});
     void clearNotification();
     void bindAccount(Account* account);
@@ -553,7 +553,6 @@ private:
     QMetaObject::Connection _serverEditStateConnection;
     quint64 _serverEditGeneration = 0;
     bool _serverEditBusy = false;
-    bool _serverEditOwnsAttempt = false;
     SidebarTreeModel _sidebarModel;
     MobileSidebarProxy _sidebarProxy;
     QTimer _initialTeamWait;

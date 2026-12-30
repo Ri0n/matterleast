@@ -72,10 +72,17 @@ public:
         case AccountConnectionState::Connected:
         case AccountConnectionState::Disconnected:
         case AccountConnectionState::Unavailable:
+        case AccountConnectionState::AuthenticationRequired:
             return true;
         default:
             return false;
         }
+    }
+
+    static bool showStatus(AccountConnectionState state)
+    {
+        return state == AccountConnectionState::Unavailable
+            || state == AccountConnectionState::AuthenticationRequired;
     }
 
     void paint(QPainter* painter, const QStyleOptionViewItem& option,
@@ -85,9 +92,12 @@ public:
         initStyleOption(&decorated, index);
         const int kind = index.data(WorkspaceTreeModel::NodeKindRole).toInt();
         const bool account = kind == WorkspaceTreeModel::AccountNode;
-        if (account || kind == WorkspaceTreeModel::PendingNode) {
-            const auto state = kind == WorkspaceTreeModel::PendingNode
-                ? AccountConnectionState::Connecting : connectionState(index);
+        if (account) {
+            const auto state = connectionState(index);
+            if (showStatus(state)) {
+                decorated.text.append(QChar::LineSeparator);
+                decorated.text.append(index.data(WorkspaceTreeModel::StatusRole).toString().simplified());
+            }
             QColor color;
             switch (state) {
             case AccountConnectionState::Connected:
@@ -191,13 +201,20 @@ public:
                 const auto state = connectionState(index);
                 if (state == AccountConnectionState::Connected)
                     label = QObject::tr("Disconnect");
-                else if (canToggleConnection(index))
+                else if (canToggleConnection(index) && state != AccountConnectionState::AuthenticationRequired)
                     label = QObject::tr("Connect");
                 else
                     label = QObject::tr("Enter credentials in server settings");
             }
             if (!label.isEmpty()) {
                 QToolTip::showText(event->globalPos(), label, view);
+                return true;
+            }
+            if (event->type() == QEvent::ToolTip) {
+                // Diagnostics may contain server-provided text.
+                const auto text = index.data(Qt::ToolTipRole).toString().toHtmlEscaped()
+                    .replace(QLatin1Char('\n'), QStringLiteral("<br/>"));
+                QToolTip::showText(event->globalPos(), QStringLiteral("<qt>%1</qt>").arg(text), view);
                 return true;
             }
         }
@@ -208,10 +225,9 @@ public:
                    const QModelIndex& index) const override
     {
         QSize hint = QStyledItemDelegate::sizeHint(option, index);
-        // QTreeView uses uniform row heights. Even if the first row is a
-        // profile rather than an account, reserve enough room for the 21px
-        // status marker and its vertical margins.
-        hint.setHeight(qMax(hint.height(), 30));
+        const bool status = index.data(WorkspaceTreeModel::NodeKindRole).toInt() == WorkspaceTreeModel::AccountNode
+            && showStatus(connectionState(index));
+        hint.setHeight(qMax(30, status ? option.fontMetrics.lineSpacing() * 2 + 8 : hint.height()));
         return hint;
     }
 private:
@@ -633,14 +649,17 @@ ServersSidebarPage::ServersSidebarPage(AccountManager& accounts, QWidget* parent
             const QString id = index.data(
                 WorkspaceTreeModel::AccountIdRole).toString();
             if (id.isEmpty()) return;
-            if (ServerStatusDelegate::connectionState(index)
-                == AccountConnectionState::Connected)
+            const auto state = ServerStatusDelegate::connectionState(index);
+            const auto* record = _accounts.layout().account(id);
+            if (state == AccountConnectionState::Connected)
                 emit disconnectRequested(id);
+            else if (state == AccountConnectionState::AuthenticationRequired
+                     || (record && !record->hasConnectionIdentity()))
+                emit serverSettingsRequested(id);
             else
                 emit retryRequested(id);
         }, _tree));
     _tree->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    _tree->setUniformRowHeights(true);
     _tree->setContextMenuPolicy(Qt::CustomContextMenu);
     _tree->expandAll();
     layout->addWidget(_tree, 1);
@@ -656,11 +675,25 @@ ServersSidebarPage::ServersSidebarPage(AccountManager& accounts, QWidget* parent
         menu.addAction(tr("Open"), this, &ServersSidebarPage::openSelected);
         if (index.data(WorkspaceTreeModel::NodeKindRole).toInt()
             == WorkspaceTreeModel::AccountNode) {
-            menu.addAction(tr("Edit server…"), this,
-                           &ServersSidebarPage::editSelectedAccount);
-#ifdef MATTERLEAST_HAS_DIRECTORY
             const QString id = index.data(WorkspaceTreeModel::AccountIdRole).toString();
             auto* owner = _accounts.account(id);
+            menu.addAction(tr("Edit server…"), this, [this, id] {
+                if (_accounts.account(id)) emit serverSettingsRequested(id);
+            });
+            if (owner && !owner->backend()) {
+                auto* remove = menu.addAction(tr("Remove server…"), this, [this, id] {
+                    if (!_accounts.account(id)) return;
+                    if (QMessageBox::question(this, tr("Remove server"),
+                            tr("Remove this server from all profiles and views?"),
+                            QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+                        return;
+                    if (!_accounts.removeAccount(id))
+                        QMessageBox::warning(this, tr("Remove server"), tr("Could not remove server."));
+                });
+                remove->setObjectName(QStringLiteral("removeAccount"));
+                remove->setEnabled(!owner->loginInProgress());
+            }
+#ifdef MATTERLEAST_HAS_DIRECTORY
             QPointer<ActiveDirectory> directory = ActiveDirectory::get(owner ? owner->backend() : nullptr);
             if (directory) {
                 menu.addAction(WorkProfileEditor::tr("Work profile"), this, [this, id, directory] {
@@ -694,14 +727,6 @@ void ServersSidebarPage::openSelected()
     const QString accountId = index.data(WorkspaceTreeModel::AccountIdRole).toString();
     if (!viewId.isEmpty())
         emit viewOpenRequested(viewId, accountId);
-}
-
-void ServersSidebarPage::editSelectedAccount()
-{
-    const QString id = _tree->currentIndex().data(
-        WorkspaceTreeModel::AccountIdRole).toString();
-    if (!id.isEmpty())
-        emit serverSettingsRequested(id);
 }
 
 void ServersSidebarPage::editLayout()

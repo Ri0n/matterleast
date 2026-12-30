@@ -15,6 +15,7 @@
 
 #include "backend/emoji/EmojiRegistry.h"
 #include "backend/LoginResponsePolicy.h"
+#include "backend/types/BackendLoginData.h"
 #include "workspaces/AccountConnectionState.h"
 #include "workspaces/WorkspaceLayout.h"
 
@@ -28,7 +29,6 @@ namespace Mattermost {
 class PluginCache;
 class BackendUser;
 class Backend;
-class BackendLoginData;
 class Storage;
 class PostRepository;
 class FollowingModel;
@@ -88,12 +88,14 @@ public:
     // Login is a transition of an existing Account, not a registration.
     enum class CredentialError { None, InvalidServer, MissingCredentials };
     static CredentialError validateCredentials(const BackendLoginData& credentials);
+    bool saveConfiguration(const QString& server, const QString& login,
+                           const QString& name, const QStringList& mirrors);
     void cancelLogin();
     enum class TokenPersistence { BestEffort, AlreadyStored, Required };
     void login(BackendLoginData credentials, QString displayName,
                std::function<void(bool, QString)> done = {},
                TokenPersistence persistence = TokenPersistence::BestEffort,
-                bool allowServerChange = false, std::optional<QStringList> mirrors = std::nullopt);
+               std::optional<QStringList> mirrors = std::nullopt);
     AccountConnectionState state() const { return _state; }
     int connectionStateInt() const { return static_cast<int>(_state); }
     bool rememberSessionLocally();
@@ -114,8 +116,6 @@ signals:
     // Optional frontend services invalidate account-bound data before retirement.
     void retainedDataClearing();
     void typingReset();
-    void loginNetworkError(uint32_t number, const QString& text);
-    void loginHttpError(uint32_t number, const QString& text);
 
 private:
     friend class AccountManager;
@@ -124,9 +124,8 @@ private:
     Account(const QString& id, AccountManager& manager);
     void setState(AccountConnectionState state);
     Backend* pendingBackend() const;
-    Backend* createPendingBackend(const QString& explicitServer = {}, bool restoreSaved = false);
-    bool finishLogin(QString loginName, QString displayName, bool persistToken,
-                     bool allowServerChange = false, std::optional<QStringList> mirrors = std::nullopt);
+    Backend* createPendingBackend(bool restoreSaved = false);
+    bool finishLogin(QString loginName, QString displayName, bool persistToken);
     void forgetLocalSession();
     void restoreSavedSession();
     void restoreFailed(bool retryable);

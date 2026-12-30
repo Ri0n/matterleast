@@ -13,7 +13,7 @@ authentication notices are also future work.
 Desktop and mobile server forms accept one HTTP(S) base URL per line under
 **Mirrors**. The optional workspace account field `mirrors` defaults to an empty
 list. Editing mirrors alone takes effect immediately without reconnecting.
-Credential edits commit the submitted list only after identity verification.
+Save and Sign in commit the submitted list before authentication.
 
 For links opened within an account, the router compares scheme, host, effective
 port and complete path segments against that account's primary URL and mirrors.
@@ -132,9 +132,33 @@ may legitimately have different permissions, tokens and unread state.
 The next implementation stage consolidates the former `AccountRegistry` and
 `AccountSessionManager` into one `AccountManager` with QObject-owned durable
 `Account` instances. Each `Account` survives disconnects and owns at most
-one live `Backend`; during restoration it may own a separate temporary pending
-`Backend`. New account candidates temporarily belong to the manager until a
-remote user identity is verified and adopted.
+one session. While authenticating, the session is private to the account.
+The owner checks the returned identity and rejects duplicates before the
+protocol client can attach retained Storage, open a WebSocket or load preferences.
+
+### Configured accounts
+
+Save and interactive Sign in commit a single URL, login, label and mirror list
+under a stable local ID. The v2 layout permits a configured account without a
+server user ID. It needs explicit sign-in. A legacy placeholder has no URL or
+login. Migration probes remain transient. Adding an account creates its own
+profile and view. Successful sign-in preserves membership and the local ID.
+
+Changing the origin, installation path or login invalidates the verified user
+before sending the request. Drop the old session token, sidebar, navigation
+and retained services, including the in-memory draft and delivery queues.
+Existing disk stores stay isolated by server and user. Renaming or editing
+mirrors preserves the binding. Saved-session restoration still requires an
+exact verified identity. Reject duplicate users and conflicting token keys
+before attaching Storage. A failed request leaves the submitted settings in
+place. Only the open form retains the entered password or PAT for retry.
+The account keeps sanitized diagnostics in memory. No secret or diagnostic
+is serialized into the workspace.
+
+Removing a disconnected account drops its credentials and references from
+all profiles and views. Empty groups disappear. If only unassigned accounts
+remain, create an independent view for the first one without immediately
+starting a connection.
 
 `WorkspaceLayout` is the sole data/serialization topology for account identity
 and profile/view memberships. `AccountListModel` is a QtCore-only presentation
@@ -611,7 +635,12 @@ Submitting valid credentials in the desktop editor supersedes a pending keyring 
 
 Restore verifies the local token with the server before use and retries secure storage after verification. Successful promotion, logout, credential expiry or replacement removes the local copy. Disconnect preserves it. The local file never satisfies a required keychain write during migration.
 
-Opening the desktop or Android Edit server form is observational: it does not cancel restoration, change connection state or submit credentials. A disconnected account can change its URL or login identifier (for example email versus username). Saving an alias alone leaves credentials and connection state untouched. The desktop credential form fits its visible rows at the current font/style; the server user ID is a separate selectable, read-only field rather than a wrapped label (whose Qt minimum height can clip its second line). Require fresh credentials to verify an edited URL or login identifier against the existing remote user ID; the saved token is never forwarded automatically. Only the explicit endpoint-change login may construct its expected identity from that URL and the existing remote user ID. The backend verifies that identity before attaching retained Storage. On success AccountManager validates and updates the existing record, retaining its local ID, profiles, views and navigation; duplicates and different remote users are rejected. Ordinary saved-session restoration and topology edits still require the original identity. The existing best-effort keychain write stores the new token and removes the previous entry only after successful persistence. Connected accounts must first disconnect, not log out. Android uses the same Account login and identity checks, with a scrollable credential editor scoped to the selected server row, not the active chat account. The mobile smoke test exercises the offline fields, cancellation, credential-change validation and alias-only save. Device acceptance is pending.
+Opening Edit server leaves restoration and connection state untouched.
+Disconnect before changing the server or credentials. Widgets shows the
+server user ID in a selectable, read-only field. Quick scopes the scrollable
+editor to the selected server row. Successful interactive sign-in selects
+the account's view and applies the exclusive profile policy. See
+[Configured accounts](#configured-accounts) for persistence and retry.
 
 ### Empty catalog startup and conversation icons
 

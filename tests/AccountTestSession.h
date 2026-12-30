@@ -45,7 +45,7 @@ public:
 
     static Backend* beginSavedRestore(Account& account)
     {
-        return account.createPendingBackend({}, true);
+        return account.createPendingBackend(true);
     }
 
     static void failSavedRestore(Account& account, bool retryable)

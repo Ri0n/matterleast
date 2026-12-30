@@ -23,7 +23,6 @@
  */
 
 #include "Backend.h"
-#include "backend/AccountIdentity.h"
 #include "backend/ChannelUnreadPostSelection.h"
 #include "LoginResponsePolicy.h"
 
@@ -324,10 +323,10 @@ Backend::Backend(QObject *parent)
 {
 }
 
-Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity)
+Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, IdentityCheck checkIdentity)
 :QObject (parent)
 ,_storage(accountStorage ? accountStorage : std::make_shared<Storage>(&_networkSession))
-,_expectedIdentity(std::move(expectedIdentity))
+,_checkIdentity(std::move(checkIdentity))
 ,storage(*_storage)
 ,serverDialogsMap (*this)
 ,httpConnector(&_networkSession, &storage.localPostDeleteTracker)
@@ -821,23 +820,25 @@ void Backend::loginSuccess (const QJsonDocument& doc, const QNetworkReply& reply
     }
     QByteArray issuedToken = reply.rawHeader("Token");
     if (_networkSession.token().isEmpty() && issuedToken.isEmpty()) {
-        _lastLoginFailure = {tr("Invalid server response."), tr("No session token returned.")};
+        _lastLoginFailure = {tr("Invalid server response."), tr("No session token returned."), {}, true};
         qWarning() << "Login rejected: server returned no session token";
         if (callback) callback(QString());
         return;
     }
 
-    // Never mutate the cached account with another authenticated identity.
-    if (!_expectedIdentity.isEmpty()
-        && accountIdentityKey(_networkSession.host(),
-            doc.object().value(QStringLiteral("id")).toString()) != _expectedIdentity) {
-        _lastLoginFailureTransient = false;
-        _networkSession.clearToken();
-        _lastLoginFailure = {tr("Account identity mismatch."), {}};
-        qWarning("Login identity does not match the configured account");
-        if (callback) callback(QString());
-        return;
+    // Check both the expected user and account ownership before touching
+    // retained data or starting any authenticated background requests.
+    if (_checkIdentity) {
+        _lastLoginFailure = _checkIdentity(_networkSession.host(),
+                                          doc.object().value(QStringLiteral("id")).toString());
+        if (!_lastLoginFailure.summary.isEmpty()) {
+            _networkSession.clearToken();
+            if (callback) callback({});
+            return;
+        }
     }
+    loginData.password.clear();
+    loginData.token.clear();
     storage.attachSession(&_networkSession);
     BackendUser* loginUser = storage.addUser(doc.object(), true);
     loginUser->isLoginUser = true;

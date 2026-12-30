@@ -2955,6 +2955,196 @@ private slots:
         QTRY_VERIFY(guard.isNull());
     }
 
+    void configuredAccountSurvivesFailureAndRestartsWithoutSecrets()
+    {
+        FakeMattermostServer server("user-a");
+        server.transientIdentityStatus = "400 Bad Request";
+        server.transientIdentityResponses = 1;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const auto key = QStringLiteral("workspaces/layout");
+        auto* options = MLOptions::instance();
+        const BackendLoginData input{server.origin(), QStringLiteral("login-a"),
+                                     QStringLiteral("password-a"), {}};
+        QString id, view;
+        {
+            AccountManager manager;
+            manager.beginNewServerLogin(input, QStringLiteral("Server A"));
+            QCOMPARE(manager.allAccounts().size(), 1);
+            auto* owner = manager.allAccounts().first();
+            id = owner->id();
+            view = manager.activeViewId();
+            QCOMPARE(server.identityRequests, 0);
+            QVERIFY(owner->loginInProgress());
+            QVERIFY(!owner->backend());
+            QVERIFY(!manager.removeAccount(id));
+            const auto json = options->value<QByteArray>(key);
+            QVERIFY(!json.contains(input.password.toUtf8()));
+            const auto saved = WorkspaceLayout::fromJson(json);
+            QVERIFY(saved && saved->account(id));
+            QVERIFY(!saved->account(id)->hasConnectionIdentity());
+            QCOMPARE(saved->account(id)->serverBaseUrl, input.domain);
+            QTRY_COMPARE(owner->state(), AccountConnectionState::Unavailable);
+            QCOMPARE(server.identityRequests, 1);
+            QVERIFY(!owner->storage()->loginUser);
+            QVERIFY(manager.registeredBackends().isEmpty());
+            auto index = manager.workspaceTreeModel()->index(0, 0);
+            QCOMPARE(index.data(WorkspaceTreeModel::AccountIdRole).toString(), id);
+            QCOMPARE(index.data(WorkspaceTreeModel::StatusRole).toString(), owner->lastLoginFailure().summary);
+            QVERIFY(index.data(Qt::ToolTipRole).toString().contains(QStringLiteral("HTTP 400")));
+            QCOMPARE(options->value<QByteArray>(key), json);
+        }
+
+        AccountManager restored;
+        QVERIFY(restored.loadFromOptions());
+        restored.restoreActiveProfile();
+        auto* item = restored.beginAccountEdit(id);
+        QVERIFY(item);
+        QCOMPARE(item->state(), AccountConnectionState::AuthenticationRequired);
+        QCOMPARE(restored.activeViewId(), view);
+        QCOMPARE(item->record()->loginName, input.username);
+        const BackendLoginData retry{input.domain, input.username, {}, QStringLiteral("token-a")};
+        item->login(retry, {});
+        QTRY_VERIFY(item->backend());
+        QCOMPARE(server.identityRequests, 2);
+        QCOMPARE(restored.allAccounts().size(), 1);
+        QCOMPARE(restored.account(id), item);
+        QCOMPARE(restored.activeViewId(), view);
+        QCOMPARE(item->record()->name, QStringLiteral("Server A"));
+        QCOMPARE(item->record()->serverUserId, QStringLiteral("user-a"));
+        QVERIFY(!restored.removeAccount(id));
+        QVERIFY(!options->value<QByteArray>(key).contains(retry.token.toUtf8()));
+    }
+
+    void failedEditReleasesOldIdentityAndKeepsNewConfiguration()
+    {
+        FakeMattermostServer original("user-a"), replacement("user-b");
+        QVERIFY(original.listen(QHostAddress::LocalHost));
+        QVERIFY(replacement.listen(QHostAddress::LocalHost));
+        replacement.transientIdentityStatus = "400 Bad Request";
+        replacement.transientIdentityResponses = 1;
+        AccountManager manager;
+        auto* owner = manager.createAccount();
+        const auto id = owner->id();
+        auto first = credentials(original, QStringLiteral("token-a"));
+        first.username = QStringLiteral("login-a");
+        owner->login(first, QStringLiteral("Server A"));
+        QTRY_VERIFY(owner->backend());
+        const auto view = manager.activeViewId();
+        ViewNavigationSession::Location location;
+        location.accountId = id;
+        location.channelId = QStringLiteral("channel-a");
+        QVERIFY(manager.viewSession(view)->openTab(location) >= 0);
+        QVERIFY(manager.disconnectAccount(id));
+        QTRY_VERIFY(!owner->backend());
+        QVERIFY(owner->storage()->loginUser); // Suspension retains data for normal reconnects.
+        auto edited = credentials(replacement, QStringLiteral("token-b"));
+        edited.username = QStringLiteral("login-b");
+        owner->login(edited, {});
+        QVERIFY(!owner->storage()->loginUser);
+        QVERIFY(!owner->storage()->getUserById(QStringLiteral("user-a")));
+        QTRY_VERIFY(!owner->loginInProgress());
+        QVERIFY(!owner->backend());
+        QCOMPARE(replacement.preferencesRequests, 0);
+        bool removed = false;
+        SessionTokenStore::read(this, original.origin(), first.username,
+            [&](SessionTokenStore::ReadStatus status, const QString&) {
+                removed = status == SessionTokenStore::ReadStatus::NotFound;
+            });
+        QTRY_VERIFY(removed);
+
+        AccountManager restored;
+        QVERIFY(restored.loadFromOptions());
+        auto* saved = restored.account(id);
+        QVERIFY(saved);
+        QCOMPARE(restored.viewSession(view)->rowCount(), 0);
+        QCOMPARE(saved->record()->serverBaseUrl, edited.domain);
+        QCOMPARE(saved->record()->loginName, edited.username);
+        QVERIFY(saved->record()->serverUserId.isEmpty());
+        restored.restoreActiveProfile();
+        restored.restoreAccount(id);
+        QVERIFY(!saved->loginInProgress());
+        QCOMPARE(original.identityRequests, 1);
+        QCOMPARE(replacement.identityRequests, 1);
+        saved->login(edited, {});
+        QTRY_VERIFY(saved->backend());
+        QCOMPARE(saved->record()->serverUserId, QStringLiteral("user-b"));
+        QCOMPARE(restored.activeViewId(), view);
+        QVERIFY(restored.disconnectAccount(id));
+        QTRY_VERIFY(!saved->backend());
+        QVERIFY(restored.removeAccount(id));
+        QVERIFY(restored.empty());
+        removed = false;
+        SessionTokenStore::read(this, edited.domain, edited.username,
+            [&](SessionTokenStore::ReadStatus status, const QString&) {
+                removed = status == SessionTokenStore::ReadStatus::NotFound;
+            });
+        QTRY_VERIFY(removed);
+    }
+
+    void personalTokenCannotReplaceAnotherUsersSavedLogin()
+    {
+        FakeMattermostServer server("user-b");
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        auto input = credentials(server, QStringLiteral("token-b"));
+        input.username = QStringLiteral("login-a");
+        WorkspaceLayout layout;
+        const QString original = layout.upsertAuthenticatedAccount(server.origin(), QStringLiteral("user-a"),
+                                                                   input.username, QStringLiteral("Server A"));
+        AccountManager manager;
+        QVERIFY(manager.load(layout.toJson()));
+        auto* other = manager.createAccount();
+        other->login(input, {});
+        QTRY_VERIFY(!other->loginInProgress());
+        QCOMPARE(manager.selectedAccountId(), original);
+        QVERIFY(!other->backend() && !other->storage()->loginUser);
+        QVERIFY(!other->lastLoginFailure().summary.isEmpty());
+        QCOMPARE(server.preferencesRequests, 0);
+        input.username = QStringLiteral("login-b");
+        other->login(input, {});
+        QTRY_VERIFY(other->backend());
+        QCOMPARE(other->record()->serverUserId, QStringLiteral("user-b"));
+    }
+
+    void unverifiedAccountCanBeRemovedWithoutAnotherNetworkAttempt()
+    {
+        AccountManager manager;
+        auto* item = manager.createAccount();
+        const auto id = item->id();
+        QVERIFY(item->saveConfiguration(QStringLiteral("https://a.invalid"), QStringLiteral("login-a"),
+                                        QStringLiteral("Server A"), {}));
+        QVERIFY(!item->loginInProgress());
+        const auto viewId = manager.activeViewId();
+        QVERIFY(manager.viewSession(viewId));
+        QVERIFY(manager.removeAccount(id));
+        QVERIFY(!manager.account(id));
+        QVERIFY(manager.empty() && manager.selectedAccountId().isEmpty());
+        QVERIFY(!manager.viewSession(viewId));
+        QCOMPARE(manager.workspaceTreeModel()->rowCount(), 0);
+        AccountManager restored;
+        QVERIFY(restored.loadFromOptions());
+        QVERIFY(restored.empty());
+    }
+
+    void removingAccountOnConfigurationPreventsSignIn()
+    {
+        FakeMattermostServer server("user-a");
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        AccountManager manager;
+        auto* owner = manager.createAccount();
+        const auto id = owner->id();
+        connect(&manager, &AccountManager::layoutChanged, this, [&] {
+            if (manager.account(id)) QVERIFY(manager.removeAccount(id));
+        });
+        bool rejected = false;
+        auto input = credentials(server, QStringLiteral("token-a"));
+        input.username = QStringLiteral("login-a");
+        owner->login(input, {}, [&](bool ok, const QString&) { rejected = !ok; });
+        QVERIFY(rejected);
+        QVERIFY(!owner->findChild<Backend*>());
+        QVERIFY(manager.empty());
+        QCOMPARE(server.identityRequests, 0);
+    }
+
     void accountFacadeRegistersBeforeLogin()
     {
         FakeMattermostServer server(QByteArrayLiteral("facade-user"));
@@ -3003,7 +3193,8 @@ private slots:
             QCOMPARE(manager.findChildren<Backend*>().size(), 2);
             QSignalSpy destroyed(first, &QObject::destroyed);
             QVERIFY(destroyed.isValid());
-            manager.discardUnconfiguredAccount(firstOwner.data());
+            firstOwner->cancelLogin();
+            QVERIFY(manager.removeAccount(firstOwner->id()));
             // Drain only this candidate's deferred deletion, not unrelated
             // WebSocket reconnect events left over from earlier test cases.
             // The API contract is QObject ownership, not a retrying timer.
@@ -3491,7 +3682,7 @@ private slots:
         auto* storage = item->storage();
         bool completed = false, accepted = false;
         const auto done = [&](bool ok, const QString&) { accepted = ok; completed = true; };
-        item->login(login, QStringLiteral("Renamed"), done, Account::TokenPersistence::AlreadyStored, true);
+        item->login(login, QStringLiteral("Renamed"), done, Account::TokenPersistence::AlreadyStored);
         QTRY_VERIFY(completed);
         QVERIFY(!accepted);
         QCOMPARE(item->record()->serverBaseUrl, QStringLiteral("https://account.example.test/"));
@@ -3502,13 +3693,8 @@ private slots:
         QCOMPARE(sessions.beginAccountEdit(id), item);
         QCOMPARE(item->state(), AccountConnectionState::AuthenticationRequired);
         QCOMPARE(stateChanges.count(), changesAfterFailure);
-        replacement.id = QByteArrayLiteral("remote-user");
         completed = false;
-        item->login(login, QStringLiteral("Renamed"), done, Account::TokenPersistence::AlreadyStored);
-        QTRY_VERIFY(completed);
-        QVERIFY(!accepted); // Normal reauthentication must still reject a different endpoint.
-        completed = false;
-        item->login(login, QStringLiteral("Renamed"), done, Account::TokenPersistence::AlreadyStored, true);
+        item->login(login, QStringLiteral("Renamed"), done);
         QCOMPARE(item->state(), AccountConnectionState::Connecting);
         const int changesDuringLogin = stateChanges.count();
         QCOMPARE(sessions.beginAccountEdit(id), item);
@@ -3518,7 +3704,7 @@ private slots:
         QVERIFY(accepted);
         QCOMPARE(item->record()->serverBaseUrl, replacement.origin());
         QCOMPARE(item->record()->loginName, QStringLiteral("new-login"));
-        QCOMPARE(item->record()->serverUserId, QStringLiteral("remote-user"));
+        QCOMPARE(item->record()->serverUserId, QStringLiteral("wrong-user"));
         QCOMPARE(item->id(), id);
         QCOMPARE(sessions.activeViewId(), viewId);
         QCOMPARE(item->storage(), storage);
@@ -3547,12 +3733,19 @@ private slots:
             duplicateId = existingId;
             duplicateComplete = true;
         };
-        duplicateAccount->login(credentials(server, QStringLiteral("two-token")), QStringLiteral("Other"),
-                                duplicateDone, Account::TokenPersistence::AlreadyStored);
+        QTRY_VERIFY(server.preferencesRequests > 0);
+        const int preferences = server.preferencesRequests;
+        auto other = credentials(server, QStringLiteral("two-token"));
+        other.username = QStringLiteral("login-b");
+        duplicateAccount->login(other, QStringLiteral("Other"), duplicateDone);
         QTRY_VERIFY(duplicateComplete);
         QVERIFY(!duplicateAccepted);
         QCOMPARE(duplicateId, id);
         QVERIFY(!duplicateAccount->backend());
+        QVERIFY(!duplicateAccount->storage()->loginUser);
+        QCOMPARE(server.preferencesRequests, preferences);
+        QVERIFY(!duplicateAccount->record()->hasConnectionIdentity());
+        QVERIFY(!duplicateAccount->lastLoginFailure().summary.isEmpty());
         QCOMPARE(sessions.layout().account(id)->name, QStringLiteral("Office"));
         QCOMPARE(sessions.registeredBackends().size(), 1);
         QCOMPARE(sessions.activeBackend(), first);
@@ -3575,7 +3768,7 @@ private slots:
         QVERIFY(!duplicateAccepted);
         QCOMPARE(duplicateId, id);
         QPointer<Account> duplicateOwner(duplicateAccount);
-        sessions.discardUnconfiguredAccount(duplicateAccount);
+        QVERIFY(sessions.removeAccount(duplicateAccount->id()));
         QTRY_VERIFY(duplicateOwner.isNull());
         bool recovered = false;
         persistent->login(credentials(server, QStringLiteral("two-token")), QStringLiteral("Recovered"),
@@ -3729,8 +3922,9 @@ private slots:
         auto* activeBackend = active->backend();
         QVERIFY(activeBackend && activeBackend->loggedIn());
         QCOMPARE(activeBackend->networkSession().token(), QStringLiteral("active-token"));
+        QCOMPARE(sessions.selectedAccountId(), waiting->id());
+        QVERIFY(sessions.removeAccount(waiting->id()));
         QCOMPARE(sessions.activeBackend(), activeBackend);
-        sessions.discardUnconfiguredAccount(waiting);
         QTRY_VERIFY(waitingGuard.isNull());
         QCOMPARE(sessions.registeredBackends().size(), 1);
 

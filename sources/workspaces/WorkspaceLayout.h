@@ -37,12 +37,11 @@ public:
 
         QStringList mirrors = {};
 
-        // Imported v1 accounts have no connection metadata yet.
-        bool hasConnectionIdentity() const
-        {
-            return !serverBaseUrl.isEmpty() && !serverUserId.isEmpty()
-                && !loginName.isEmpty();
-        }
+        // Imported v1 records have no endpoint. A configured account can
+        // be saved before the server identifies its user.
+        bool isConfigured() const { return !serverBaseUrl.isEmpty(); }
+        bool hasConnectionIdentity() const { return isConfigured() && !serverUserId.isEmpty() && !loginName.isEmpty(); }
+        bool matchesConfiguration(const QString& server, const QString& login) const;
     };
     static std::optional<QStringList> parseMirrors(const QString& text);
     struct Profile {
@@ -95,6 +94,9 @@ public:
     bool acknowledgeSavedSearch(const QString& accountId, const QString& searchId, const QJsonValue& value);
     // Return no account if the origin is ambiguous anywhere in the catalog.
     const Account* uniqueAccountForServer(const QString& serverBaseUrl) const;
+    bool configureAccount(const QString& id, const QString& server, const QString& login,
+                          const QString& displayName, const QStringList& mirrors);
+    bool removeAccount(const QString& id);
     QString upsertAuthenticatedAccount(const QString& serverBaseUrl,
                                        const QString& serverUserId,
                                        const QString& loginName,
@@ -126,6 +128,7 @@ public:
                                                     QString* error = nullptr);
 
 private:
+    void appendIndependentAccount(const Account& account);
     const Profile* findProfile(const QString& id) const;
     const View* findView(const QString& id) const;
 };

@@ -21,29 +21,12 @@ WorkspaceTreeModel::WorkspaceTreeModel(const WorkspaceLayout& layout,
                    const QVector<int>& roles) {
         if (!roles.isEmpty() && !roles.contains(AccountListModel::StatusRole)
             && !roles.contains(AccountListModel::ConnectionStateRole)
-            && !roles.contains(AccountListModel::ServerVersionRole))
+            && !roles.contains(AccountListModel::ServerVersionRole)
+            && !roles.contains(Qt::ToolTipRole))
             return;
         for (int row = first.row(); row <= last.row(); ++row)
             notifyAccountStatus(_accounts.idAt(row));
     });
-}
-
-WorkspaceTreeModel::Node* WorkspaceTreeModel::append(
-    Node* owner, NodeKind kind, const QString& id, const QString& name,
-    const QString& profileId, const QString& viewId, const QString& accountId)
-{
-    auto node = std::make_unique<Node>();
-    node->kind = kind;
-    node->id = id;
-    node->name = name;
-    node->profileId = profileId;
-    node->viewId = viewId;
-    node->accountId = accountId;
-    node->parent = owner;
-    node->row = int(owner->children.size());
-    Node* result = node.get();
-    owner->children.push_back(std::move(node));
-    return result;
 }
 
 void WorkspaceTreeModel::refreshTopology()
@@ -59,12 +42,8 @@ void WorkspaceTreeModel::refreshTopology()
         QString viewId;
         QString accountId;
         std::vector<Desired> children;
-        QString status;
     };
     std::vector<Desired> profiles;
-    for (const PendingServer& pending : _pendingServers)
-        profiles.push_back({PendingNode, pending.id, pending.server,
-                            {}, {}, {}, {}, pending.status});
     for (const auto& profile : _layout.profiles) {
         const WorkspaceLayout::View* soleView = nullptr;
         int viewCount = 0;
@@ -81,22 +60,22 @@ void WorkspaceTreeModel::refreshTopology()
             const QString& accountId = profile.accountIds.front();
             if (const auto* account = _layout.account(accountId)) {
                 profiles.push_back({AccountNode, accountId, account->name,
-                    profile.id, soleView->id, accountId, {}, {}});
+                    profile.id, soleView->id, accountId, {}});
                 continue;
             }
         }
         Desired p { ProfileNode, profile.id, profile.name,
-                    profile.id, {}, {}, {}, {} };
+                    profile.id, {}, {}, {} };
         for (const auto& view : _layout.views) {
             if (view.profileId != profile.id) continue;
             Desired v { ViewNode, view.id, view.name,
-                        profile.id, view.id, {}, {}, {} };
+                        profile.id, view.id, {}, {} };
             for (const QString& accountId : view.accountIds) {
                 const auto* account = _layout.account(accountId);
                 if (!account) continue;
                 v.children.push_back({ AccountNode,
                     view.id + QLatin1Char('/') + accountId,
-                    account->name, profile.id, view.id, accountId, {}, {} });
+                    account->name, profile.id, view.id, accountId, {} });
             }
             p.children.push_back(std::move(v));
         }
@@ -131,7 +110,6 @@ void WorkspaceTreeModel::refreshTopology()
                 node->profileId = want.profileId;
                 node->viewId = want.viewId;
                 node->accountId = want.accountId;
-                node->status = want.status;
                 node->parent = owner;
                 node->row = int(row);
                 owner->children.insert(owner->children.begin() + row,
@@ -153,12 +131,11 @@ void WorkspaceTreeModel::refreshTopology()
             Node* node = owner->children[row].get();
             if (node->name != want.name || node->profileId != want.profileId
                 || node->viewId != want.viewId
-                || node->accountId != want.accountId || node->status != want.status) {
+                || node->accountId != want.accountId) {
                 node->name = want.name;
                 node->profileId = want.profileId;
                 node->viewId = want.viewId;
                 node->accountId = want.accountId;
-                node->status = want.status;
                 const QModelIndex idx = modelIndex(node);
                 emit dataChanged(idx, idx,
                                  {Qt::DisplayRole, Qt::ToolTipRole, ProfileIdRole,
@@ -202,33 +179,6 @@ void WorkspaceTreeModel::refreshTopology()
             emit dataChanged(idx, idx, {ActiveRole});
         }
         emit activeViewChanged(_activeViewId);
-    }
-}
-
-void WorkspaceTreeModel::setPendingServer(const QString& id,
-                                           const QString& server,
-                                           const QString& status)
-{
-    if (id.isEmpty()) return;
-    for (PendingServer& pending : _pendingServers) {
-        if (pending.id != id) continue;
-        if (pending.server == server && pending.status == status) return;
-        pending.server = server;
-        pending.status = status;
-        refreshTopology();
-        return;
-    }
-    _pendingServers.append({id, server, status});
-    refreshTopology();
-}
-
-void WorkspaceTreeModel::removePendingServer(const QString& id)
-{
-    for (int i = 0; i < _pendingServers.size(); ++i) {
-        if (_pendingServers[i].id != id) continue;
-        _pendingServers.removeAt(i);
-        refreshTopology();
-        return;
     }
 }
 
@@ -300,18 +250,14 @@ QVariant WorkspaceTreeModel::data(const QModelIndex& idx, int role) const
     case Qt::DisplayRole:
         return node->name;
     case Qt::ToolTipRole: {
-        if (node->kind != AccountNode && node->kind != PendingNode)
+        if (node->kind != AccountNode)
             return {};
-        const QString status = data(idx, StatusRole).toString();
-        if (node->kind == PendingNode)
-            return status.isEmpty() ? QVariant(node->name)
-                : QVariant(QStringLiteral("%1 — %2").arg(node->name, status));
         const auto* account = _layout.account(node->accountId);
         if (!account) return {};
-        QStringList lines;
-        lines << account->name << status << account->serverBaseUrl
-              << account->loginName;
         const int row = _accounts.rowForId(node->accountId);
+        QStringList lines;
+        lines << account->name << _accounts.index(row, 0).data(Qt::ToolTipRole).toString()
+              << account->serverBaseUrl << account->loginName;
         const QString version = _accounts.data(_accounts.index(row, 0),
             AccountListModel::ServerVersionRole).toString();
         if (!version.isEmpty())
@@ -331,9 +277,6 @@ QVariant WorkspaceTreeModel::data(const QModelIndex& idx, int role) const
             && node->viewId == _activeViewId;
     case StatusRole:
     case ConnectionStateRole: {
-        if (node->kind == PendingNode)
-            return role == StatusRole ? QVariant(node->status)
-                                      : QVariant();
         if (node->kind != AccountNode)
             return {};
         const int row = _accounts.rowForId(node->accountId);

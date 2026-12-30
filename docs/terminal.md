@@ -136,13 +136,19 @@ write cannot prove that someone is watching an attached display.
   Backspace to erase a grapheme, Left/Right to switch password and personal token
   modes (clears the secret), F4 or Ctrl+S to sign in. Enter on the secret submits.
   Server names default to HTTPS. HTTP requires a separate y confirmation.
+  A failed attempt keeps the configured server and login in Servers. Retry
+  in the same form or press e to reopen it. A duplicate leaves this new
+  record selected. Closing the form or changing the address or login
+  clears the secret.
 * F1 shows shortcuts. F2 or Escape returns to Servers. Up/Down selects a row.
   Enter activates the selection and opens Channels. The active view is marked with ●.
 * In Servers, press r to rename the selected account, view or profile. Type the
   new title, then Enter to save or Esc to cancel. This changes only the display
   name. Press d to suspend the selected connection without removing its token.
 * Use a to add, e to authenticate a disconnected account, c to retry a saved
-  session, d to disconnect, l then y to log out. Closing the client preserves sessions.
+  session, d to disconnect, l then y to log out. To remove a disconnected
+  account from this client, press x, check the address and login, then y.
+  Closing the client preserves sessions.
 * Ctrl+Z suspends. Return with fg. F10 or Ctrl+C quits. Login secrets are
   discarded when a form is cancelled. Never provide credentials in command-line arguments.
 * If the keyring cannot save a session, select that account on Servers (F2),

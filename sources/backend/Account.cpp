@@ -61,6 +61,21 @@ const char* stateName(AccountConnectionState state)
 }
 constexpr qint64 MaxSidebarCacheBytes = 8 * 1024 * 1024;
 
+QString defaultAccountName(const QString& server, const QString& user)
+{
+    return QUrl(server).host() + QStringLiteral(" — ") + user;
+}
+
+// A provisional label can contain an email or a differently cased login.
+// Prefer the returned username once available, preserving any custom label.
+QString savedAccountName(const WorkspaceLayout::Account* previous)
+{
+    if (!previous || (!previous->hasConnectionIdentity() && previous->isConfigured()
+        && previous->name == defaultAccountName(previous->serverBaseUrl, previous->loginName)))
+        return {};
+    return previous->name;
+}
+
 QString sidebarCachePath(const QString& accountId)
 {
     const auto root = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
@@ -519,16 +534,35 @@ void Account::setState(AccountConnectionState state)
     emit stateChanged();
 }
 
-Backend* Account::createPendingBackend(const QString& explicitServer, bool restoreSaved)
+Backend* Account::createPendingBackend(bool restoreSaved)
 {
     if (_session)
         return nullptr;
     const auto* configuration = record();
     const QString expectedIdentity = configuration && configuration->hasConnectionIdentity()
-        ? accountIdentityKey(explicitServer.isEmpty() ? configuration->serverBaseUrl : explicitServer,
-                             configuration->serverUserId)
+        ? accountIdentityKey(configuration->serverBaseUrl, configuration->serverUserId)
         : QString();
-    const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity));
+    const auto checkIdentity = [this, expectedIdentity](const QString& server, const QString& userId) -> LoginFailure {
+        const QString key = accountIdentityKey(server, userId);
+        if (key.isEmpty() || (!expectedIdentity.isEmpty() && expectedIdentity != key))
+            return {tr("Account identity mismatch."), {}};
+        const auto* existing = _manager.findIdentity(server, userId);
+        if (existing && existing != this)
+            return {tr("This account is already configured."), {}, existing->id()};
+        // A PAT authenticates /users/me independently of the typed login.
+        // Never let another user take over an existing session-token key.
+        const auto* saved = record();
+        if (saved && !saved->hasConnectionIdentity()) {
+            const auto tokenKey = SessionTokenStore::keyFor(server, saved->loginName);
+            for (const auto& other : _manager.layout().accounts) {
+                if (other.id != id() && other.hasConnectionIdentity()
+                    && SessionTokenStore::keyFor(other.serverBaseUrl, other.loginName) == tokenKey)
+                    return {tr("This login already belongs to another account."), {}};
+            }
+        }
+        return {};
+    };
+    const QPointer<Backend> created(new Backend(this, _storage, checkIdentity));
     if (!_sidebarCache && !expectedIdentity.isEmpty() && _storage->teams.empty()
         && _storage->channels.isEmpty()) {
         _sidebarCache = std::make_unique<SidebarCache>(id());
@@ -567,6 +601,37 @@ Account::CredentialError Account::validateCredentials(const BackendLoginData& cr
     return CredentialError::None;
 }
 
+bool Account::saveConfiguration(const QString& server, const QString& login,
+                                const QString& name, const QStringList& mirrors)
+{
+    if (_manager._invalidCatalog || _manager.account(id()) != this || _session
+        || _manager._retirements.contains(id()))
+        return false;
+    const auto* previous = record();
+    auto label = name.trimmed().isEmpty() ? savedAccountName(previous) : name;
+    if (label.isEmpty())
+        label = defaultAccountName(server, login);
+    const bool sameLogin = previous && previous->matchesConfiguration(server, login);
+    if (sameLogin && previous->name == label && previous->mirrors == mirrors)
+        return true;
+    WorkspaceLayout updated = _manager.layout();
+    if (!updated.configureAccount(id(), server, login, label, mirrors))
+        return false;
+
+    if (!sameLogin) {
+        cancelRetry();
+        _lastLoginFailure = {};
+        if (previous && previous->hasConnectionIdentity())
+            _manager.forgetIdentity(this);
+    }
+    _manager.commitLayout(std::move(updated));
+    if (_manager.account(id()) != this || _session)
+        return false;
+    if (!sameLogin)
+        setState(AccountConnectionState::AuthenticationRequired);
+    return true;
+}
+
 void Account::cancelLogin()
 {
     if (loginInProgress()) {
@@ -577,8 +642,12 @@ void Account::cancelLogin()
 
 void Account::login(BackendLoginData credentials, QString displayName,
                     std::function<void(bool, QString)> done, TokenPersistence persistence,
-                    bool allowServerChange, std::optional<QStringList> mirrors)
+                    std::optional<QStringList> mirrors)
 {
+    if (_session && !_readingSavedToken) {
+        if (done) done(false, {});
+        return;
+    }
     _lastLoginFailure = {};
     if (validateCredentials(credentials) != CredentialError::None) {
         _lastLoginFailure = {tr("Invalid server or credentials."), {}};
@@ -587,47 +656,50 @@ void Account::login(BackendLoginData credentials, QString displayName,
     }
     // Explicit credentials supersede a keyring lookup, never a live login.
     // The read callback checks the pending Backend before applying its result.
+    // Migration probes must never leave a catalog behind on failure.
     if (_readingSavedToken)
         retireSession();
+    if (persistence == TokenPersistence::BestEffort) {
+        const auto* previous = record();
+        const auto endpoints = mirrors.value_or(previous ? previous->mirrors : QStringList{});
+        const bool saved = saveConfiguration(credentials.domain, credentials.username, displayName, endpoints);
+        // Publishing the layout may synchronously remove the account or start another login.
+        const auto* current = record();
+        if (!saved || _session || !current || !current->matchesConfiguration(credentials.domain, credentials.username)) {
+            if (!_session && _manager.account(id()) == this)
+                _lastLoginFailure = {tr("Could not save server settings."), {}};
+            if (done) done(false, {});
+            return;
+        }
+        if (current->hasConnectionIdentity()) {
+            // An explicit sign-in supersedes the saved session even on failure.
+            SessionTokenStore::remove(this, current->serverBaseUrl, current->loginName);
+            forgetLocalSession();
+        }
+    }
     cancelRetry();
-    auto* session = createPendingBackend(allowServerChange ? credentials.domain : QString());
+    auto* session = createPendingBackend();
     if (!session) {
         if (done) done(false, {});
         return;
     }
     const QPointer<Account> guard(this);
     const QPointer<Backend> pending(session);
-    connect(session, &Backend::onNetworkError, this,
-            [this, session](uint32_t number, const QString& text) {
-        if (pendingBackend() == session)
-            emit loginNetworkError(number, text);
-    });
-    connect(session, &Backend::onHttpError, this,
-            [this, session](uint32_t number, const QString& text) {
-        if (pendingBackend() == session)
-            emit loginHttpError(number, text);
-    });
-    session->login(credentials, [guard, pending, loginName = credentials.username,
-                                 displayName, persistence, allowServerChange, mirrors, done = std::move(done)](const QString& token) {
+    session->login(credentials, [guard, pending, loginName = credentials.username, displayName,
+                                 persistence, done = std::move(done)](const QString& token) {
         if (!guard || !pending || guard->pendingBackend() != pending.data())
             return;
         if (token.isEmpty()) {
-            guard->_lastLoginFailure = pending->lastLoginFailure();
-            guard->cancelPending(pending->lastLoginFailureTransient()
+            const auto failure = pending->lastLoginFailure();
+            guard->_lastLoginFailure = failure;
+            guard->cancelPending(failure.unavailable || pending->lastLoginFailureTransient()
                 ? AccountConnectionState::Unavailable : AccountConnectionState::AuthenticationRequired);
-            if (done) done(false, {});
+            if (done) done(false, failure.duplicateAccountId);
             return;
         }
         const QString server = pending->networkSession().host();
-        const auto* duplicate = guard->_manager.findIdentity(server, pending->getLoginUser().id);
-        if (duplicate && duplicate != guard.data()) {
-            const QString duplicateId = duplicate->id();
-            guard->cancelPending(AccountConnectionState::AuthenticationRequired);
-            if (done) done(false, duplicateId);
-            return;
-        }
 
-        const auto complete = [guard, pending, loginName, displayName, persistence, allowServerChange, mirrors, done](bool stored) {
+        const auto complete = [guard, pending, loginName, displayName, persistence, done](bool stored) {
             if (!guard || !pending || guard->pendingBackend() != pending.data())
                 return;
             if (!stored) {
@@ -637,7 +709,7 @@ void Account::login(BackendLoginData credentials, QString displayName,
                 return;
             }
             const bool accepted = guard->finishLogin(loginName, displayName,
-                persistence == TokenPersistence::BestEffort, allowServerChange, mirrors);
+                persistence == TokenPersistence::BestEffort);
             if (!accepted) {
                 guard->_lastLoginFailure = {tr("Account identity could not be confirmed."), {}};
                 guard->cancelPending(AccountConnectionState::AuthenticationRequired);
@@ -688,7 +760,7 @@ void Account::restoreSavedSession()
     const QString login = configuration->loginName;
     qCInfo(accountRestoreLog) << "Starting session restoration for account" << id();
     const auto localToken = readLocalToken(*configuration);
-    Backend* candidate = createPendingBackend({}, true);
+    Backend* candidate = createPendingBackend(true);
     if (!candidate)
         return;
 
@@ -931,8 +1003,7 @@ void Account::cancelPending(AccountConnectionState nextState)
     setState(nextState);
 }
 
-bool Account::finishLogin(QString loginName, QString displayName, bool persistToken,
-                          bool allowServerChange, std::optional<QStringList> mirrors)
+bool Account::finishLogin(QString loginName, QString displayName, bool persistToken)
 {
     auto* session = pendingBackend();
     if (!session || !session->loggedIn() || !session->getStorage().loginUser)
@@ -940,14 +1011,15 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
     const QString server = session->networkSession().host();
     const QString userId = session->getLoginUser().id;
     const auto* previous = record();
-    const QString previousServer = previous ? previous->serverBaseUrl : QString();
-    const QString previousLogin = previous ? previous->loginName : QString();
     const QString previousViewId = _manager.layout().activeViewId;
     if (displayName.isEmpty())
-        displayName = QUrl(server).host() + QStringLiteral(" — ") + session->getLoginUser().username;
-    if (!_manager.confirmIdentity(this, server, userId, loginName, displayName, allowServerChange, mirrors))
+        displayName = savedAccountName(previous);
+    if (displayName.isEmpty())
+        displayName = defaultAccountName(server, session->getLoginUser().username);
+    if (!_manager.confirmIdentity(this, server, userId, loginName, displayName))
         return false;
 
+    _lastLoginFailure = {};
     if (persistToken) forgetLocalSession();
     const auto identity = accountIdentityKey(server, userId);
     loadSidebarCache(identity);
@@ -969,7 +1041,7 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
         if (!token.isEmpty()) {
             SessionTokenStore::write(this, server, loginName, token,
                 [guard = QPointer<Account>(this), current = QPointer<Backend>(session),
-                 previousServer, previousLogin, server, loginName]
+                 server, loginName]
                 (bool success) {
                 if (!guard) return;
                 if (!success) {
@@ -979,10 +1051,6 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
                     return;
                 }
                 emit guard->_manager.credentialsStored(server, loginName);
-                if (!previousLogin.isEmpty()
-                    && SessionTokenStore::keyFor(previousServer, previousLogin)
-                        != SessionTokenStore::keyFor(server, loginName))
-                    SessionTokenStore::remove(guard.data(), previousServer, previousLogin);
             });
         }
     }

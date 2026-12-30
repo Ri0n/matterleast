@@ -16,6 +16,7 @@
 #include "backend/AccountIdentity.h"
 #include "backend/Backend.h"
 #include "backend/SessionTokenStore.h"
+#include "backend/Storage.h"
 #include "backend/types/BackendLoginData.h"
 #include "backend/types/BackendUser.h"
 #include "navigation/ViewNavigationSession.h"
@@ -97,8 +98,11 @@ bool AccountManager::load(const QByteArray& json, QString* error)
         parsed = *restored;
     }
     _layout = std::move(parsed);
-    for (const auto& record : _layout.accounts)
-        ensureAccount(record.id);
+    for (const auto& record : _layout.accounts) {
+        auto* item = ensureAccount(record.id);
+        if (record.isConfigured() && !record.hasConnectionIdentity())
+            item->_state = AccountConnectionState::AuthenticationRequired;
+    }
 
     for (const auto& view : _layout.views) {
         if (view.id == _layout.activeViewId && !view.accountIds.isEmpty()) {
@@ -132,10 +136,10 @@ bool AccountManager::loadFromOptions(QString* error)
 
 void AccountManager::persist() const
 {
-    if (_invalidCatalog || _layout.accounts.isEmpty())
+    if (_invalidCatalog)
         return;
-    const QByteArray json = _layout.toJson();
-    if (!json.isEmpty())
+    const QByteArray json = _layout.accounts.isEmpty() ? QByteArray() : _layout.toJson();
+    if (_layout.accounts.isEmpty() || !json.isEmpty())
         MLOptions::instance()->setValue<QByteArray>(
             QStringLiteral("workspaces/layout"), json);
 }
@@ -185,19 +189,14 @@ bool AccountManager::applyLayoutEdits(const WorkspaceLayout& proposed,
             || updated->loginName != oldAccount.loginName)
             return reject(QStringLiteral("Server identity cannot be edited without authentication"));
     }
-    const QString oldViewId = _layout.activeViewId;
-    const QString oldSelectedId = _selectedId;
-    const QStringList oldProfileAccounts = _layout.activeProfileAccountIds();
-    const QSet<QString> oldProfileIds(oldProfileAccounts.cbegin(),
-                                     oldProfileAccounts.cend());
     // Topology editors may have been opened before a branch was toggled.
     // Preserve current local presentation state for every surviving view.
     auto updated = proposed;
     for (auto& account : updated.accounts) {
         if (const auto* previous = _layout.account(account.id)) {
-            account.mirrors = previous->mirrors;
-            account.savedSearches = previous->savedSearches;
-            account.pendingSavedSearches = previous->pendingSavedSearches;
+            const auto name = account.name;
+            account = *previous;
+            account.name = name;
         }
     }
     for (auto& view : updated.views)
@@ -206,6 +205,18 @@ bool AccountManager::applyLayoutEdits(const WorkspaceLayout& proposed,
                 view.sidebarCollapsed = previous.sidebarCollapsed;
                 break;
             }
+    commitLayout(std::move(updated));
+    if (error) error->clear();
+    return true;
+}
+
+void AccountManager::commitLayout(WorkspaceLayout updated)
+{
+    const QString oldViewId = _layout.activeViewId;
+    const QString oldSelectedId = _selectedId;
+    const QStringList oldProfileAccounts = _layout.activeProfileAccountIds();
+    const QSet<QString> oldProfileIds(oldProfileAccounts.cbegin(),
+                                     oldProfileAccounts.cend());
     _layout = std::move(updated);
     QStringList activeIds;
     for (const auto& view : _layout.views)
@@ -214,8 +225,9 @@ bool AccountManager::applyLayoutEdits(const WorkspaceLayout& proposed,
             break;
         }
     if (!activeIds.contains(_selectedId))
-        _selectedId = activeIds.first();
-    _lastSelectedByView.insert(_layout.activeViewId, _selectedId);
+        _selectedId = activeIds.value(0);
+    if (!_selectedId.isEmpty())
+        _lastSelectedByView.insert(_layout.activeViewId, _selectedId);
     for (auto it = _lastSelectedByView.begin(); it != _lastSelectedByView.end();) {
         bool found = false;
         for (const auto& view : _layout.views)
@@ -229,6 +241,7 @@ bool AccountManager::applyLayoutEdits(const WorkspaceLayout& proposed,
             if (view.id == it.key()) { found = true; break; }
         if (found) ++it;
         else {
+            MLOptions::instance()->setValue<QByteArray>(QStringLiteral("navigation/views/") + it.key(), {});
             it.value()->deleteLater();
             it = _viewSessions.erase(it);
         }
@@ -252,8 +265,6 @@ bool AccountManager::applyLayoutEdits(const WorkspaceLayout& proposed,
             << "->" << nextProfileAccounts;
         reconcileActiveProfile();
     }
-    if (error) error->clear();
-    return true;
 }
 
 Account* AccountManager::ensureAccount(const QString& id)
@@ -457,7 +468,7 @@ void AccountManager::reconcileActiveProfile()
     for (Account* item : allAccounts()) {
         if (admitted.contains(item->id())) continue;
         item->cancelRetry();
-        if (!item->backend() && !item->pendingBackend()
+        if (!item->backend() && !item->pendingBackend() && item->record()->hasConnectionIdentity()
             && item->state() == AccountConnectionState::Unavailable)
             item->setState(AccountConnectionState::Disconnected);
     }
@@ -514,7 +525,8 @@ void AccountManager::reconcileActiveProfile()
 
     for (const QString& id : admittedIds) {
         Account* item = account(id);
-        if (item && !item->_manuallyDisconnected && item->state() == AccountConnectionState::Disconnected
+        if (item && !item->_manuallyDisconnected && item->record()->hasConnectionIdentity()
+            && item->state() == AccountConnectionState::Disconnected
             && !item->backend() && !item->pendingBackend())
             restoreAccount(id);
         else if (item)
@@ -683,6 +695,50 @@ void AccountManager::discardUnconfiguredAccount(Account* item)
     item->deleteLater();
 }
 
+void AccountManager::forgetIdentity(Account* item)
+{
+    const auto* record = item->record();
+    if (!record || !record->hasConnectionIdentity())
+        return;
+    // Suspension retains account data. Rebinding or removal must release
+    // destinations and services before destroying their users and channels.
+    _retirements.insert(item->id(), RetirementPhase::Finishing);
+    SessionTokenStore::remove(this, record->serverBaseUrl, record->loginName);
+    item->forgetLocalSession();
+    item->clearSidebarCache();
+    for (const auto& view : _layout.views) {
+        auto members = view.accountIds;
+        if (members.removeAll(item->id()))
+            viewSession(view.id)->setAllowedAccounts(members);
+    }
+    persistViewSessions();
+    item->clearSessionServices();
+    item->storage()->reset();
+    _retirements.remove(item->id());
+}
+
+bool AccountManager::removeAccount(const QString& id)
+{
+    auto* item = beginAccountEdit(id);
+    if (_invalidCatalog || !item || item->_session)
+        return false;
+    auto updated = _layout;
+    if (!updated.removeAccount(id))
+        return false;
+    // Removing the last profile can create a view for a previously unassigned
+    // account. Making it selectable is not an instruction to connect it.
+    if (!updated.activeViewId.isEmpty() && !viewSession(updated.activeViewId)) {
+        for (const auto& member : updated.activeProfileAccountIds())
+            account(member)->_manuallyDisconnected = true;
+    }
+    item->cancelRetry();
+    forgetIdentity(item);
+    _byId.remove(id);
+    item->deleteLater();
+    commitLayout(std::move(updated));
+    return true;
+}
+
 Account* AccountManager::beginAccountEdit(const QString& accountId)
 {
     auto* item = account(accountId);
@@ -714,52 +770,20 @@ bool AccountManager::saveServerSettings(const QString& accountId, const QString&
 void AccountManager::beginNewServerLogin(const BackendLoginData& credentials,
                                          const QString& displayName, const QStringList& mirrors)
 {
-    if (_invalidCatalog || credentials.domain.isEmpty()
-        || credentials.username.isEmpty()
-        || (credentials.password.isEmpty() && credentials.token.isEmpty()))
+    if (_invalidCatalog || Account::validateCredentials(credentials) != Account::CredentialError::None)
         return;
-    // Keep a failed attempt visible for the user, but never accumulate stale
-    // rows across repeated add-server attempts.
-    for (const QString& id : _failedNewServers)
-        _treeModel.removePendingServer(id);
-    _failedNewServers.clear();
-    const QString serverName = QUrl(credentials.domain).host();
-    if (serverName.isEmpty()) return;
-
     auto* item = createAccount();
-    const QString requestId = item->id();
-    const QPointer<Account> guard(item);
-    _pendingNewServers.insert(requestId, item);
-    _treeModel.setPendingServer(requestId, serverName, tr("Connecting…"));
-
-    item->login(credentials, displayName,
-        [this, guard, requestId, serverName](bool accepted, const QString& duplicateId) {
-        if (!guard || _pendingNewServers.value(requestId) != guard)
-            return;
-        _pendingNewServers.remove(requestId);
-        if (accepted || !duplicateId.isEmpty()) {
-            _treeModel.removePendingServer(requestId);
-            const QString selected = accepted ? guard->id() : duplicateId;
-            if (!accepted)
-                discardUnconfiguredAccount(guard.data());
-            selectAccount(selected);
-            return;
-        }
-        _failedNewServers.insert(requestId);
-        const auto failure = guard->lastLoginFailure();
-        QString status = failure.summary.isEmpty() ? tr("Sign-in failed") : failure.summary;
-        if (!failure.details.isEmpty())
-            status += QLatin1Char('\n') + failure.details;
-        _treeModel.setPendingServer(requestId, serverName, status);
-        emit newServerLoginFailed(status);
-        discardUnconfiguredAccount(guard.data());
-    }, Account::TokenPersistence::BestEffort, false, mirrors);
+    item->login(credentials, displayName, [this, item](bool accepted, const QString&) {
+        if (accepted)
+            selectAccount(item->id());
+        else if (!item->record())
+            discardUnconfiguredAccount(item);
+    }, Account::TokenPersistence::BestEffort, mirrors);
 }
 
 bool AccountManager::confirmIdentity(Account* item, const QString& server,
                                       const QString& userId, const QString& loginName,
-                                      const QString& displayName, bool allowServerChange,
-                                      const std::optional<QStringList>& mirrors)
+                                      const QString& displayName)
 {
     if (!item || account(item->id()) != item)
         return false;
@@ -775,19 +799,7 @@ bool AccountManager::confirmIdentity(Account* item, const QString& server,
         if (!updated.resolveUnconfiguredAccount(item->id(), server, userId, loginName))
             return false;
     } else if (previous && accountIdentityKey(previous->serverBaseUrl, previous->serverUserId) != key) {
-        // Explicit reauthentication at a new endpoint may move the same
-        // remote user, never replace the account with a different user.
-        if (!allowServerChange || previous->serverUserId != userId)
-            return false;
-        for (auto& record : updated.accounts) {
-            if (record.id == item->id()) {
-                record.serverBaseUrl = server;
-                record.loginName = loginName;
-                break;
-            }
-        }
-        if (!updated.validate())
-            return false;
+        return false;
     } else if (updated.upsertAuthenticatedAccount(server, userId, loginName, displayName,
                                                    item->id()) != item->id()) {
         return false;
@@ -796,8 +808,6 @@ bool AccountManager::confirmIdentity(Account* item, const QString& server,
         if (record.id == item->id()) {
             if (!displayName.isEmpty())
                 record.name = displayName;
-            if (mirrors)
-                record.mirrors = *mirrors;
         }
     _layout = std::move(updated);
     return true;
@@ -805,8 +815,7 @@ bool AccountManager::confirmIdentity(Account* item, const QString& server,
 
 void AccountManager::sessionStarted(Account* item, const QString& previousViewId)
 {
-    const bool firstAccount = _selectedId.isEmpty();
-    if (firstAccount)
+    if (_selectedId.isEmpty())
         _selectedId = item->id();
     rebuildModel();
     _treeModel.refreshTopology();
@@ -817,7 +826,7 @@ void AccountManager::sessionStarted(Account* item, const QString& previousViewId
         emit activeViewSessionChanged();
     }
     auto* session = item->backend();
-    if (firstAccount)
+    if (_selectedId == item->id())
         emit activeBackendChanged(session);
     emit accountRegistered(session);
     emit accountConnected(item, session);
@@ -831,11 +840,12 @@ void AccountManager::rebuildModel()
         const Account* item = account(record.id);
         AccountConnectionState state = item
             ? item->state() : AccountConnectionState::Disconnected;
-        if (!record.hasConnectionIdentity())
+        if (!record.isConfigured())
             state = AccountConnectionState::SetupRequired;
-        entries.append({record.id, record.name,
-                        QUrl(record.serverBaseUrl).host(), state,
-                        item && item->backend() ? item->backend()->serverVersion() : QString()});
+        const auto failure = item ? item->lastLoginFailure() : LoginFailure{};
+        entries.append({record.id, record.name, QUrl(record.serverBaseUrl).host(), state,
+                        item && item->backend() ? item->backend()->serverVersion() : QString(),
+                        failure.summary, failure.details});
     }
     _listModel.setEntries(entries, _selectedId);
 }
