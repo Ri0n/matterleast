@@ -8389,10 +8389,19 @@ private slots:
                 checkTabPalette(tabs->tabBar(), toolbar, header, palette.color(QPalette::Base));
                 const auto strip = toolbar->grab().toImage();
                 QCOMPARE(strip.pixelColor(0, strip.height() / 2), header);
+                auto* filter = window.findChild<QLineEdit*>("sidebarChannelFilter");
+                QVERIFY(filter && filter->isVisible());
+                QVERIFY(!filter->hasFrame() && filter->isClearButtonEnabled());
+                QCOMPARE(filter->x(), 8);
+                QCOMPARE(filter->parentWidget()->width() - filter->geometry().right() - 1, 8);
+                QCOMPARE(list->mapTo(&window, QPoint()).y()
+                         - filter->mapTo(&window, QPoint(0, filter->height())).y(), 5);
+                const auto margins = filter->textMargins();
+                QCOMPARE(margins.left() > margins.right(), !filter->isRightToLeft());
                 const auto image = window.grab().toImage();
                 for (int x : {0, list->width() / 2, list->width() - 1}) {
                     const auto line = list->mapTo(&window, QPoint(x, -1));
-                    QCOMPARE(image.pixelColor(line * image.devicePixelRatio()), colors.divider);
+                    QCOMPARE(image.pixelColor(line * image.devicePixelRatio()), header);
                     const auto point = list->mapTo(&window, QPoint(x, list->height() / 2));
                     QCOMPARE(image.pixelColor(point * image.devicePixelRatio()), expected);
                 }

@@ -103,6 +103,62 @@
 
 namespace Mattermost {
 
+namespace {
+class SidebarFilterEdit final : public QLineEdit
+{
+public:
+    explicit SidebarFilterEdit(QWidget* parent) : QLineEdit(parent)
+    {
+        setFrame(false);
+        setAttribute(Qt::WA_MacShowFocusRect, false);
+        QPalette transparentBase;
+        transparentBase.setColor(QPalette::Base, Qt::transparent);
+        setPalette(transparentBase);
+        setClearButtonEnabled(true);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
+        updateInsets();
+    }
+
+protected:
+    void changeEvent(QEvent* event) override
+    {
+        QLineEdit::changeEvent(event);
+        if (event->type() == QEvent::FontChange || event->type() == QEvent::LayoutDirectionChange)
+            updateInsets();
+    }
+
+    void paintEvent(QPaintEvent* event) override
+    {
+        const auto colors = parentWidget()->palette();
+        {
+            QPainter painter(this);
+            painter.setRenderHint(QPainter::Antialiasing);
+            auto fill = colors.color(QPalette::WindowText);
+            fill.setAlpha(22);
+            painter.setBrush(fill);
+            painter.setPen(hasFocus() ? QPen(colors.color(QPalette::Highlight), 1) : QPen(Qt::NoPen));
+            painter.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 7, 7);
+
+            const int side = iconExtent();
+            const int x = isRightToLeft() ? width() - side - 8 : 8;
+            painter.drawPixmap(x, (height() - side) / 2, IconUtils::tintedSymbolicPixmap(
+                QStringLiteral(":/icons/search"), palette().color(QPalette::PlaceholderText),
+                QSize(side, side), devicePixelRatioF()));
+        }
+        QLineEdit::paintEvent(event);
+    }
+
+private:
+    int iconExtent() const { return qMax(12, fontMetrics().height() - 3); }
+
+    void updateInsets()
+    {
+        const int leading = 8 + iconExtent() + 4;
+        setTextMargins(isRightToLeft() ? 6 : leading, 0, isRightToLeft() ? leading : 6, 0);
+    }
+};
+} // namespace
+
 MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
     : QMainWindow(parent)
     , ui(std::make_unique<Ui::MainWindow>())
@@ -749,15 +805,7 @@ void MainWindow::setupChannelTabs()
     // stylesheet prevents it from inheriting the new palette correctly.
     teamToolbar->setAutoFillBackground(true);
     teamToolbar->installEventFilter(this);
-    const auto addSidebarHeader = [](QVBoxLayout* layout, QWidget* toolbar) {
-        layout->addWidget(toolbar);
-        auto* divider = new QWidget(toolbar->parentWidget());
-        divider->setFixedHeight(1);
-        divider->setBackgroundRole(QPalette::Mid);
-        divider->setAutoFillBackground(true);
-        layout->addWidget(divider);
-    };
-    addSidebarHeader(channelsLayout, teamToolbar);
+    channelsLayout->addWidget(teamToolbar);
     ui->channelList->setFrameShape(QFrame::NoFrame);
     channelsLayout->addWidget(ui->channelList, 1);
 
@@ -819,7 +867,7 @@ void MainWindow::setupChannelTabs()
     unreadFilterLayout->addWidget(favoritesButton);
     unreadFilterLayout->addWidget(_unreadMutedButton);
     unreadFilterLayout->addStretch(1);
-    addSidebarHeader(unreadLayout, unreadFilterRow);
+    unreadLayout->addWidget(unreadFilterRow);
 
     auto savedFilters = SidebarQueueSources::loadUnreadFilters();
     savedFilters.direct = MLOptions::instance()->value<bool>(UNREAD_VIEW_DIRECT, savedFilters.following);
@@ -892,19 +940,16 @@ void MainWindow::setupChannelTabs()
 	leftLayout->setContentsMargins(0, 0, 0, 0);
 	leftLayout->setSpacing(0);
 
-	sidebarFilterRow = new QWidget(leftSidebar);
-	auto* sidebarFilterLayout = new QHBoxLayout(sidebarFilterRow);
-	sidebarFilterLayout->setContentsMargins(4, 0, 4, 0);
-	sidebarFilterLayout->setSpacing(3);
-
-	sidebarFilterEdit = new QLineEdit(sidebarFilterRow);
-	sidebarFilterEdit->setObjectName(QStringLiteral("sidebarChannelFilter"));
-    sidebarFilterEdit->setClearButtonEnabled(true);
-	sidebarFilterEdit->setPlaceholderText(tr("Filter channels or contacts…"));
-	sidebarFilterEdit->setAccessibleName(tr("Filter channels or contacts"));
-
-	sidebarFilterLayout->addWidget(sidebarFilterEdit, 1);
-	sidebarFilterRow->setAutoFillBackground(true);
+    sidebarFilterRow = new QWidget(leftSidebar);
+    auto* sidebarFilterLayout = new QHBoxLayout(sidebarFilterRow);
+    sidebarFilterLayout->setContentsMargins(8, 1, 8, 5);
+    sidebarFilterEdit = new SidebarFilterEdit(sidebarFilterRow);
+    sidebarFilterEdit->setObjectName(QStringLiteral("sidebarChannelFilter"));
+    sidebarFilterEdit->setPlaceholderText(tr("Filter…"));
+    sidebarFilterEdit->setAccessibleName(tr("Filter channels or contacts"));
+    sidebarFilterEdit->setToolTip(sidebarFilterEdit->accessibleName());
+    sidebarFilterLayout->addWidget(sidebarFilterEdit, 1);
+    sidebarFilterRow->setAutoFillBackground(true);
     const auto placeFilter = [this, channelsLayout, unreadLayout] {
         auto* page = channelTabs->currentWidget();
         if (page == channelsPage || page == _unreadPage) {
@@ -921,7 +966,7 @@ void MainWindow::setupChannelTabs()
         teamToolbar->setFixedHeight(headerToolbarHeight(font));
         sidebarFilterEdit->setFont(font);
         unreadFilterRow->setFixedHeight(headerToolbarHeight(font));
-        sidebarFilterRow->setFixedHeight(conversationHeaderHeight(font) - headerToolbarHeight(font) - 1);
+        sidebarFilterRow->setFixedHeight(conversationHeaderHeight(font) - headerToolbarHeight(font));
     });
 	leftLayout->addWidget(channelTabs, 1);
 

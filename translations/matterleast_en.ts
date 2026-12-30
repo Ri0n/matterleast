@@ -5578,7 +5578,7 @@
     </message>
     <message>
         <location filename="../sources/mainwindow.cpp" line="796"/>
-        <source>Filter channels or contacts…</source>
+        <source>Filter…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

@@ -23,7 +23,8 @@ text appears on the emoji tooltip or the avatar for text-only statuses.
 The splitter stays draggable through the row, with its line starting below it.
 
 In both layouts Channels and Activity share one filter below their respective
-controls. The team selector stays on the Channels page with the strip it
+controls. The filter uses a subtle fill and a focus-only outline. Its bottom
+padding replaces the divider without shifting the list. The team selector stays on the Channels page with the strip it
 observes. The sidebar Vim outline starts below the tabs and includes the
 controls and filter, ending above the persistent footer. Conversation headers
 reserve space even without a topic. Their lower edges and Vim outlines align

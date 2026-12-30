@@ -17,7 +17,7 @@ inline int headerToolbarHeight(const QFont& font)
 
 inline int conversationHeaderHeight(const QFont& font)
 {
-    // Include the divider and leave room for the native filter frame.
+    // Align the chat divider with the bottom edge of the sidebar filter row.
     return headerToolbarHeight(font) + qMax(26, QFontMetrics(font).height() + 12) + 1;
 }
 }

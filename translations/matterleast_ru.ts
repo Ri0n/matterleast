@@ -5761,8 +5761,8 @@
     </message>
     <message>
         <location filename="../sources/mainwindow.cpp" line="796"/>
-        <source>Filter channels or contacts…</source>
-        <translation>Фильтр каналов и контактов…</translation>
+        <source>Filter…</source>
+        <translation>Фильтр…</translation>
     </message>
     <message>
         <location filename="../sources/mainwindow.cpp" line="797"/>
