@@ -5644,20 +5644,28 @@ private slots:
         area.resize(wide, 600);
         area.show();
         QTRY_VERIFY(separator->isVisible());
-        QTRY_VERIFY(topic->geometry().left() > title->geometry().right());
-        QVERIFY(topic->geometry().contains(topic->x(), title->geometry().center().y()));
-        QVERIFY(topic->width() >= topic->previewWidth());
+        QTRY_VERIFY(topic->x() > title->geometry().right()
+                    && topic->geometry().contains(topic->x(), title->geometry().center().y())
+                    && topic->width() >= topic->previewWidth());
+        QCOMPARE(separator->text(), QStringLiteral("·"));
+        const int leftGap = separator->x() + separator->contentsRect().left()
+            - title->geometry().right() - 1;
+        const int rightGap = topic->x() + topic->contentsRect().left()
+            - separator->x() - separator->contentsRect().right() - 1;
+        QVERIFY(qAbs(leftGap - rightGap) <= 1);
         const int timelineTop = area.chatLog()->y();
 
         area.resize(topic->previewWidth(), 600);
         QTRY_VERIFY(!separator->isVisible());
         QTRY_VERIFY(topic->y() > title->geometry().bottom());
-        QCOMPARE(area.chatLog()->y(), timelineTop);
+        QTRY_VERIFY(area.chatLog()->y() > timelineTop);
         area.resize(wide, 600);
         QTRY_VERIFY(separator->isVisible());
+        QTRY_COMPARE(area.chatLog()->y(), timelineTop);
         topic->setText(QString());
         QTRY_VERIFY(!separator->isVisible());
         QVERIFY(topic->isHidden());
+        QTRY_COMPARE(area.chatLog()->y(), timelineTop);
     }
 
     void delayedHeaderControlsKeepTimelinePosition()

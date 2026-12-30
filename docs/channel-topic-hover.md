@@ -11,8 +11,9 @@ These updates must keep the timeline in place even when the topic is empty.
 For channel and group headers, measure the first Markdown line at the
 normal topic font size. Place it after the title and a middle dot only when
 the entire preview fits alongside the action controls. Otherwise use the
-existing second row. Placement must not change the header height or impose
-a minimum pane width. The inline popover opens below the label, aligned
+existing second row. Inline and empty topics use a single toolbar
+height. Only a separate topic row reserves the full two-row height.
+The preview must not impose a minimum pane width. The inline popover opens below the label, aligned
 with the title, and renders the complete original Markdown including heading
 sizes. Resizing only moves the same preview widget and never resolves links
 again.

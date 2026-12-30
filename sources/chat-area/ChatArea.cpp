@@ -544,7 +544,8 @@ void ChatArea::setupHeaderUi()
         ui->titlelLayout->setAlignment(ui->titleLabel, Qt::AlignBaseline);
     }
     if (!isThread && channel.type != BackendChannel::directChannel) {
-        topicSeparator = new QLabel(QStringLiteral(" · "), ui->headerPanel);
+        topicSeparator = new QLabel(QStringLiteral("·"), ui->headerPanel);
+        topicSeparator->setAlignment(Qt::AlignCenter);
         topicSeparator->setObjectName(QStringLiteral("topicSeparator"));
         topicSeparator->setForegroundRole(QPalette::PlaceholderText);
         topicSeparator->hide();
@@ -637,12 +638,31 @@ void ChatArea::setupHeaderUi()
     refreshHeaderActionIcons();
     followInterfaceFont(this, [this](const QFont& font) {
         setFont(font);
-        ui->headerPanel->setFixedHeight(conversationHeaderHeight(font)
-            - ui->verticalLayout->contentsMargins().top() - ui->verticalLayout->spacing());
         ui->statusLabel->setFont(font);
         updateHeaderTitleFont();
         updateHeaderActionHeight();
+        if (topicSeparator) {
+            const int gap = qMax(4, QFontMetrics(font).height() / 2);
+            const int inset = ui->statusLabel->contentsMargins().left();
+            topicSeparator->setContentsMargins(gap + inset, 0, gap, 0);
+        }
+        updateHeaderHeight();
     });
+}
+
+void ChatArea::updateHeaderHeight()
+{
+    const auto font = ui->statusLabel->font();
+    const auto margins = ui->headerLayout->contentsMargins();
+    // Keep the same one-row height when the topic is cleared.
+    const int rowHeight = qMax(ui->titlelLayout->sizeHint().height(),
+                               ui->statusLabel->sizeHint().height());
+    const int height = compactHeader
+        ? qMax(headerToolbarHeight(font),
+               rowHeight + margins.top() + margins.bottom())
+        : conversationHeaderHeight(font) - ui->verticalLayout->contentsMargins().top()
+            - ui->verticalLayout->spacing();
+    ui->headerPanel->setFixedHeight(height);
 }
 
 void ChatArea::updateTopicPlacement()
@@ -660,18 +680,25 @@ void ChatArea::updateTopicPlacement()
     // Only the visible preview should respond to hover, not the blank
     // space between the text and the action buttons.
     topic->setMaximumWidth(fits ? required : QWIDGETSIZE_MAX);
-    if (fits == !topicSeparator->isHidden())
-        return;
-
-    topicSeparator->setVisible(fits);
-    if (fits) {
-        ui->topicLayout->removeWidget(topic);
-        row->insertWidget(2, topic, 1, Qt::AlignVCenter);
-    } else {
-        row->removeWidget(topic);
-        ui->topicLayout->addWidget(topic);
+    const bool wasInline = !topicSeparator->isHidden();
+    if (fits != wasInline) {
+        topicSeparator->setVisible(fits);
+        if (fits) {
+            ui->topicLayout->removeWidget(topic);
+            row->insertWidget(2, topic, 1, Qt::AlignVCenter);
+        } else {
+            row->removeWidget(topic);
+            ui->topicLayout->addWidget(topic);
+        }
+        topic->setInlineTitle(fits ? ui->titleLabel : nullptr);
     }
-    topic->setInlineTitle(fits ? ui->titleLabel : nullptr);
+
+    const bool compact = fits || topic->isHidden();
+    if (compactHeader != compact) {
+        compactHeader = compact;
+        updateHeaderHeight();
+        ui->verticalLayout->activate();
+    }
 }
 
 void ChatArea::updateHeaderActionHeight()
