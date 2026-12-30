@@ -52,7 +52,9 @@ private:
     QPointer<QWidget> _footerOwner;
     QPointer<QWidget> _toolbar;
     QPointer<QWidget> _editorViewport;
-    QPointer<QScrollArea> _preview;
+    // Child removal can reach the filter after QScrollArea's destructor.
+    QPointer<QWidget> _preview;
+    QPointer<QWidget> _previewBody;
     QPointer<QWidget> _previewToggle;
     QPointer<QWidget> _pinToggle;
     QPointer<QVBoxLayout> _dockLayout;

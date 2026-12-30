@@ -1,0 +1,82 @@
+name: Post lifetime audit
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/post-lifetime.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  lifetime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [native, sanitized]
+    env:
+      CC: clang
+      CXX: clang++
+      QT_QPA_PLATFORM: offscreen
+      QTEST_DISABLE_STACK_DUMP: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install Qt and Clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang libclang-rt-dev llvm lld \
+            cmake ninja-build pkg-config libssl-dev libhunspell-dev libxss-dev libwayland-dev \
+            qt6-base-dev qt6-tools-dev qt6-svg-dev qt6-websockets-dev libqt6sql6-sqlite \
+            qtkeychain-qt6-dev libqca-qt6-dev libqca-qt6-plugins
+          git rev-parse HEAD
+          qmake6 -query QT_VERSION
+          clang++ --version
+      - name: Build targeted production fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          flags="-O1 -gline-tables-only -fno-omit-frame-pointer -DNDEBUG"
+          if [[ "${{ matrix.mode }}" == sanitized ]]; then
+            flags+=" -fsanitize=address,undefined"
+          fi
+          cmake -S . -B build -G Ninja -DQT_6=ON -DBUILD_TESTING=ON \
+            -DBUILD_MULTIMEDIA=OFF -DMATTERLEAST_ENABLE_AI=OFF \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=$flags" \
+            -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld
+          cmake --build build --parallel 4 --target application-startup-test backend-thread-summary-test \
+            outbox-post-source-test post-author-grouping-test thread-tabs-integration-test formatting-toolbar-overlay-test sidebar-item-delegate-test
+      - name: Exercise lifetimes and measure retained bodies
+        env:
+          MATTERLEAST_PROFILE_POSTS: '1'
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=0
+        shell: bash
+        run: |
+          set -uo pipefail
+          # Ubuntu QCA loads OpenSSL providers for the process lifetime.
+          # Report the narrow loader baseline separately from application leaks.
+          echo 'leak:OSSL_PROVIDER_try_load' > "$RUNNER_TEMP/providers.lsan"
+          export LSAN_OPTIONS="suppressions=$RUNNER_TEMP/providers.lsan:print_suppressions=1"
+          failed=0
+          run_case() {
+            local executable=$1
+            shift
+            # Gather all UBSan diagnostics in one run, still fail on the first report.
+            timeout 180s "build/tests/$executable" "$@" 2>&1 | tee case.log || failed=1
+            if grep -q 'runtime error:' case.log; then failed=1; fi
+          }
+          run_case application-startup-test retainedPostLeaseDoesNotAffectReplacementWithSameId
+          run_case backend-thread-summary-test
+          run_case outbox-post-source-test confirmationIsOneReplacementNotInsertRemoveOrLayout confirmedOwnPostEchoDoesNotAdvanceNextPending
+          run_case post-author-grouping-test pinnedCollectionKeepsSnapshotAliveDuringRefresh widgetKeepsSnapshotLeaseUntilDeferredDelete
+          run_case post-author-grouping-test repeatedHistoryAndCollectionRelease
+          run_case formatting-toolbar-overlay-test previewExpandsUpwardAndTracksGrowingEditor
+          run_case sidebar-item-delegate-test viewTeardownWithInstalledDelegate
+          run_case thread-tabs-integration-test replacingDockRetainsConfirmedPartialThreadHistory permanentWindowSurvivesAccountDetachAndViewSwitch
+          exit "$failed"

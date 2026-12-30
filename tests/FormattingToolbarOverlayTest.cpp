@@ -260,6 +260,12 @@ private slots:
         QApplication::processEvents();
         QVERIFY(!preview->isVisible());
         QCOMPARE(overlay.panel()->height(), collapsedHeight);
+
+        // The overlay still observes the body as its layout is destroyed.
+        overlay.setPreviewVisible(true);
+        delete preview;
+        QApplication::processEvents();
+        QTRY_COMPARE(overlay.panel()->height(), collapsedHeight);
     }
 
     void focusTransitionsDoNotResizeChatViewport()

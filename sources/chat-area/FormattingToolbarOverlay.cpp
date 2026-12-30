@@ -148,6 +148,7 @@ void FormattingToolbarOverlay::installPreview(QScrollArea& preview,
     }
 
     _preview = &preview;
+    _previewBody = preview.widget();
     _previewToggle = &toggleButton;
     preview.setParent(_panel);
     preview.hide();
@@ -156,7 +157,7 @@ void FormattingToolbarOverlay::installPreview(QScrollArea& preview,
     _toolbarRow->addWidget(&toggleButton, 0, Qt::AlignTop);
     toggleButton.show();
     preview.installEventFilter(this);
-    preview.widget()->installEventFilter(this);
+    if (_previewBody) _previewBody->installEventFilter(this);
     toggleButton.installEventFilter(this);
     scheduleGeometryRefresh();
 }
@@ -341,8 +342,7 @@ bool FormattingToolbarOverlay::eventFilter(QObject* watched, QEvent* event)
         // Position after the whole footer (including staged attachments) has
         // settled rather than reacting to an intermediate editor geometry.
         scheduleGeometryRefresh();
-    } else if (_preview && watched == _preview->widget()
-               && type == QEvent::LayoutRequest) {
+    } else if (type == QEvent::LayoutRequest && watched == _previewBody) {
         scheduleGeometryRefresh();
     } else if ((watched == _toolbar || watched == _previewToggle || watched == _pinToggle)
                && (type == QEvent::LayoutRequest || type == QEvent::FontChange
@@ -422,10 +422,10 @@ void FormattingToolbarOverlay::refreshGeometry()
         _previewToggle ? _previewToggle->height() : 0,
         _pinToggle ? _pinToggle->height() : 0});
     int previewHeight = 0;
-    if (_previewVisible && _preview) {
+    if (_previewVisible && _preview && _previewBody) {
         const int available = std::max(0, footerTop
             - controlsHeight - _panelLayout->spacing() - 4);
-        previewHeight = std::min({_preview->widget()->minimumSizeHint().height(),
+        previewHeight = std::min({_previewBody->minimumSizeHint().height(),
                                   280, _host->height() / 3, available});
         if (_preview->minimumHeight() != previewHeight
             || _preview->maximumHeight() != previewHeight) {

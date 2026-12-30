@@ -1,5 +1,8 @@
 #include "navigation/AppNavigationService.h"
 #include "backend/LocalMessageCrypto.h"
+#include <algorithm>
+#include <QElapsedTimer>
+#include <QFile>
 #include <QStandardPaths>
 #include <QMenu>
 #include <QTimer>
@@ -38,6 +41,7 @@
 #include "backend/emoji/EmojiRegistry.h"
 #include "channel-tree/SidebarTreeView.h"
 #include "chat-area/ChatLogWidget.h"
+#include "chat-area/ThreadPostSource.h"
 #include "chat-area/outgoing-post/MessageTextEditWidget.h"
 #include "post-collection/PostCollectionView.h"
 #include "backend/DraftService.h"
@@ -1533,6 +1537,92 @@ private slots:
         QTest::keyClick(&view, Qt::Key_D);
         QVERIFY(removed);
         QVERIFY(!account.drafts().findDraftByKey(key, draft));
+    }
+
+    void repeatedHistoryAndCollectionRelease()
+    {
+        const bool profile = qEnvironmentVariableIsSet("MATTERLEAST_PROFILE_POSTS");
+        const int cycles = profile ? 12 : 2;
+        const int count = profile ? 2048 : 128;
+        constexpr int replies = 64;
+        AccountManager manager;
+        auto* account = manager.createAccount();
+        auto& storage = *account->storage();
+        QVERIFY(storage.addUser({{"id", "author"}, {"username", "author"}}, true));
+        auto* channel = storage.addGroupChannel({{"id", "room"}, {"type", "G"}});
+        QVERIFY(channel);
+        PostCollectionView collection(*account, PostCollectionView::Mode::Pinned);
+        collection.resize(640, 480);
+        collection.show();
+        QVector<std::weak_ptr<BackendPost>> bodies;
+        bodies.reserve(count + 1);
+        QElapsedTimer clock;
+        clock.start();
+        const auto sample = [&](int cycle, const char* phase) {
+            const auto live = std::count_if(bodies.cbegin(), bodies.cend(),
+                [](const auto& body) { return !body.expired(); });
+            if (profile) {
+                QFile status(QStringLiteral("/proc/self/status"));
+                qint64 rssKiB = -1;
+                if (status.open(QIODevice::ReadOnly)) {
+                    for (const auto& line : status.readAll().split('\n'))
+                        if (line.startsWith("VmRSS:"))
+                            rssKiB = line.simplified().split(' ').value(1).toLongLong();
+                }
+                qInfo() << "POST_MEMORY" << cycle << phase << "live" << live
+                        << "rssKiB" << rssKiB << "elapsedMs" << clock.elapsed();
+            }
+            return int(live);
+        };
+        const auto id = [](int i) { return QStringLiteral("post-%1").arg(i); };
+        // Reuse identities so growth from new logical rows cannot mask body retention.
+        for (int cycle = 1; cycle <= cycles; ++cycle) {
+            QCOMPARE(sample(cycle, "before"), 0);
+            QJsonObject pinned;
+            for (int i = 0; i < count; ++i) {
+                const QJsonObject raw{{"id", id(i)}, {"channel_id", channel->id},
+                    {"user_id", "author"}, {"create_at", 1000 + i},
+                    {"root_id", i > 0 && i <= replies ? id(0) : QString()},
+                    {"reply_count", i == 0 ? replies : 0},
+                    {"last_reply_at", i == 0 ? 1000 + replies : 0},
+                    {"message", QString(512, QLatin1Char('x')) + QString::number(i)}};
+                auto* body = channel->addPost(raw);
+                QVERIFY(body);
+                bodies.append(body->weak_from_this());
+                if (i == 0) pinned = raw;
+            }
+            auto* root = channel->postIdToPost.value(id(0));
+            QVERIFY(root);
+            auto lease = account->posts().leasePost(*root);
+            QVERIFY(lease);
+            {
+                ThreadPostSource thread(account->posts(), *channel, root->id);
+                QCOMPARE(thread.itemCount(), replies + 1);
+                QCOMPARE(thread.postIdAt(replies), id(replies));
+                channel->addPinnedPosts(QJsonArray{root->id}, QJsonObject{{root->id, pinned}});
+                bodies.append(channel->pinnedPosts.front());
+                collection.activatePinned(*channel);
+                QTRY_VERIFY(collection.findChild<PostWidget*>());
+                QCOMPARE(sample(cycle, "loaded"), count + 1);
+                channel->addPinnedPosts({}, {});
+                collection.activatePinned(*channel);
+                QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+                QVERIFY(bodies.last().expired());
+            }
+            for (int i = 1; i < count; ++i)
+                QVERIFY(channel->evictPostBody(id(i)));
+            QVERIFY(!channel->evictPostBody(id(0)));
+            QCOMPARE(sample(cycle, "leased"), 1);
+            lease.reset();
+            QVERIFY(channel->evictPostBody(id(0)));
+            QVERIFY(channel->postIdToPost.isEmpty());
+            QCOMPARE(sample(cycle, "evicted"), 0);
+            // weak_ptr keeps make_shared's allocation until the observer is gone.
+            bodies.clear();
+            QCoreApplication::processEvents();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            QCOMPARE(sample(cycle, "released"), 0);
+        }
     }
 
     void pinnedCollectionKeepsSnapshotAliveDuringRefresh()

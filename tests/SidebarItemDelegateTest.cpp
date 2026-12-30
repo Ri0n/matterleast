@@ -92,6 +92,22 @@ private:
     }
 
 private slots:
+    void viewTeardownWithInstalledDelegate()
+    {
+        QStandardItemModel model;
+        model.appendRow(new QStandardItem(QStringLiteral("entry")));
+        auto* view = new QListView;
+        view->setModel(&model);
+        QPointer<ChannelItemDelegate> delegate = new ChannelItemDelegate(view);
+        view->setItemDelegate(delegate.data());
+        view->show();
+        QApplication::processEvents();
+        delete view;
+        QVERIFY(delegate.isNull());
+        model.clear();
+        QApplication::processEvents();
+    }
+
     void aliasUnderlineClearsDescenders()
     {
         AliasLabel label;
