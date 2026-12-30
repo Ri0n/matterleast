@@ -192,6 +192,7 @@ ActiveDirectory::ActiveDirectory(Backend& session, const QString& account, const
     source = settings->value<int>(key + "/source", int(DirectoryPolicy::Automatic));
     format = settings->value<int>(key + "/format", int(DirectoryPolicy::GivenFirst));
     session.getStorage().directory_ = this;
+    observeCredentials();
     QTimer::singleShot(0, this, &ActiveDirectory::autoConnect);
     timer.setSingleShot(true);
     connect(&timer, &QTimer::timeout, this, &ActiveDirectory::flush);
@@ -218,6 +219,7 @@ void ActiveDirectory::syncProvider()
     auto* current = activeProvider();
     if (key.isEmpty() || current == provider) return;
     provider = current;
+    observeCredentials();
     providerId = current ? PluginManager::instance()->enabledPluginId(current) : QString();
     reset();
     if (provider) {
@@ -227,6 +229,30 @@ void ActiveDirectory::syncProvider()
     } else {
         emit checked(tr("The directory plugin is unavailable."));
     }
+}
+
+void ActiveDirectory::observeCredentials()
+{
+    disconnect(credentialConnection);
+    // Optional QObject signal keeps existing directory providers ABI-compatible.
+    if (provider && provider->metaObject()->indexOfSignal("credentialsAvailable(QString,QString)") >= 0)
+        credentialConnection = connect(provider, SIGNAL(credentialsAvailable(QString,QString)),
+                                       this, SLOT(credentialsAvailable(QString,QString)));
+}
+
+void ActiveDirectory::credentialsAvailable(const QString& domain, const QString& login)
+{
+    if (key.isEmpty() || !provider) return;
+    if (!enabled()) {
+        const auto* user = static_cast<Backend*>(parent())->getStorage().loginUser;
+        if (user && !user->username.compare(login, Qt::CaseInsensitive)) autoConnect();
+        return;
+    }
+    if (domain != realm) return;
+    // Resume previously throttled work. Views request only missing or stale names.
+    nextBatch = 0;
+    if (!busy && (!pending.isEmpty() || !profiles.isEmpty())) timer.start(1);
+    emit changed();
 }
 
 void ActiveDirectory::reset()

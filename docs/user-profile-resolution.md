@@ -87,3 +87,15 @@ to given name then surname. Explicit format choices and arbitrary display names
 are preserved. Local labels must never overwrite server fields. Use
 serverDisplayName() or serverAuthorName() for wire text, logs and external
 exports. Group titles are projected separately from the stored channel label.
+
+### Kerberos tickets after login
+
+The Linux OpenLDAP plugin monitors the default Kerberos cache once per plugin,
+independently of account count. FILE changes and optional krb5-auth-dialog
+session bus signals are hints. A local worker check every minute also covers
+KCM, KEYRING and missed events. Only a new valid TGT identity or lifetime
+triggers the optional credentialsAvailable(domain, login) signal. No ticket
+material crosses the plugin boundary. An expired ticket leaves cached names
+intact. A matching account can retry automatic activation, while an already
+configured domain resumes stale lookups without bypassing name lifetimes.
+Explicitly disconnected accounts ignore the event.

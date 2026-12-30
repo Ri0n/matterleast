@@ -6,6 +6,9 @@
 #include <QRunnable>
 #include <QThreadPool>
 #include <memory>
+#ifdef Q_OS_LINUX
+#include "TicketMonitor.h"
+#endif
 
 class DirectoryPlugin final : public QObject, public MatterLeast::PluginApi::PluginInterface,
                              public MatterLeast::PluginApi::DirectoryProviderInterface {
@@ -18,6 +21,10 @@ public:
         if (delivery) return true;
         pool.setMaxThreadCount(1);
         delivery = std::make_unique<QObject>();
+#ifdef Q_OS_LINUX
+        auto* monitor = new TicketMonitor(pool, delivery.get());
+        connect(monitor, &TicketMonitor::available, this, &DirectoryPlugin::credentialsAvailable);
+#endif
         return true;
     }
 
@@ -41,6 +48,11 @@ public:
             return DirectoryClient::lookup(args, canceled);
         });
     }
+
+#ifdef Q_OS_LINUX
+signals:
+    void credentialsAvailable(const QString& domain, const QString& login);
+#endif
 
 private:
     template<class Work>

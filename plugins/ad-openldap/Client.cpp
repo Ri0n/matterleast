@@ -67,10 +67,13 @@ struct Ticket {
         if (cache) krb5_cc_close(context, cache);
         if (context) krb5_free_context(context);
     }
-    bool current(std::string& domain, std::string& user)
+    bool current(std::string& domain, std::string& user, TicketInfo* info = nullptr)
     {
-        if (krb5_init_context(&context) || krb5_cc_default(context, &cache)
-            || krb5_cc_get_principal(context, cache, &principal)
+        if (krb5_init_context(&context) || krb5_cc_default(context, &cache)) return false;
+        // A FILE cache can be resolved before the first kinit creates it.
+        if (info && std::string(krb5_cc_get_type(context, cache)) == "FILE")
+            info->file = krb5_cc_get_name(context, cache);
+        if (krb5_cc_get_principal(context, cache, &principal)
             || krb5_princ_size(context, principal) != 1) return false;
         const auto* realm = krb5_princ_realm(context, principal);
         const auto* name = krb5_princ_component(context, principal, 0);
@@ -90,6 +93,10 @@ struct Ticket {
         krb5_timestamp now = 0;
         const bool valid = !krb5_timeofday(context, &now) && found.times.endtime > now
             && found.times.starttime <= now && !(found.ticket_flags & TKT_FLG_INVALID);
+        if (valid && info) {
+            info->start = found.times.starttime;
+            info->end = found.times.endtime;
+        }
         krb5_free_cred_contents(context, &found);
         return valid;
     }
@@ -184,10 +191,11 @@ std::string attribute(LDAP* ld, LDAPMessage* entry, const std::string& field)
 }
 }
 
-bool currentTicket(std::string& domain, std::string& user)
+bool currentTicket(std::string& domain, std::string& user, TicketInfo* info)
 {
+    if (info) *info = {};
     Ticket ticket;
-    return ticket.current(domain, user);
+    return ticket.current(domain, user, info);
 }
 
 bool controller(const std::string& host, const std::string& domain)

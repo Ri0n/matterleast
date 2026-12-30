@@ -59,6 +59,9 @@ signals:
 private:
     friend class AccountTestSession;
     void syncProvider();
+    void observeCredentials();
+    QMetaObject::Connection credentialConnection;
+    Q_SLOT void credentialsAvailable(const QString& domain, const QString& login);
     void autoConnect();
     void probe(const QString& expectedLogin);
     bool canAutoConnect() const;

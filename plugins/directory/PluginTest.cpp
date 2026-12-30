@@ -31,6 +31,9 @@ int main(int argc, char** argv)
         auto* plugin = qobject_cast<MatterLeast::PluginApi::PluginInterface*>(object);
         auto* directory = qobject_cast<MatterLeast::PluginApi::DirectoryProviderInterface*>(object);
         if (!plugin || !directory || !plugin->enable()) return 2;
+#ifdef Q_OS_LINUX
+        if (object->metaObject()->indexOfSignal("credentialsAvailable(QString,QString)") < 0) return 8;
+#endif
         Reply local;
         QTimer::singleShot(5000, &local.loop, &QEventLoop::quit);
         directory->localIdentity(&local);
