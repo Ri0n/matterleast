@@ -115,7 +115,7 @@ void QuotedReplyController::insertSelection(const BackendPost& post, const QStri
     if (!editor || editor->isReadOnly()
         || editor->property(EditingPostProperty).toBool() || post.isDeleted)
         return;
-    const auto quote = QuotedReplyFormat::buildSelection(post.id, post.getDisplayAuthorName(), selection);
+    const auto quote = QuotedReplyFormat::buildSelection(post.id, post.serverAuthorName(), selection);
     QTextCursor cursor = editor->textCursor();
     const auto edit = QuotedReplyFormat::insertSelection(editor->toPlainText(), cursor.selectionEnd(), quote);
     if (edit.cursor < 0)

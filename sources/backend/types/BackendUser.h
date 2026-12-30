@@ -45,6 +45,7 @@ struct BackendUserPreferences {
 	QString	value;
 };
 
+class Storage;
 class BackendUser: public QObject {
 	Q_OBJECT
 public:
@@ -62,8 +63,13 @@ signals:
 	void onStatusChanged ();
     void onCustomStatusChanged();
 public:
-	QString getDisplayName () const;
-	void updateFrom (const BackendUser& other, QString& resultString);
+    // Display only. Bulk filtering reads cached names without scheduling lookups.
+    QString getDisplayName(bool request = true) const;
+    QString serverDisplayName() const;
+    void updateFrom(const BackendUser& other, QString& resultString);
+private:
+    friend class Storage;
+    const Storage* ownerStorage = nullptr;
 public:
 	QString 			id;
 	AvatarData			avatar;

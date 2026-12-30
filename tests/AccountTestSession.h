@@ -63,6 +63,14 @@ public:
     }
 
 #ifdef MATTERLEAST_HAS_DIRECTORY
+    static void simulateDirectoryProbe(ActiveDirectory& directory, const QString& login)
+    {
+        ActiveDirectory::Entry entry;
+        entry.login = login;
+        entry.personal = QStringLiteral("Фамилия Имя Отчество");
+        directory.acceptProbe(QStringLiteral("user-a"), QStringLiteral("test.invalid"), entry);
+    }
+
     static bool directoryRequestPending(const ActiveDirectory& directory, const QString& login)
     {
         return directory.pending.contains(login);

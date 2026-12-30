@@ -895,7 +895,7 @@ QString NavigationUiController::tabTitle(const Location& location) const
     QString title = location.channelId;
     if (auto* account = window.navigationAccount(location.accountId)) {
         if (auto* channel = account->storage()->getChannelById(location.channelId)) {
-            title = channel->display_name.trimmed();
+            title = channel->localDisplayName().trimmed();
             if (title.isEmpty()) {
                 title = channel->name.trimmed();
             }

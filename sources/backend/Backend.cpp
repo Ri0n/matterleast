@@ -1510,11 +1510,11 @@ void Backend::retrieveTeamMember (BackendTeam& team, const BackendUser& user)
 	RequestTrackerEntry trackedEntry (RequestTrackerID::teamMember, &team, &user);
 
 	if (requestTracker.hasEntry (trackedEntry)) {
-		LOG_DEBUG ("retrieveTeamMember for team '" << team.name << "', user '" << user.getDisplayName() << "': skipped because of existing request");
+		LOG_DEBUG ("retrieveTeamMember for team '" << team.name << "', user '" << user.serverDisplayName() << "': skipped because of existing request");
 		return;
 	}
 
-	LOG_DEBUG ("retrieveTeamMember for team '" << team.name << "', user '" << user.getDisplayName() << "'");
+	LOG_DEBUG ("retrieveTeamMember for team '" << team.name << "', user '" << user.serverDisplayName() << "'");
 
 	requestTracker.addEntry (trackedEntry);
 
@@ -1812,11 +1812,11 @@ void Backend::retrieveChannelMember (BackendChannel& channel, const BackendUser&
 	RequestTrackerEntry trackedEntry (RequestTrackerID::channelMember, &channel, &user);
 
 	if (requestTracker.hasEntry (trackedEntry)) {
-		LOG_DEBUG ("retrieveChannelMember for channel '" << channel.name << "', user '" << user.getDisplayName() << "': skipped because of existing request");
+		LOG_DEBUG ("retrieveChannelMember for channel '" << channel.name << "', user '" << user.serverDisplayName() << "': skipped because of existing request");
 		return;
 	}
 
-	LOG_DEBUG ("retrieveChannelMember for channel '" << channel.name << "', user '" << user.getDisplayName() << "'");
+	LOG_DEBUG ("retrieveChannelMember for channel '" << channel.name << "', user '" << user.serverDisplayName() << "'");
 
 	requestTracker.addEntry (trackedEntry);
 

@@ -814,7 +814,7 @@ void PostCollectionView::refreshDrafts()
         return;
     const QVector<DraftEntry> drafts = _account->drafts().drafts();
     const BackendUser& currentUser = *_account->storage()->loginUser;
-    const QString senderName = currentUser.getDisplayName();
+    const QString senderName = currentUser.serverDisplayName();
 
     const auto syntheticId = [](const DraftEntry& draft) {
         QString id = QStringLiteral("_draft:") + draft.channelId
@@ -1051,7 +1051,7 @@ void PostCollectionView::configureSearchCompletions()
                 || channel->type == BackendChannel::privateChannel;
             const QString canonical = namedChannel && !channel->name.isEmpty()
                 ? channel->name : channel->id;
-            QString display = channel->display_name.trimmed();
+            QString display = channel->localDisplayName(false).trimmed();
             if (display.isEmpty()) {
                 display = !channel->name.isEmpty() ? channel->name : canonical;
             }
@@ -1284,17 +1284,17 @@ QWidget* PostCollectionView::createRow(int index, QWidget* parent)
                     originGuard->setText(user->getDisplayName());
                 });
         } else if (session_ && channel->type == BackendChannel::groupChannel
-                   && channel->display_name.isEmpty()) {
+                   && channel->localDisplayName().isEmpty()) {
             const auto originGuard = QPointer(jump);
             QPointer<BackendChannel> channelGuard(channel);
             UserProfileService::instance(*session_).ensureGroupChannelMembers(
                 *channel,
                 [originGuard, channelGuard] {
                     if (!originGuard || !channelGuard
-                        || channelGuard->display_name.isEmpty()) {
+                        || channelGuard->localDisplayName().isEmpty()) {
                         return;
                     }
-                    originGuard->setText(channelGuard->display_name);
+                    originGuard->setText(channelGuard->localDisplayName());
                 });
         }
     }
@@ -1403,12 +1403,12 @@ QString PostCollectionView::originLabel(const BackendPost& post) const
                 label = tr("Direct message");
             }
         } else if (channel->type == BackendChannel::groupChannel) {
-            label = channel->display_name;
+            label = channel->localDisplayName();
             if (label.isEmpty()) {
                 label = tr("Group message");
             }
         } else {
-            label = channel->display_name;
+            label = channel->localDisplayName();
             if (label.isEmpty()) {
                 label = channel->name;
             }

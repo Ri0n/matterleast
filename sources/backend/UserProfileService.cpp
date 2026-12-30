@@ -480,9 +480,10 @@ void UserProfileService::flushStatuses()
 
 bool UserProfileService::matchesUserSearch(const BackendUser& user, const QString& term)
 {
-    const auto display = user.getDisplayName();
+    const auto display = user.getDisplayName(false);
     for (const auto& spelling : PersonSearch::local(term)) {
         if (spelling.isEmpty() || display.contains(spelling, Qt::CaseInsensitive)
+            || user.serverDisplayName().contains(spelling, Qt::CaseInsensitive)
             || user.username.contains(spelling, Qt::CaseInsensitive)
             || user.nickname.contains(spelling, Qt::CaseInsensitive)
             || user.email.contains(spelling, Qt::CaseInsensitive)) return true;

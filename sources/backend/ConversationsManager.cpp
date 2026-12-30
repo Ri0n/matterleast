@@ -751,7 +751,7 @@ void ConversationsManager::resolveNotificationChannelName(const QString& id)
     if (!backend || !httpConnector || currentUserId().isEmpty()) return;
     const auto resolvePeer = [this, remember](const QString& peer) {
         UserProfileService::instance(*backend).ensureUser(peer, [remember](const BackendUser* user) {
-            if (user) remember(user->getDisplayName());
+            if (user) remember(user->serverDisplayName());
         });
     };
     if (const auto* channel = storage_.getChannelById(id)) {
@@ -965,7 +965,7 @@ QStringList ConversationsManager::visibleDirectConversationIds(const BackendChan
                 ? storage.getUserById(channel->name) : nullptr;
             if (!matchesConversationSearch(
                     _conversationSearchTerm, channel->display_name,
-                    user ? user->getDisplayName() : QString(),
+                    user ? user->getDisplayName(false) : QString(),
                     user ? user->username : QString(),
                     user ? user->email : QString()))
                 return;
@@ -1031,7 +1031,7 @@ QStringList ConversationsManager::visibleChannelIds(const SidebarCategory& categ
             ? storage_.getUserById(channel->name) : nullptr;
         return matchesConversationSearch(
             _conversationSearchTerm, channel->display_name,
-            user ? user->getDisplayName() : QString(),
+            user ? user->getDisplayName(false) : QString(),
             user ? user->username : QString(),
             user ? user->email : QString());
     };
@@ -1178,7 +1178,7 @@ QStringList ConversationsManager::visibleChannelIds(const SidebarCategory& categ
                 const BackendUser* peer =
                     storage_.getUserById(channel->name);
                 if (peer) {
-                    return peer->getDisplayName();
+                    return peer->getDisplayName(false);
                 }
             }
             return channel->display_name.isEmpty()

@@ -25,6 +25,7 @@
 #pragma once
 
 #include <QMap>
+#include <QPointer>
 #include <QSet>
 #include <QJsonArray>
 #include <map>
@@ -39,6 +40,7 @@
 namespace Mattermost {
 
 class NetworkSessionContext;
+class ActiveDirectory;
 
 class Storage {
 public:
@@ -46,6 +48,7 @@ public:
     QString serverEndpoint() const;
     int maxPostSize() const { return maxPostSize_; }
     AttachmentUploadLimits attachmentLimits() const { return attachmentLimits_; }
+    QString directoryName(const QString& id, const QString& username, bool request = true) const;
     void applyClientLimits(const QJsonObject& config);
     // Preserve the server identity after the transport session is retired.
     void attachSession(const NetworkSessionContext* session);
@@ -129,6 +132,8 @@ public:
 	uint32_t							totalUsersCount;
 	uint32_t							knownActiveUsersCount;
 private:
+    friend class ActiveDirectory;
+    QPointer<ActiveDirectory> directory_;
     const NetworkSessionContext* session_;
     QString detachedEndpoint_;
     int maxPostSize_ = PostLengthPolicy::FallbackMaxPostSize;

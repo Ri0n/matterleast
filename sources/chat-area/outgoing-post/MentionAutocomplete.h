@@ -62,7 +62,7 @@ private:
     QString _trigger;
     QString _query;
     quint64 _generation = 0;
-    QMetaObject::Connection _groupsConnection;
+    QMetaObject::Connection _groupsConnection, _directoryConnection;
     QVector<UserAutocompleteProfile> _remoteInChannel;
     QVector<UserAutocompleteProfile> _remoteOutOfChannel;
     QVector<MentionGroup> _remoteGroups;

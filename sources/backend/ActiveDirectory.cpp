@@ -1,6 +1,7 @@
 #include "ActiveDirectory.h"
 #ifdef MATTERLEAST_HAS_DIRECTORY
 #include "Backend.h"
+#include "Storage.h"
 #include "types/BackendUser.h"
 #include "DirectoryPolicy.h"
 #include "options/MLOptions.h"
@@ -189,7 +190,9 @@ ActiveDirectory::ActiveDirectory(Backend& session, const QString& account, const
     allowSearch = settings->value<bool>(key + "/search");
     allowMail = settings->value<bool>(key + "/mail");
     source = settings->value<int>(key + "/source", int(DirectoryPolicy::Automatic));
-    format = settings->value<int>(key + "/format", int(DirectoryPolicy::Full));
+    format = settings->value<int>(key + "/format", int(DirectoryPolicy::GivenFirst));
+    session.getStorage().directory_ = this;
+    QTimer::singleShot(0, this, &ActiveDirectory::autoConnect);
     timer.setSingleShot(true);
     connect(&timer, &QTimer::timeout, this, &ActiveDirectory::flush);
     connect(&session, &Backend::sessionEnding, this, [this] {
@@ -219,6 +222,7 @@ void ActiveDirectory::syncProvider()
     reset();
     if (provider) {
         realm = MLOptions::instance()->value<QString>(key + "/domain");
+        autoConnect();
         emit changed();
     } else {
         emit checked(tr("The directory plugin is unavailable."));
@@ -297,8 +301,29 @@ void ActiveDirectory::setConnected(bool enable)
         emit checked(tr("Active Directory is off."));
         return;
     }
-    run(this, canceled, {}, {}, false, false, [=](Result result) {
+    probe({});
+}
+
+bool ActiveDirectory::canAutoConnect() const
+{
+    // An explicitly empty domain is a saved opt-out. A failed automatic
+    // probe leaves the setting absent so the next login can try again.
+    return !key.isEmpty() && !enabled() && !MLOptions::instance()->contains(key + "/domain");
+}
+
+void ActiveDirectory::autoConnect()
+{
+    if (!provider || !canAutoConnect()) return;
+    const auto* user = static_cast<Backend*>(parent())->getStorage().loginUser;
+    if (user && DirectoryPolicy::validLogin(user->username))
+        probe(user->username.toLower());
+}
+
+void ActiveDirectory::probe(const QString& expectedLogin)
+{
+    run(this, canceled, {}, {}, false, false, [this, expectedLogin](Result result) {
         if (result.domain.isEmpty()) {
+            if (!expectedLogin.isEmpty()) return;
 #ifdef Q_OS_LINUX
             emit checked(tr("Cannot verify Active Directory. Check your Kerberos ticket, domain DNS and LDAPS certificate."));
 #else
@@ -306,12 +331,29 @@ void ActiveDirectory::setConnected(bool enable)
 #endif
             return;
         }
-        realm = result.domain;
-        self = result.rows.first();
-        MLOptions::instance()->setValue(key + "/domain", realm);
-        emit changed();
-        emit checked(tr("Connected to %1 as %2").arg(realm, result.rows.first().login));
+        acceptProbe(expectedLogin, result.domain, result.rows.first());
     });
+}
+
+void ActiveDirectory::acceptProbe(const QString& expectedLogin, const QString& domain, const Entry& entry)
+{
+    if (!expectedLogin.isEmpty() && (!canAutoConnect() || entry.login != expectedLogin)) return;
+    realm = domain;
+    self = entry;
+    self.expires = now() + ProfileLifetime;
+    cache.insert(self.login, new Entry(self));
+    MLOptions::instance()->setValue(key + "/domain", realm);
+    emit changed();
+    emit checked(tr("Connected to %1 as %2").arg(realm, self.login));
+}
+
+QString ActiveDirectory::displayName(const BackendUser& user, bool requestName)
+{
+    if (!enabled() || user.delete_at) return {};
+    if (user.cachedSidebarProfile) return name(user.username);
+    const auto login = loginFor(user);
+    if (requestName) request(login);
+    return name(login);
 }
 
 QString ActiveDirectory::loginFor(const BackendUser& user) const
@@ -375,7 +417,7 @@ QString ActiveDirectory::provisionalName(const QJsonObject& snapshot, const QStr
     const auto entry = readName(login, snapshot.value("names").toObject().value(login).toObject(), now());
     return DirectoryPolicy::formatName(entry.personal, entry.display, entry.common,
         settings->value<int>(key + "/source", int(DirectoryPolicy::Automatic)),
-        settings->value<int>(key + "/format", int(DirectoryPolicy::Full)));
+        settings->value<int>(key + "/format", int(DirectoryPolicy::GivenFirst)));
 }
 
 DirectoryPolicy::Profile ActiveDirectory::profile(const BackendUser& user) const

@@ -23,6 +23,7 @@
 #include <QUrl>
 
 #include "Backend.h"
+#include "Storage.h"
 #include "HttpResponseCallback.h"
 #include "NetworkRequest.h"
 #include "QByteArrayCreator.h"
@@ -561,7 +562,8 @@ void MentionGroupService::retrieveMembersPage(const QString& groupId, int page,
                     continue;
                 seen.insert(member.id);
                 member.username = object.value(QStringLiteral("username")).toString();
-                member.displayName = displayName(object);
+                member.displayName = backend.getStorage().directoryName(member.id, member.username);
+                if (member.displayName.isEmpty()) member.displayName = displayName(object);
                 members.push_back(std::move(member));
             }
             if (array.size() >= GroupMembersPerPage) {

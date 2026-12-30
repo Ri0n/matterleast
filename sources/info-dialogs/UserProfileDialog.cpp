@@ -142,6 +142,7 @@ UserProfileDialog::UserProfileDialog(Account* account,
         connect(directory, &QObject::destroyed, link, &QWidget::hide);
         const auto refresh = [this, directory, link] {
             const auto* person = model.user();
+            if (person) renderProfile(*person);
             link->setVisible(directory->enabled() && person);
             const auto login = person ? directory->loginFor(*person) : QString();
             const auto fields = person ? directory->profile(*person) : DirectoryPolicy::Profile{};
@@ -198,7 +199,7 @@ void UserProfileDialog::renderProfile(const BackendUser& user)
     } else {
         ui->avatar->clear();
     }
-    setField(ui->fullnameLabel, ui->fullnameValue, (user.first_name + QLatin1Char(' ') + user.last_name).trimmed());
+    setField(ui->fullnameLabel, ui->fullnameValue, user.getDisplayName());
     setField(ui->nicknameLabel, ui->nicknameValue, user.nickname);
     setField(ui->usernameLabel, ui->usernameValue, user.username);
     setField(ui->emailLabel, ui->emailValue, user.email);

@@ -691,7 +691,7 @@ void ChannelItemDelegate::paint(QPainter* painter,
         || index.data(SidebarItem::MentionedRole).toBool();
     const bool channel = index.data(SidebarItem::KindRole).toInt() == SidebarItem::Channel;
     const bool thread = index.data(SidebarItem::KindRole).toInt() == SidebarItem::Thread;
-    if (channel && type == BackendChannel::directChannel && directoryName) {
+    if (channel && (type == BackendChannel::directChannel || type == BackendChannel::groupChannel) && directoryName) {
         const auto local = directoryName(index);
         if (!local.isEmpty()) text = local;
     }

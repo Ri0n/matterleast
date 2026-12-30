@@ -158,7 +158,7 @@ void AccountNotifications::incomingCall(const IncomingCall& call, bool missed)
     const auto rule = owner->conversations().effectiveNotifications(call.channelId);
     if (rule.paused()) return;
     const auto* caller = source->getStorage().getUserById(call.ownerId);
-    const QString callerName = caller ? caller->getDisplayName() : channel->display_name;
+    const QString callerName = caller ? caller->getDisplayName() : channel->localDisplayName();
     if (missed) {
         // Navigate to the original post, not the expired invitation.
         emit missedCallRequested(tr("Missed call"), callerName,
@@ -339,7 +339,7 @@ void AccountNotifications::notify(Account& owner, Backend& source, BackendChanne
     } else if (channel.type == BackendChannel::directChannel) {
         title = post.getDisplayAuthorName() + " messaged you";
     } else {
-        title = post.getDisplayAuthorName() + " posted in '" + channel.display_name + "'";
+        title = post.getDisplayAuthorName() + " posted in '" + channel.localDisplayName() + "'";
     }
 
     const bool ktalk = KTalkService::supports(post);

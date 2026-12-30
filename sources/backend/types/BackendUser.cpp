@@ -23,6 +23,7 @@
  */
 
 #include "BackendUser.h"
+#include "backend/Storage.h"
 
 #include <QJsonObject>
 #include <QVariant>
@@ -58,7 +59,16 @@ BackendUser::BackendUser (const QJsonObject& jsonObject)
 
 BackendUser::~BackendUser () = default;
 
-QString BackendUser::getDisplayName () const
+QString BackendUser::getDisplayName(bool request) const
+{
+    if (ownerStorage) {
+        const auto local = ownerStorage->directoryName(id, username, request);
+        if (!local.isEmpty()) return local;
+    }
+    return serverDisplayName();
+}
+
+QString BackendUser::serverDisplayName() const
 {
 	if (!first_name.isEmpty()) {
 		if (last_name.isEmpty()) {

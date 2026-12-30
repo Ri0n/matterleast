@@ -49,6 +49,7 @@
 #include "backend/Backend.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
+#include "backend/ActiveDirectory.h"
 #include "backend/types/BackendChannelMember.h"
 #include "backend/types/BackendUser.h"
 #include "backend/types/UserCustomStatus.h"
@@ -180,6 +181,10 @@ public:
         actions->addStretch(1);
 
         if (user_) {
+#ifdef MATTERLEAST_HAS_DIRECTORY
+            if (auto* service = ActiveDirectory::forSession(account.backend()))
+                connect(service, &ActiveDirectory::changed, this, [this] { updateText(); });
+#endif
             connect(user_, &BackendUser::onAvatarChanged,
                     this, [this] { updateAvatar(); });
             connect(user_, &BackendUser::onStatusChanged,
@@ -370,7 +375,7 @@ ViewChannelMembersListDialog::~ViewChannelMembersListDialog()
 void ViewChannelMembersListDialog::setupVirtualList()
 {
     FilterListDialogConfig dialogCfg {
-        tr("Channel Members — %1").arg(channel.display_name),
+        tr("Channel Members — %1").arg(channel.localDisplayName()),
         QString(),
         tr("Filter users by name:"),
         {QDialogButtonBox::Close},

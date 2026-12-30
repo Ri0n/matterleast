@@ -3034,7 +3034,7 @@ void PostWidget::refreshDirectoryName(bool request)
 #ifdef MATTERLEAST_HAS_DIRECTORY
     if (!_account || !post.author || post.poll) return;
     const auto local = _account->directoryName(*post.author, request && session() && isVisible());
-    const auto text = local.isEmpty() ? post.getDisplayAuthorName() : local;
+    const auto text = local.isEmpty() ? post.serverAuthorName() : local;
     if (ui->authorName->text() != text) {
         ui->authorName->setText(text);
         updateBubbleWidth();

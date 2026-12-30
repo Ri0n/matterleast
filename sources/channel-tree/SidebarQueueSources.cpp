@@ -625,7 +625,7 @@ void SidebarQueueSources::reconcile(const Projection& projection)
             item.setData(SidebarItem::ChannelTypeRole,
                           channel ? channel->type : BackendChannel::publicChannel);
             if (entry.isThread()) {
-                QString title = channel ? channel->display_name : entry.channelId;
+                QString title = channel ? channel->localDisplayName() : entry.channelId;
                 if (!projection.attentionMode && (entry.synthetic || entry.unreadMentions > 0))
                     title.prepend(QStringLiteral("@ "));
                 item.setText(followingThreadLabel(title, entry.message));
@@ -636,7 +636,7 @@ void SidebarQueueSources::reconcile(const Projection& projection)
                 item.setData(Qt::ToolTipRole, followingMessageToolTip(entry.message));
                 applySidebarUserData(item, {});
             } else {
-                item.setText(channel->display_name);
+                item.setText(channel->localDisplayName());
                 item.setData(SidebarItem::KindRole, SidebarItem::Channel);
                 item.setData(SidebarItem::IdRole, channel->id);
                 item.setData(Qt::ToolTipRole, channel->getTeamAndChannelName());

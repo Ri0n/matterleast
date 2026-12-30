@@ -272,7 +272,7 @@ QJsonObject AiThreadMcpServer::serializePost(const BackendPost& post) const
         {QStringLiteral("deleted"), post.isDeleted || post.delete_at != 0},
         {QStringLiteral("root_id"), post.root_id},
         {QStringLiteral("author_id"), post.user_id},
-        {QStringLiteral("author"), post.getDisplayAuthorName()},
+        {QStringLiteral("author"), post.serverAuthorName()},
         {QStringLiteral("message"), post.message},
         {QStringLiteral("created_at"),
          QJsonValue::fromVariant(QVariant::fromValue<qlonglong>(post.create_at))},
@@ -460,7 +460,7 @@ void AiThreadMcpServer::postReply(QLocalSocket* socket, const QJsonValue& id,
         if (quoted) {
             props.insert(QString::fromLatin1(PostProps::ReplyToPostId), quoted->id);
             wireMessage.prepend(QuotedReplyFormat::buildFallback(
-                quoted->id, quoted->getDisplayAuthorName(), quoted->message,
+                quoted->id, quoted->serverAuthorName(), quoted->message,
                 !quoted->files.empty()));
         }
         // A server-side acknowledgement is required. Never return success when

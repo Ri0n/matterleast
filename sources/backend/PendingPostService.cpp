@@ -359,7 +359,7 @@ QString PendingPostService::enqueueMessage(BackendChannel& channel, const QStrin
         props.insert(PostProps::ReplyToPostId, replyToPostId);
         if (const auto* quoted = channel.postIdToPost.value(replyToPostId, nullptr)) {
             wireMessage.prepend(QuotedReplyFormat::buildFallback(
-                quoted->id, quoted->getDisplayAuthorName(), quoted->message, !quoted->files.empty()));
+                quoted->id, quoted->serverAuthorName(), quoted->message, !quoted->files.empty()));
         } else {
             qWarning() << "Quoted reply target is not materialized:" << replyToPostId;
         }
@@ -441,7 +441,7 @@ void PendingPostService::rebuildSnapshot(PendingPost& post)
         {QStringLiteral("create_at"), QJsonValue::fromVariant(post.createdAt)},
         {QStringLiteral("update_at"), QJsonValue::fromVariant(post.createdAt)},
         {QStringLiteral("user_id"), storage.loginUser ? storage.loginUser->id : QString()},
-        {QStringLiteral("_mmqt_sender_name"), storage.loginUser ? storage.loginUser->getDisplayName() : QString()},
+        {QStringLiteral("_mmqt_sender_name"), storage.loginUser ? storage.loginUser->serverDisplayName() : QString()},
     };
     post.snapshot = std::make_shared<BackendPost>(raw, storage);
     for (int i = 0; i < post.attachments.size(); ++i) {

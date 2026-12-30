@@ -77,7 +77,11 @@ public:
 	QString getChannelDescription () const;
 	QString getTeamAndChannelName ();
 	/** Rebuild a group-DM title from loaded member profiles. */
-	bool refreshGroupDisplayName();
+    bool refreshGroupDisplayName();
+    QString localDisplayName(bool request = true) const;
+private:
+    QString groupTitle(bool local, bool request) const;
+public:
 
 	QSet<const BackendUser*> getAllMembers () const;
 	void addMember (const Storage& storage, const QJsonObject& jsonObject);

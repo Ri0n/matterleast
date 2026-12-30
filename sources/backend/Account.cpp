@@ -1079,12 +1079,7 @@ QString Account::directoryName(const BackendUser& user, bool request) const
         return ActiveDirectory::provisionalName(_sidebarCache->directorySeed,
             _sidebarCache->directoryKey, user.username.toLower());
     }
-    if (!directory->enabled()) return {};
-    // Cached peers can consume an existing name, never initiate LDAP traffic.
-    if (user.cachedSidebarProfile) return directory->name(user.username);
-    const auto login = directory->loginFor(user);
-    if (request) directory->request(login);
-    return directory->name(login);
+    return directory->displayName(user, request);
 }
 #endif
 

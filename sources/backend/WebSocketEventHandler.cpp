@@ -367,7 +367,7 @@ void WebSocketEventHandler::handleEvent (const StatusChangeEvent& event)
 		return;
 	}
 
-	LOG_DEBUG ("User " << user->getDisplayName() << " is " << event.statusString);
+	LOG_DEBUG ("User " << user->serverDisplayName() << " is " << event.statusString);
 	++user->statusRevision;
 	user->status = event.statusString;
 	emit (user->onStatusChanged());
@@ -422,7 +422,7 @@ void WebSocketEventHandler::handleEvent (const UserUpdatedEvent& event)
 	} else {
 		QString updatedPropertiesString;
 		user->updateFrom (BackendUser (event.userObject), updatedPropertiesString);
-		LOG_DEBUG ("User updated: existing user " << user->getDisplayName()
+		LOG_DEBUG ("User updated: existing user " << user->serverDisplayName()
 		           << ". Modified properties:\n" << updatedPropertiesString);
 	}
 
@@ -431,7 +431,7 @@ void WebSocketEventHandler::handleEvent (const UserUpdatedEvent& event)
 	}
 
 	if (BackendChannel* directChannel = storage.getDirectChannelByUserId(user->id)) {
-		directChannel->display_name = user->getDisplayName();
+		directChannel->display_name = user->serverDisplayName();
 		emit directChannel->onUpdated();
 	}
 }
@@ -445,7 +445,7 @@ void WebSocketEventHandler::handleEvent (const UserAddedToChannelEvent& event)
 	QString channelName = channel ? channel->name : event.channelId;
 
 	BackendUser* user = storage.getUserById (event.userId);
-	QString userName = user ? user->getDisplayName() : event.userId;
+	QString userName = user ? user->serverDisplayName() : event.userId;
 
 	LOG_DEBUG ("UserAddedToChannelEvent: User " << userName << " added to channel '" << channelName << "' of team '" << teamName << "'");
 
@@ -493,7 +493,7 @@ void WebSocketEventHandler::handleEvent (const UserAddedToTeamEvent& event)
 	QString teamName = team ? team->name : event.teamId;
 
 	BackendUser* user = storage.getUserById (event.userId);
-	QString userName = user ? user->getDisplayName() : event.userId;
+	QString userName = user ? user->serverDisplayName() : event.userId;
 
 	LOG_DEBUG ("UserAddedToTeamEvent: User '" << userName << "' added to team: '" << teamName << "'");
 
@@ -520,7 +520,7 @@ void WebSocketEventHandler::handleEvent (const UserLeaveTeamEvent& event)
 	QString teamName = team ? team->name : event.teamId;
 
 	BackendUser* user = storage.getUserById (event.userId);
-	QString userName = user ? user->getDisplayName() : event.userId;
+	QString userName = user ? user->serverDisplayName() : event.userId;
 
 	LOG_DEBUG ("UserLeaveTeamEvent: User '" << userName << "' left team '" << teamName << "'");
 
@@ -556,7 +556,7 @@ void WebSocketEventHandler::handleEvent (const UserRemovedFromChannelEvent& even
 	QString channelName = channel ? channel->name : event.channelId;
 
 	BackendUser* user = storage.getUserById (event.userId);
-	QString userName = user ? user->getDisplayName() : event.userId;
+	QString userName = user ? user->serverDisplayName() : event.userId;
 
 	LOG_DEBUG ("UserRemovedFromChannelEvent: User '" << userName << "' left channel " << channelName << "'");
 

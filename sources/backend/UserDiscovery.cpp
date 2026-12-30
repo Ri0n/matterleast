@@ -78,8 +78,6 @@ bool UserDiscovery::matchesSearch(const BackendUser& user) const
 #ifdef MATTERLEAST_HAS_DIRECTORY
     if (mode == Mode::ConversationPicker && !searchTerm.isEmpty()) {
         if (directoryUsers.contains(user.id)) return true;
-        if (auto* directory = ActiveDirectory::get(&backend))
-            if (directory->name(directory->loginFor(user)).contains(searchTerm, Qt::CaseInsensitive)) return true;
     }
 #endif
     return UserProfileService::matchesUserSearch(user, searchTerm);
@@ -88,7 +86,8 @@ bool UserDiscovery::matchesSearch(const BackendUser& user) const
 bool UserDiscovery::matchesSearch(const BackendChannel& channel) const
 {
     return searchTerm.isEmpty()
-        || PersonSearch::contains(channel.display_name, searchTerm);
+        || PersonSearch::contains(channel.display_name, searchTerm)
+        || PersonSearch::contains(channel.localDisplayName(false), searchTerm);
 }
 
 void UserDiscovery::setSearchText(const QString& text)
@@ -350,7 +349,7 @@ UserDiscovery::Projection UserDiscovery::project(const QSet<QString>& selected, 
     });
 
     for (const auto* channel : std::as_const(groupChannels))
-        result.groups.push_back({channel->id, channel->display_name, participantIdsForChannel(*channel)});
+        result.groups.push_back({channel->id, channel->localDisplayName(), participantIdsForChannel(*channel)});
     return result;
 }
 

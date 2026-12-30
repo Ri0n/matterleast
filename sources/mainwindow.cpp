@@ -1266,7 +1266,7 @@ void MainWindow::applyChannelUnreadFilter(const QString& changedAccount, const Q
         if (channel && channel->type == BackendChannel::directChannel && textFilterActive) {
             if (const auto* user = context.storage->getUserById(channel->name)) {
                 matchesText = matchesText
-                    || user->getDisplayName().contains(filterText, Qt::CaseInsensitive)
+                    || user->getDisplayName(false).contains(filterText, Qt::CaseInsensitive)
                     || user->username.contains(filterText, Qt::CaseInsensitive)
                     || user->email.contains(filterText, Qt::CaseInsensitive);
             }

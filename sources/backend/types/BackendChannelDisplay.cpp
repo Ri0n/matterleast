@@ -18,10 +18,24 @@
 
 namespace Mattermost {
 
-bool BackendChannel::refreshGroupDisplayName()
+QString BackendChannel::localDisplayName(bool request) const
+{
+    if (type == directChannel) {
+        if (const auto* peer = storage.getUserById(name)) {
+            const auto local = storage.directoryName(peer->id, peer->username, request);
+            if (!local.isEmpty()) return local;
+        }
+    } else if (type == groupChannel) {
+        const auto title = groupTitle(true, request);
+        if (!title.isEmpty()) return title;
+    }
+    return display_name;
+}
+
+QString BackendChannel::groupTitle(bool local, bool request) const
 {
     if (type != groupChannel || members.isEmpty()) {
-        return false;
+        return {};
     }
 
     QStringList names;
@@ -38,20 +52,26 @@ bool BackendChannel::refreshGroupDisplayName()
             // Do not replace a complete server username list with a partial
             // display-name list. UserProfileService will call us again once all
             // channel member profiles are available.
-            return false;
+            return {};
         }
-        names.push_back(user->getDisplayName());
+        names.push_back(local ? user->getDisplayName(request) : user->serverDisplayName());
     }
 
     if (names.isEmpty()) {
-        return false;
+        return {};
     }
 
     std::sort(names.begin(), names.end(), [](const QString& lhs, const QString& rhs) {
         return lhs.compare(rhs, Qt::CaseInsensitive) < 0;
     });
 
-    const QString newDisplayName = names.join(QStringLiteral(", "));
+    return names.join(QStringLiteral(", "));
+}
+
+bool BackendChannel::refreshGroupDisplayName()
+{
+    const QString newDisplayName = groupTitle(false, false);
+    if (newDisplayName.isEmpty()) return false;
     if (newDisplayName == display_name) {
         return false;
     }

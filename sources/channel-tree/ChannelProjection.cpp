@@ -132,7 +132,7 @@ void ChannelProjection::reconcile(BackendChannel* current, const QHash<int, QStr
                 const auto* user = channel && channel->type == BackendChannel::directChannel
                     ? owner->storage()->getUserById(channel->name) : nullptr;
                 matches = matchesConversationSearch(filter, row.text(),
-                    user ? user->getDisplayName() : QString(),
+                    user ? user->getDisplayName(false) : QString(),
                     user ? user->username : QString(), user ? user->email : QString());
             }
         } else if (kind == SidebarItem::VirtualDestination) {

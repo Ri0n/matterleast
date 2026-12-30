@@ -29,8 +29,8 @@ bool canForwardPostTo(int sourceType,
 
 QString forwardChannelLabel(const BackendChannel& channel)
 {
-    const QString name = channel.display_name.isEmpty()
-        ? channel.name : channel.display_name;
+    const auto display = channel.localDisplayName(false);
+    const QString name = display.isEmpty() ? channel.name : display;
     switch (channel.type) {
     case BackendChannel::publicChannel:
         return (channel.team ? channel.team->display_name + QStringLiteral(" · ") : QString())

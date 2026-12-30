@@ -707,14 +707,16 @@ void ChatArea::bindSession(Backend* transport)
     }, Qt::QueuedConnection);
     connect(transport, &Backend::scheduledPostsAvailabilityChanged, context, [this] { refreshScheduledIndicator(); });
     if (isVisible()) setSessionViewVisible(transport, true);
-    if (channel.type == BackendChannel::directChannel) {
 #ifdef MATTERLEAST_HAS_DIRECTORY
+    if (channel.type == BackendChannel::directChannel || channel.type == BackendChannel::groupChannel) {
         if (auto* directory = ActiveDirectory::forSession(transport)) {
             connect(directory, &ActiveDirectory::changed, context, [this] {
                 if (isVisible()) refreshHeaderTitle();
             });
         }
+    }
 #endif
+    if (channel.type == BackendChannel::directChannel) {
         auto& profiles = UserProfileService::instance(*transport);
         connect(&profiles, &UserProfileService::profileResolved, context,
                 [this](const QString& id) {
@@ -819,7 +821,8 @@ void ChatArea::refreshCallButton()
 
 void ChatArea::refreshHeaderTitle(bool hovered)
 {
-    QString title = channel.display_name;
+    QString title = channel.type == BackendChannel::groupChannel
+        ? channel.localDisplayName(session() && isVisible()) : channel.display_name;
 #ifdef MATTERLEAST_HAS_DIRECTORY
     if (channel.type == BackendChannel::directChannel) {
         if (const auto* peer = account_.storage()->getUserById(channel.name)) {

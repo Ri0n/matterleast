@@ -283,6 +283,7 @@ private slots:
         auto* sample = editor.findChild<QLabel*>("workNamePreview");
         QVERIFY(source && format && sample);
         const int previous = service->nameFormat();
+        QCOMPARE(previous, int(DirectoryPolicy::GivenFirst));
         source->setCurrentIndex(source->findData(int(DirectoryPolicy::Display)));
         QVERIFY(!format->isEnabled());
         source->setCurrentIndex(source->findData(int(DirectoryPolicy::Automatic)));

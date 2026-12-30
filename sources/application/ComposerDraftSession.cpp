@@ -18,7 +18,7 @@ QString ComposerDraftSession::deliveryError(BackendChannel& channel, const QStri
     QString wire = message;
     if (!replyTo.isEmpty()) {
         if (const auto* quoted = channel.postIdToPost.value(replyTo, nullptr))
-            wire.prepend(QuotedReplyFormat::buildFallback(quoted->id, quoted->getDisplayAuthorName(),
+            wire.prepend(QuotedReplyFormat::buildFallback(quoted->id, quoted->serverAuthorName(),
                                                          quoted->message, !quoted->files.empty()));
     }
     // Local image placeholders can be longer than their server URLs.

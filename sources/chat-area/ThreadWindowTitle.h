@@ -84,7 +84,7 @@ inline QString threadRootSummary(const BackendPost& post)
 
 inline QString threadWindowTitle(const BackendChannel& channel, const BackendPost& rootPost)
 {
-    QString channelName = channel.display_name.trimmed();
+    QString channelName = channel.localDisplayName().trimmed();
     if (channelName.isEmpty()) {
         channelName = QStringLiteral("Mattermost");
     }

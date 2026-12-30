@@ -1,4 +1,5 @@
 #include "backend/PersonSearch.h"
+#include "backend/ActiveDirectory.h"
 #include "MentionAutocomplete.h"
 
 #include <algorithm>
@@ -64,7 +65,8 @@ static bool matchesSpelling(const BackendUser& user, const QString& foldedPrefix
     }
 
     const QString fullName = user.first_name + QLatin1Char(' ') + user.last_name;
-    return fullName.toCaseFolded().startsWith(foldedPrefix);
+    return fullName.toCaseFolded().startsWith(foldedPrefix)
+        || startsAtBoundary(user.getDisplayName(false), foldedPrefix, QStringLiteral(" "));
 }
 
 bool mentionUserMatchesPrefix(const BackendUser& user, const QString& prefix)
@@ -133,6 +135,14 @@ void ComposerAutocomplete::bindSession()
     disconnect(_groupsConnection);
     const auto team = teamContextId();
     const QPointer<Backend> transport(session());
+#ifdef MATTERLEAST_HAS_DIRECTORY
+    disconnect(_directoryConnection);
+    if (auto* directory = ActiveDirectory::forSession(transport.data())) {
+        _directoryConnection = connect(directory, &ActiveDirectory::changed, this, [this] {
+            if (_trigger == QLatin1String("@") && _changed) _changed();
+        });
+    }
+#endif
     if (!transport || team.isEmpty())
         return;
     auto& service = MentionGroupService::instance(*transport);
@@ -347,13 +357,14 @@ QVector<ComposerCompletionCandidate> ComposerAutocomplete::mentionCandidates(con
     };
 
     const auto appendRemoteUser =
-        [&appendPerson](const UserAutocompleteProfile& user) {
+        [this, &appendPerson](const UserAutocompleteProfile& user) {
         if (user.username.isEmpty()) {
             return;
         }
 
         Candidate candidate;
-        candidate.displayText = user.displayName();
+        if (_channel) candidate.displayText = _channel->storage.directoryName(user.id, user.username);
+        if (candidate.displayText.isEmpty()) candidate.displayText = user.displayName();
         if (candidate.displayText.isEmpty()) {
             candidate.displayText = user.username;
         }

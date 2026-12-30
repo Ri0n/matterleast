@@ -29,6 +29,7 @@
 #include "backend/Backend.h"
 #include "backend/CustomStatusValidation.h"
 #include "application/UserProfileModel.h"
+#include "backend/ActiveDirectory.h"
 #include "ui/CustomStatusEditorDialog.h"
 #include "backend/types/BackendUser.h"
 #include "info-dialogs/UserProfileDialog.h"
@@ -69,6 +70,10 @@ void MainWindow::setProfileBackend(Backend* source)
     auto* context = _profileSubscriptions;
     auto* user = source->getStorage().loginUser;
     const auto refresh = [this] { refreshProfileHeader(); };
+#ifdef MATTERLEAST_HAS_DIRECTORY
+    if (auto* directory = ActiveDirectory::forSession(source))
+        connect(directory, &ActiveDirectory::changed, context, refresh);
+#endif
     connect(user, &BackendUser::onCustomStatusChanged, context, refresh);
     auto* expiry = new QTimer(context);
     expiry->setSingleShot(true);

@@ -152,13 +152,14 @@ bool BackendPost::isOwnPost () const
  * This differs from author name, in cases like polls - where the post author is a bot
  * @return
  */
-QString BackendPost::getDisplayAuthorName () const
+QString BackendPost::getDisplayAuthorName() const
 {
-	if (poll) {
-		return poll->authorName + " (" + getAuthorName() + ")";
-	}
+    return authorName(true);
+}
 
-	return getAuthorName();
+QString BackendPost::serverAuthorName() const
+{
+    return authorName(false);
 }
 
 void BackendPost::addReaction(QString userId, QString emojiName)
@@ -208,17 +209,11 @@ bool BackendPost::hasReaction(const QString& userId, const QString& emojiName) c
  * Get the author name. This is the name of the user, set as a post author
  * @return
  */
-QString BackendPost::getAuthorName () const
+QString BackendPost::authorName(bool local) const
 {
-	if (author) {
-		return author->getDisplayName ();
-	}
-
-	if (!sender_name.isEmpty()) {
-		return sender_name;
-	}
-
-	return user_id;
+    const QString name = author ? (local ? author->getDisplayName() : author->serverDisplayName())
+                                : (sender_name.isEmpty() ? user_id : sender_name);
+    return poll ? poll->authorName + " (" + name + ")" : name;
 }
 
 QDateTime BackendPost::getCreationTime () const

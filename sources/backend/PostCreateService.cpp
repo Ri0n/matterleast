@@ -264,7 +264,7 @@ void PostCreateService::schedulePost(BackendChannel& channel, const DraftEntry& 
     if (!draft.replyToPostId.isEmpty()) {
         props.insert(PostProps::ReplyToPostId, draft.replyToPostId);
         if (const auto* quoted = channel.postIdToPost.value(draft.replyToPostId, nullptr))
-            message.prepend(QuotedReplyFormat::buildFallback(quoted->id, quoted->getDisplayAuthorName(),
+            message.prepend(QuotedReplyFormat::buildFallback(quoted->id, quoted->serverAuthorName(),
                                                            quoted->message, !quoted->files.empty()));
     }
     const QPointer<PostCreateService> guard(this);

@@ -69,3 +69,21 @@ tree is visible and its window is not minimized. It batches peers per account
 through the same status loader and skips unconfirmed cached memberships.
 WebSocket changes still update rows immediately. This check does not download
 avatars or profiles and does not change custom status text or emoji.
+
+## Desktop directory names
+
+After login or provider activation, an account with no saved domain setting
+probes the single enabled provider asynchronously. Only a verified domain
+identity matching the Mattermost username (case insensitive) enables automatic
+lookup. An empty saved domain means disconnected. A failed automatic probe
+leaves the setting absent for retry on the next login. Directory search and
+email matching remain separate preferences.
+
+Storage binds the session directory weakly. Stored users, ID lookups and
+partial autocomplete rows read the same account cache. Use getDisplayName(false)
+for bulk filtering, and getDisplayName() for visible users. Provisional sidebar
+profiles only read cached names. Validated surname-first personal names default
+to given name then surname. Explicit format choices and arbitrary display names
+are preserved. Local labels must never overwrite server fields. Use
+serverDisplayName() or serverAuthorName() for wire text, logs and external
+exports. Group titles are projected separately from the stored channel label.

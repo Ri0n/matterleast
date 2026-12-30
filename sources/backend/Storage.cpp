@@ -23,6 +23,7 @@
  */
 
 #include "Storage.h"
+#include "ActiveDirectory.h"
 #include <algorithm>
 #include <utility>
 #include "backend/NetworkSessionContext.h"
@@ -75,6 +76,7 @@ void Storage::applyClientLimits(const QJsonObject& config)
 
 void Storage::reset ()
 {
+    directory_.clear();
     maxPostSize_ = PostLengthPolicy::FallbackMaxPostSize;
     attachmentLimits_ = {};
     localPostDeleteTracker.clear();
@@ -121,6 +123,25 @@ const BackendUser* Storage::getUserByUsername(const QString& username) const
             && entry.second.username.compare(username, Qt::CaseInsensitive) == 0)
             return &entry.second;
     return nullptr;
+}
+
+QString Storage::directoryName(const QString& id, const QString& username, bool request) const
+{
+#ifdef MATTERLEAST_HAS_DIRECTORY
+    if (!directory_ || !directory_->enabled() || id.isEmpty()) return {};
+    if (const auto* user = getUserById(id))
+        return directory_->displayName(*user, request);
+    // Autocomplete and group replies may contain only an ID and a login.
+    const auto binding = directory_->manualLogin(id);
+    const auto login = binding.isEmpty() ? username : binding;
+    if (request) directory_->request(login);
+    return directory_->name(login);
+#else
+    Q_UNUSED(id)
+    Q_UNUSED(username)
+    Q_UNUSED(request)
+    return {};
+#endif
 }
 
 QString Storage::getUserDisplayNameByUserId (const QString& userID, bool explainLoginUser) const
@@ -567,7 +588,7 @@ BackendChannel* Storage::addDirectChannel (const QJsonObject& json)
 
 	//set user's name as a channel display name
 	if (user) {
-		newChannel->display_name = user->getDisplayName();
+		newChannel->display_name = user->serverDisplayName();
 		directChannels.members.push_back (user);
 	} else {
 		LOG_DEBUG ("Channel " << newChannel->id) << ": user name not found";
@@ -636,6 +657,7 @@ BackendUser* Storage::addUser (const QJsonObject& json, bool isLoggedInUser)
 		}
 	} else {
 		user = &users.emplace (userId, json).first->second;
+        user->ownerStorage = this;
 	}
 
 	if (isLoggedInUser) {
@@ -652,7 +674,7 @@ BackendUser* Storage::addUser (const QJsonObject& json, bool isLoggedInUser)
     if (auto* direct = getDirectChannelByUserId(userId)) {
         if (!directChannels.members.contains(user))
             directChannels.members.append(user);
-        const auto name = user->getDisplayName();
+        const auto name = user->serverDisplayName();
         if (!name.isEmpty() && direct->display_name != name) {
             direct->display_name = name;
             emit direct->onUpdated();

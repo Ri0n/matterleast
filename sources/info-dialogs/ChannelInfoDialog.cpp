@@ -37,7 +37,7 @@ ChannelInfoDialog::ChannelInfoDialog (const BackendChannel& channel, QWidget *pa
 {
     ui->setupUi(this);
 
-    setWindowTitle ("Information for channel '" + channel.display_name + "' - Mattermost");
+    setWindowTitle ("Information for channel '" + channel.localDisplayName() + "' - Mattermost");
 
     ui->nameValue->setText (channel.name);
 	ui->teamValue->setText (channel.team ? channel.team->display_name : "N/A");

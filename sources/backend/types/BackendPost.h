@@ -58,7 +58,9 @@ public:
 	 */
 	bool isOwnPost () 		const;
 
-	QString getDisplayAuthorName () const;
+	QString getDisplayAuthorName() const;
+    // Keep private directory data out of outbound text and integrations.
+    QString serverAuthorName() const;
 	QDateTime getCreationTime () const;
 	/**
 	 * Replace server-backed fields from an already parsed snapshot without
@@ -80,7 +82,7 @@ public:
 	void removeReaction(QString userId, QString emojiName);
     bool hasReaction(const QString& userId, const QString& emojiName) const;
 private:
-	QString getAuthorName () const;
+	QString authorName(bool local) const;
 	// A local live reply can advance last_reply_at without advancing the
 	// server snapshot watermark. Keep the two independent.
 	uint64_t _serverThreadLastReplyAt = 0;

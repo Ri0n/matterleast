@@ -45,6 +45,7 @@
 #include "backend/types/BackendChannelMember.h"
 #include "backend/types/BackendTeamMember.h"
 #include "backend/types/BackendUser.h"
+#include "backend/ActiveDirectory.h"
 #include "info-dialogs/UserProfileDialog.h"
 #include "ui/AvatarUtils.h"
 #include "DirectoryListWidgets.h"
@@ -60,7 +61,7 @@ namespace {
 QIcon userListIcon(const BackendUser* user, const QPalette& palette)
 {
     if (!user) return {};
-    return directoryAvatarIcon(avatarPixmap(user->avatar), user->getDisplayName(), user->status, palette);
+    return directoryAvatarIcon(avatarPixmap(user->avatar), user->getDisplayName(false), user->status, palette);
 }
 
 } // namespace
@@ -73,7 +74,7 @@ UserListEntry::UserListEntry (const BackendUser* user, bool disabledItem)
 		return;
 	}
 
-	fields[userName] = user->getDisplayName();
+	fields[userName] = user->getDisplayName(false);
 
 	if (!user->nickname.isEmpty()) {
 		fields[userName] += " (" + user->nickname + ")";
@@ -230,6 +231,11 @@ void UserListDialog::create(const FilterListDialogConfig& cfg,
         visualConnections.push_back(connect(user, &BackendUser::onCustomStatusChanged, this,
             [this, user] { refreshUserVisual(user); }));
     }
+#ifdef MATTERLEAST_HAS_DIRECTORY
+    if (auto* directory = ActiveDirectory::forSession(profileBackend))
+        visualConnections.push_back(connect(directory, &ActiveDirectory::changed, this,
+            [this] { ensureVisibleAvatars(); }));
+#endif
     if (profileAccount) {
         visualConnections.push_back(connect(&profileAccount->emojiRegistry(), &EmojiRegistry::customEmojiAdded,
             this, [this](const QString& name) {
@@ -302,7 +308,12 @@ void UserListDialog::ensureVisibleAvatars()
         if (bounds.top() > viewport.bottom()) break;
         if (!bounds.intersects(viewport)) continue;
         auto* user = item->data(Qt::UserRole).value<BackendUser*>();
-        if (user) avatars->ensureAvatar(*user);
+        if (!user) continue;
+        avatars->ensureAvatar(*user);
+#ifdef MATTERLEAST_HAS_DIRECTORY
+        const auto name = user->getDisplayName();
+        item->setText(user->nickname.isEmpty() ? name : name + " (" + user->nickname + ")");
+#endif
     }
 }
 
