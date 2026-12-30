@@ -1,5 +1,6 @@
 #include "AccountTrayBadgeMonitor.h"
 
+#include <QGuiApplication>
 #include <QLoggingCategory>
 #include <QPointer>
 #include <QSystemTrayIcon>
@@ -13,13 +14,66 @@
 #include "ui/IconUtils.h"
 #include "ui/TrayBadgePolicy.h"
 
+#if defined(Q_OS_LINUX) && defined(MATTERMOST_QT_FREEDESKTOP_NOTIFICATIONS)
+#include "notifications/LauncherEntry.h"
+#elif defined(Q_OS_WIN) && QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+#include <QAbstractNativeEventFilter>
+#include <qt_windows.h>
+#endif
+
 namespace Mattermost {
+
+namespace {
+
+void setApplicationBadge(std::uint32_t count)
+{
+#if defined(Q_OS_LINUX) && defined(MATTERMOST_QT_FREEDESKTOP_NOTIFICATIONS)
+    sendLauncherUpdate(launcherBadgeProperties(count));
+#elif QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    qGuiApp->setBadgeNumber(count);
+#else
+    Q_UNUSED(count)
+#endif
+}
+
+#if defined(Q_OS_WIN) && QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+// Explorer can create the button after the initial count or recreate it
+// after a tray restore. Replay the current value only once the button exists.
+class TaskbarBadgeRestore final : public QObject, public QAbstractNativeEventFilter
+{
+public:
+    explicit TaskbarBadgeRestore(AccountTrayBadgeMonitor& monitor)
+        : QObject(&monitor), monitor_(monitor)
+    {
+        qGuiApp->installNativeEventFilter(this);
+    }
+
+    bool nativeEventFilter(const QByteArray&, void* message, qintptr*) override
+    {
+        if (created_ && static_cast<MSG*>(message)->message == created_) {
+            const auto count = monitor_.aggregate().attentionCount;
+            if (count)
+                setApplicationBadge(count);
+        }
+        return false;
+    }
+
+private:
+    AccountTrayBadgeMonitor& monitor_;
+    const UINT created_ = RegisterWindowMessageW(L"TaskbarButtonCreated");
+};
+#endif
+
+} // namespace
 
 Q_LOGGING_CATEGORY(lcTrayActivityTrace, "mattermost.activity.trace", QtWarningMsg)
 
 AccountTrayBadgeMonitor::AccountTrayBadgeMonitor(QSystemTrayIcon& tray)
     : QObject(&tray), tray_(tray)
 {
+#if defined(Q_OS_WIN) && QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    new TaskbarBadgeRestore(*this);
+#endif
 }
 
 void AccountTrayBadgeMonitor::watch(Account& account)
@@ -115,6 +169,8 @@ void AccountTrayBadgeMonitor::updateIcon()
     qCDebug(lcTrayActivityTrace).nospace()
         << "TRAY_ICON attention=" << next.attentionCount
         << " unreadChannel=" << next.hasUnreadChannel;
+    if (next.attentionCount != displayed_.attentionCount)
+        setApplicationBadge(next.attentionCount);
     displayed_ = next;
     tray_.setIcon(IconUtils::applicationIcon(next.attentionCount, next.hasUnreadChannel));
 }

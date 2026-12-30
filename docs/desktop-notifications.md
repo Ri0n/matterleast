@@ -177,16 +177,18 @@ rounded shape. The cutout uses `QPainter::CompositionMode_Clear` to remove
 alpha from the underlying icon; no tray/panel background color is guessed.
 The badge painter supports multiple icon resolutions and device pixel ratios.
 
-`MainWindow` updates the badge when Attention changes or `ConversationsManager`
-reports channel activity/membership, read acknowledgement, or category
-changes, including after realtime recovery. Only a change in the badge
-state/count causes `QSystemTrayIcon::setIcon()`. Clearing the red badge
-immediately reveals the blue dot if another unread ordinary channel remains.
-The tray icon resets to the unbadged application icon when the main window
-is destroyed, preventing stale state across logins.
+`AccountTrayBadgeMonitor` aggregates live accounts independently of the
+selected view. Removing an account also refreshes the aggregate. Clearing
+the red badge reveals the blue dot if an ordinary channel remains unread.
 
-Implementation: `ui/TrayBadgePolicy.h`, `ui/TrayBadgePainter.{h,cpp}`,
-`ui/IconUtils.cpp`, and `MainWindow::refreshTrayIcon()`.
+The Dock and taskbar use the same numeric attention count. Zero clears the
+number even when the tray still shows a blue dot. The system controls number
+formatting. On macOS and Windows this uses Qt 6.5+ application badges.
+Windows replays a pending count when Explorer creates the taskbar button.
+Linux builds with Qt DBus send LauncherEntry count updates independently
+of urgency, so focusing a window clears urgency without marking messages read.
+Panels without badge support still have the tray indicator.
+
 `ThemeIconWidgetsTest` tests badge priority, eligibility, alpha-cutout,
 red/blue exclusivity and high-DPI rendering. This is independent of the
 desktop notification preference modes described above.

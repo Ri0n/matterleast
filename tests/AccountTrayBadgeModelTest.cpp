@@ -4,6 +4,10 @@
 #include "ui/AccountTrayBadgeModel.h"
 #include "ui/TrayBadgePolicy.h"
 
+#ifdef QT_DBUS_LIB
+#include "notifications/LauncherEntry.h"
+#endif
+
 using namespace Mattermost;
 
 class AccountTrayBadgeModelTest final : public QObject
@@ -36,6 +40,28 @@ private slots:
                                badges.aggregate().hasUnreadChannel),
                  TrayBadgeKind::None);
     }
+
+#ifdef QT_DBUS_LIB
+    void launcherClearsCountWhileTrayRetainsChannelDot()
+    {
+        QObject first, second;
+        AccountTrayBadgeModel badges;
+        badges.update(&first, 123, false);
+        badges.update(&second, 0, true);
+        auto properties = launcherBadgeProperties(badges.aggregate().attentionCount);
+        QCOMPARE(properties.value("count").userType(), int(QMetaType::LongLong));
+        QCOMPARE(properties.value("count").toLongLong(), 123LL);
+        QVERIFY(properties.value("count-visible").toBool());
+        QVERIFY(!properties.contains("urgent"));
+
+        badges.remove(&first);
+        QVERIFY(badges.aggregate().hasUnreadChannel);
+        properties = launcherBadgeProperties(badges.aggregate().attentionCount);
+        QCOMPARE(properties.value("count"), QVariant(qint64(0)));
+        QCOMPARE(properties.value("count-visible"), QVariant(false));
+        QVERIFY(!properties.contains("urgent"));
+    }
+#endif
 
     void saturatesInsteadOfOverflowingAndDropsOnlyRemovedAccount()
     {

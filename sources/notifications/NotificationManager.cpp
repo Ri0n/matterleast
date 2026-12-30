@@ -18,7 +18,7 @@
 #include <QWidget>
 
 #ifdef MATTERMOST_QT_FREEDESKTOP_NOTIFICATIONS
-#include <QVariantMap>
+#include "LauncherEntry.h"
 #include <QtDBus/QDBusConnection>
 #include <QtDBus/QDBusInterface>
 #include <QtDBus/QDBusMessage>
@@ -65,20 +65,7 @@ void closeFreedesktopNotification(uint id)
 
 bool sendLauncherUrgency(bool urgent)
 {
-    const QString desktopId = QGuiApplication::desktopFileName();
-    if (desktopId.isEmpty()) {
-        return false;
-    }
-
-    // Plasma's task manager listens to this launcher update independently
-    // of KWin's window activation protocol.
-    auto message = QDBusMessage::createSignal(
-        QStringLiteral("/com/canonical/Unity/LauncherEntry"),
-        QStringLiteral("com.canonical.Unity.LauncherEntry"),
-        QStringLiteral("Update"));
-    const QVariantMap properties {{QStringLiteral("urgent"), urgent}};
-    message << QStringLiteral("application://%1.desktop").arg(desktopId) << properties;
-    return QDBusConnection::sessionBus().send(message);
+    return sendLauncherUpdate({{QStringLiteral("urgent"), urgent}});
 }
 #endif
 
