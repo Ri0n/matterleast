@@ -1,0 +1,359 @@
+// Copyright (c) 2026 Sergei Ilinykh
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include "SettingsForm.h"
+#include <QApplication>
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QScrollBar>
+#include <QSet>
+#include <QStyledItemDelegate>
+#include <QTimer>
+#include <QTreeWidget>
+
+namespace SettingsForm {
+
+// A single empty block represents the draggable boundary between checked and
+// unchecked ranks. Within a block all keys tie, so descriptor order is stable.
+class RankedList final : public QTreeWidget
+{
+    // Draw grips using the current palette, including selected and inactive rows.
+    class Delegate final : public QStyledItemDelegate {
+    public:
+        using QStyledItemDelegate::QStyledItemDelegate;
+        QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override
+        {
+            return QStyledItemDelegate::sizeHint(option, index) + QSize(0, option.fontMetrics.height() / 3);
+        }
+
+        void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+        {
+            auto style = option;
+            const bool heading = !index.parent().isValid();
+            const bool selected = option.state.testFlag(QStyle::State_Selected);
+            const auto& colors = option.palette;
+            const int grip = option.fontMetrics.height();
+            if (heading || selected)
+                painter->fillRect(option.rect, selected ? colors.highlight() : colors.alternateBase());
+            style.rect = QStyle::visualRect(option.direction, option.rect, option.rect.adjusted(grip, 0, 0, 0));
+            QStyledItemDelegate::paint(painter, style, index);
+            painter->save();
+            const auto center = QStyle::alignedRect(option.direction, Qt::AlignLeading | Qt::AlignVCenter,
+                                                    QSize(grip, grip), option.rect).center();
+            auto color = selected ? colors.highlightedText().color() : colors.text().color();
+            color.setAlphaF(0.45);
+            const int dot = qMax(1, grip / 9);
+            for (int x : {-1, 1})
+                for (int y : {-2, 0, 2})
+                    painter->fillRect(center.x() + x * dot, center.y() + y * dot, dot, dot, color);
+            if (heading && !index.data(Qt::UserRole).isValid())
+                painter->fillRect(option.rect.left(), option.rect.top(), option.rect.width(), 2, colors.highlight());
+            painter->restore();
+        }
+    };
+
+    using Blocks = QVector<QStringList>;
+    Form& form;
+    QHash<QString, QVariantMap> fields;
+    QVariantMap defaults;
+    Blocks blocks;
+    QFrame* marker;
+    QTimer edgeScroll;
+    QPoint press, pointer;
+    bool armed = false;
+
+    QString keyOf(QTreeWidgetItem* item) const
+    {
+        return item ? item->data(0, Qt::UserRole).toString() : QString();
+    }
+
+    void sync()
+    {
+        const auto positions = form.pairedRows();
+        QMap<int, QString> sorted;
+        for (auto it = fields.cbegin(); it != fields.cend(); ++it)
+            sorted.insert(positions.value(it.key()).toMap().value("position").toInt(), it.key());
+
+        Blocks next;
+        bool first = true;
+        int previousRank = 0;
+        for (const auto& key : sorted) {
+            const auto row = positions.value(key).toMap();
+            if (first && !row.value("checked").toBool()) {
+                next.append(QStringList{});
+                first = false;
+            }
+            if (next.isEmpty() || next.last().isEmpty() || previousRank != row.value("rank").toInt())
+                next.append(QStringList{});
+            next.last().append(key);
+            previousRank = row.value("rank").toInt();
+        }
+        if (first) next.append(QStringList{});
+        if (blocks == next) return;
+
+        const auto key = keyOf(currentItem());
+        const bool child = currentItem() && currentItem()->parent();
+        const int scroll = verticalScrollBar()->value();
+        const bool divider = currentItem() && key.isEmpty();
+        QTreeWidgetItem* restore = nullptr;
+        cancelDrag();
+        blocks = next;
+        clear();
+        int letter = 0;
+        for (const auto& keys : blocks) {
+            auto* header = new QTreeWidgetItem(this);
+            auto bold = font();
+            bold.setBold(true);
+            header->setFont(0, bold);
+            if (keys.isEmpty()) {
+                header->setText(0, QCoreApplication::translate("SettingsForm", "↑ Show these groups first"));
+                header->setToolTip(0, header->text(0));
+                if (divider) restore = header;
+                continue;
+            }
+            header->setText(0, QCoreApplication::translate("SettingsForm", "Group %1").arg(QChar('A' + letter++)));
+            header->setData(0, Qt::UserRole, keys.first());
+            for (const auto& id : keys) {
+                auto* row = new QTreeWidgetItem(header);
+                row->setText(0, fields[id].value("title").toString());
+                row->setToolTip(0, row->text(0));
+                row->setData(0, Qt::UserRole, id);
+                if (id == key) restore = child ? row : header;
+            }
+            header->setExpanded(true);
+        }
+        if (restore) setCurrentItem(restore);
+        verticalScrollBar()->setValue(scroll);
+    }
+
+    void stage(const QVariantMap& changes)
+    {
+        if (form.setValues(changes)) {
+            form.sortPairedRows();
+            if (currentItem()) scrollToItem(currentItem());
+        }
+    }
+
+    // Keep existing numeric slots wherever possible. Only make room when a
+    // new neighbour would collide, including at either end of the range.
+    void save(const Blocks& next)
+    {
+        const auto values = form.values();
+        QVariantMap changes;
+        const int divider = next.indexOf(QStringList{});
+        const bool reuseSlots = next.size() == blocks.size() && divider == blocks.indexOf(QStringList{});
+        for (int start : {0, divider + 1}) {
+            int end = start == 0 ? divider : int(next.size());
+            if (start == end) continue;
+            const auto descriptor = fields[next[start].first()];
+            int lower = descriptor.value("minimum").toInt();
+            const int maximum = descriptor.value("maximum").toInt();
+            for (int i = end - 1; i >= start; --i) {
+                const auto& slot = reuseSlots ? blocks[i] : next[i];
+                const int rank = qBound(lower, values.value(slot.first()).toInt(), maximum - (i - start));
+                for (const auto& id : next[i]) {
+                    const auto check = fields[id].value("checkKey").toString();
+                    if (values.value(id).toInt() != rank) changes.insert(id, rank);
+                    if (values.value(check).toBool() != (i < divider)) changes.insert(check, i < divider);
+                }
+                lower = rank + 1;
+            }
+        }
+        stage(changes);
+    }
+
+    int blockOf(QTreeWidgetItem* item) const
+    {
+        return indexOfTopLevelItem(item->parent() ? item->parent() : item);
+    }
+
+    // A gap inserts a complete block. Dropping on a block joins its rank.
+    void moveSelection(int target, bool gap)
+    {
+        auto* selected = currentItem();
+        if (!selected || target < 0 || target > blocks.size()) return;
+        const int from = blockOf(selected);
+        auto next = blocks;
+        if (!gap) {
+            if (!selected->parent() || from == target || target == next.size() || next[target].isEmpty()) return;
+            next[target].append(keyOf(selected));
+            next[from].removeOne(keyOf(selected));
+            if (next[from].isEmpty()) next.removeAt(from);
+        } else {
+            auto moved = next[from];
+            if (selected->parent() && moved.size() > 1) {
+                moved = QStringList{keyOf(selected)};
+                next[from].removeOne(moved.first());
+            } else {
+                next.removeAt(from);
+                if (target > from) --target;
+            }
+            next.insert(target, moved);
+        }
+        if (next != blocks) save(next);
+    }
+
+    struct Target { int index; bool gap; };
+    Target locate(const QPoint& point)
+    {
+        auto* hit = itemAt(point);
+        const int index = hit ? blockOf(hit) : topLevelItemCount() - 1;
+        auto* header = topLevelItem(index);
+        const QRect head = visualItemRect(header);
+        const auto* last = header->childCount() ? header->child(header->childCount() - 1) : header;
+        const int bottom = visualItemRect(last).bottom() + 1;
+        const bool gap = !currentItem()->parent() || blocks[index].isEmpty() || !hit
+            || point.y() < head.top() + head.height() / 4 || point.y() >= bottom - head.height() / 4;
+        const bool movingBlock = !currentItem()->parent() && index != blockOf(currentItem());
+        const bool after = movingBlock && hit ? index > blockOf(currentItem())
+                                             : gap && point.y() >= (head.top() + bottom) / 2;
+        const auto rect = gap ? QRect(0, (after ? bottom : head.top()) - 1, viewport()->width(), 3)
+                              : QRect(0, head.top(), viewport()->width(), bottom - head.top());
+        marker->setGeometry(rect);
+        marker->setFrameShape(gap ? QFrame::NoFrame : QFrame::Box);
+        marker->setAutoFillBackground(gap);
+        marker->show();
+        return {index + int(after), gap};
+    }
+
+    void cancelDrag()
+    {
+        armed = false;
+        edgeScroll.stop();
+        marker->hide();
+        viewport()->setCursor(Qt::OpenHandCursor);
+    }
+
+    void hideEvent(QHideEvent* event) override
+    {
+        cancelDrag();
+        QTreeWidget::hideEvent(event);
+    }
+
+    void mousePressEvent(QMouseEvent* event) override
+    {
+        cancelDrag();
+        QTreeWidget::mousePressEvent(event);
+        press = event->pos();
+        armed = event->button() == Qt::LeftButton && itemAt(press) && currentItem() == itemAt(press);
+    }
+
+    void mouseMoveEvent(QMouseEvent* event) override
+    {
+        if (!armed || !currentItem() || !(event->buttons() & Qt::LeftButton)) {
+            cancelDrag();
+            QTreeWidget::mouseMoveEvent(event);
+            return;
+        }
+        pointer = event->pos();
+        if (marker->isHidden() && (pointer - press).manhattanLength() < QApplication::startDragDistance())
+            return;
+        viewport()->setCursor(Qt::ClosedHandCursor);
+        locate(pointer);
+        const int margin = fontMetrics().height();
+        if (pointer.y() >= margin && pointer.y() < viewport()->height() - margin) edgeScroll.stop();
+        else if (!edgeScroll.isActive()) edgeScroll.start();
+    }
+
+    void mouseReleaseEvent(QMouseEvent* event) override
+    {
+        const bool drop = armed && !marker->isHidden() && currentItem()
+            && event->button() == Qt::LeftButton && viewport()->rect().contains(event->pos());
+        if (drop) {
+            const auto target = locate(event->pos());
+            cancelDrag();
+            moveSelection(target.index, target.gap);
+            event->accept();
+        } else {
+            cancelDrag();
+            QTreeWidget::mouseReleaseEvent(event);
+        }
+    }
+
+    void keyPressEvent(QKeyEvent* event) override
+    {
+        if (armed && event->key() == Qt::Key_Escape) {
+            cancelDrag();
+            event->accept();
+            return;
+        }
+        if (currentItem() && event->modifiers() == Qt::AltModifier
+            && (event->key() == Qt::Key_Up || event->key() == Qt::Key_Down)) {
+            const int step = event->key() == Qt::Key_Up ? -1 : 1;
+            int target = blockOf(currentItem()) + step;
+            if (currentItem()->parent()) {
+                if (target >= 0 && target < blocks.size() && blocks[target].isEmpty()) target += step;
+                moveSelection(target, false);
+            } else {
+                moveSelection(target + int(step > 0), true);
+            }
+            return;
+        }
+        QTreeWidget::keyPressEvent(event);
+    }
+
+public:
+    RankedList(Form& owner, const QVariantList& rows, QWidget* parent)
+        : QTreeWidget(parent), form(owner), marker(new QFrame(viewport()))
+    {
+        setObjectName(QStringLiteral("rankedList"));
+        setItemDelegate(new Delegate(this));
+        setHeaderHidden(true);
+        setRootIsDecorated(false);
+        setItemsExpandable(false);
+        setExpandsOnDoubleClick(false);
+        setSelectionMode(SingleSelection);
+        setAutoScroll(false);
+        edgeScroll.setInterval(70);
+        connect(&edgeScroll, &QTimer::timeout, this, [this] {
+            if (!(QApplication::mouseButtons() & Qt::LeftButton)) { cancelDrag(); return; }
+            const int margin = fontMetrics().height();
+            const int step = pointer.y() < margin ? -margin
+                : pointer.y() >= viewport()->height() - margin ? margin : 0;
+            if (step && currentItem()) {
+                auto* bar = verticalScrollBar();
+                bar->setValue(bar->value() + step);
+                locate(pointer);
+            }
+        });
+        setVerticalScrollMode(ScrollPerPixel);
+        setMinimumHeight(fontMetrics().height() * 12);
+        marker->setAttribute(Qt::WA_TransparentForMouseEvents);
+        marker->setBackgroundRole(QPalette::Highlight);
+        marker->setForegroundRole(QPalette::Highlight);
+        marker->setLineWidth(2);
+        marker->hide();
+        QSet<QString> checks;
+        for (const auto& entry : rows) {
+            const auto field = entry.toMap();
+            const auto key = field.value("key").toString();
+            checks.insert(field.value("checkKey").toString());
+            fields.insert(key, field);
+            defaults.insert(key, field.value("default"));
+        }
+        for (const auto& entry : form.fields()) {
+            const auto field = entry.toMap();
+            const auto key = field.value("key").toString();
+            if (checks.contains(key)) defaults.insert(key, field.value("default"));
+        }
+        connect(&form, &Form::pairedRowsChanged, this, &RankedList::sync);
+        sync();
+    }
+
+    QSize sizeHint() const override
+    {
+        auto size = QTreeWidget::sizeHint();
+        size.setHeight(17 * sizeHintForRow(0) + 2 * frameWidth());
+        return size;
+    }
+
+    void separate()
+    {
+        if (currentItem() && currentItem()->parent())
+            moveSelection(blockOf(currentItem()) + 1, true);
+    }
+    void resetRanks() { stage(defaults); }
+};
+} // namespace SettingsForm

@@ -66,8 +66,7 @@ For example, Following on + Channels off + Muted on shows the old Following
 queue together with unread muted conversations, without ordinary unmuted
 channels.
 
-**Settings → Sidebar → Activity** assigns each category a saved priority from
-1 to 99 and an independent **Show first** checkbox. The default groups are
+**Settings → Sidebar → Activity** stores a rank from 1 to 99 and a **Show first** flag for each category. The default groups are
 
 | Rank | Show first | Matching rows |
 | --- | --- | --- |
@@ -76,11 +75,18 @@ channels.
 | 2 | Yes | Unread channel-only rows, including eligible muted conversations |
 | 1 | No | Direct messages, group messages, followed threads, mentions and urgent mentions |
 
-The settings table puts checked rows first with a separator before the
-unchecked rows. Both sections sort by descending priority, with ties in
-the order shown above. Checking a box moves its row immediately. Numeric
-edits reorder on Enter or focus loss. Save applies the staged settings
-to Activity and Cancel discards them.
+On desktop the list groups categories with the same flag and rank. Drag a
+group by its heading to reorder it, or drag the divider to change which
+groups appear first. Drop a category on a group to join it. Drop it between
+groups or use **Move to new group** to separate it. Empty groups disappear.
+Alt+Up/Down moves a selected heading or divider one position, or transfers a
+category to the adjacent group. **Restore defaults** affects only this list.
+
+Opening the editor preserves the exact saved values, even across the divider.
+Moving a category into a group gives it that group's flag and rank. Reordering
+groups on the same side reuses the existing rank slots. The mobile table
+still exposes the same flags and ranks directly. Save applies staged changes
+and Cancel discards them.
 
 Each category is independently configurable. A channel mention post and its
 channel conversation are distinct rows. The separate Attention tab retains
@@ -99,8 +105,8 @@ acknowledgement is pending.
 
 A single non-interactive divider separates prioritized rows from all others
 when both groups exist. Equal priorities share descending activity order.
-Clearing all checkboxes removes the divider and retains numeric sorting.
-Equal priorities with all boxes clear give a chronological list.
+Moving the divider to the top removes it from Activity and retains rank sorting.
+One group below the divider gives a chronological list.
 Threads use `lastReplyAt`, except unread Following threads above the divider
 use `attentionSince` when available. Conversations use `channelLastMessageTime()`.
 Unknown times sort last within a priority and ties use account-qualified keys.

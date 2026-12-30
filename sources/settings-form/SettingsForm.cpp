@@ -208,7 +208,7 @@ void Form::sortPairedRows()
         for (int i = 0; i < rows.size(); ++i) {
             const auto& row = rows.at(i);
             positions.insert(row.key, QVariantMap {
-                {"position", i}, {"offset", i - row.original},
+                {"position", i}, {"offset", i - row.original}, {"rank", row.priority}, {"checked", row.checked},
                 {"separator", i > 0 && rows.at(i - 1).checked && !row.checked}
             });
         }
@@ -258,11 +258,20 @@ void Form::reload()
 
 bool Form::setValue(const QString& key, const QVariant& value)
 {
-    const auto normalized = normalize(field(key), value);
-    if (!values_.contains(key) || !normalized.isValid() || !enabled(key))
-        return false;
+    return setValues({{key, value}});
+}
+
+bool Form::setValues(const QVariantMap& changes)
+{
     const auto previous = values_;
-    values_[key] = normalized;
+    for (auto it = changes.cbegin(); it != changes.cend(); ++it) {
+        const auto normalized = normalize(field(it.key()), it.value());
+        if (!values_.contains(it.key()) || !normalized.isValid() || !enabled(it.key())) {
+            values_ = previous;
+            return false;
+        }
+        values_[it.key()] = normalized;
+    }
     constrain(values_);
     if (previous == values_)
         return true;

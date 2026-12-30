@@ -11791,6 +11791,33 @@ Failed to change plugin state.</source>
     </message>
 </context>
 <context>
+    <name>SettingsForm</name>
+    <message>
+        <source>Group %1</source>
+        <translation>Group %1</translation>
+    </message>
+    <message>
+        <source>↑ Show these groups first</source>
+        <translation>↑ Show these groups first</translation>
+    </message>
+    <message>
+        <source>Drag groups to change their order. Drop a category on a group to join it, or between groups to separate it. Items in the same group are sorted by time.</source>
+        <translation>Drag groups to change their order. Drop a category on a group to join it, or between groups to separate it. Items in the same group are sorted by time.</translation>
+    </message>
+    <message>
+        <source>Alt+Up and Alt+Down move the selected group, divider or category.</source>
+        <translation>Alt+Up and Alt+Down move the selected group, divider or category.</translation>
+    </message>
+    <message>
+        <source>Move to new group</source>
+        <translation>Move to new group</translation>
+    </message>
+    <message>
+        <source>Restore defaults</source>
+        <translation>Restore defaults</translation>
+    </message>
+</context>
+<context>
     <name>SettingsFormView</name>
     <message>
         <location filename="../sources/settings-form/SettingsFormView.qml" line="197"/>

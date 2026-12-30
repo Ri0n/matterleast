@@ -12132,6 +12132,33 @@ Failed to change plugin state.</source>
     </message>
 </context>
 <context>
+    <name>SettingsForm</name>
+    <message>
+        <source>Group %1</source>
+        <translation>Группа %1</translation>
+    </message>
+    <message>
+        <source>↑ Show these groups first</source>
+        <translation>↑ Сначала показывать группы выше</translation>
+    </message>
+    <message>
+        <source>Drag groups to change their order. Drop a category on a group to join it, or between groups to separate it. Items in the same group are sorted by time.</source>
+        <translation>Перетаскивайте группы, чтобы менять их порядок. Категорию можно перенести в другую группу или между группами, чтобы создать новую. Внутри группы сначала идут новые сообщения.</translation>
+    </message>
+    <message>
+        <source>Alt+Up and Alt+Down move the selected group, divider or category.</source>
+        <translation>Alt+↑ и Alt+↓ перемещают выбранную группу, разделитель или категорию.</translation>
+    </message>
+    <message>
+        <source>Move to new group</source>
+        <translation>В отдельную группу</translation>
+    </message>
+    <message>
+        <source>Restore defaults</source>
+        <translation>По умолчанию</translation>
+    </message>
+</context>
+<context>
     <name>SettingsFormView</name>
     <message>
         <location filename="../sources/settings-form/SettingsFormView.qml" line="197"/>

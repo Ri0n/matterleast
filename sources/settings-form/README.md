@@ -41,7 +41,7 @@ Wide choice, string and composite font editors share a font-relative width cap a
 Use `presentation: pairedCheck` on an integer field in a dedicated group.
 Supply three translated `headings` for the number, checkbox and category.
 Set `checkKey` to the key of a hidden boolean field in the same form.
-Both renderers show its checkbox beside the spin box. The checkbox and
+Quick shows the checkbox beside the spin box. The checkbox and
 integer remain independently editable. Use `enabledKey` only for an actual
 dependency. Each key participates independently in Apply and Discard.
 
@@ -50,3 +50,9 @@ unchecked rows with one separator between nonempty groups. Both groups sort
 by descending integer value, retaining descriptor order for ties. Call
 `sortPairedRows()` after a checkbox change or when numeric editing finishes.
 Keeping the descriptors in place preserves each editor and its focus.
+
+Widgets presents a dedicated paired section as a single ranked list. All
+integer fields in the section must share a range with room for at least one
+rank per field. A block is a run of equal checked state and rank in
+`pairedRows`. One drag stages all affected fields through `setValues` and
+sorts once. Reopening a list never normalizes gaps in the saved ranks.
