@@ -28,9 +28,13 @@ class PostCacheService final
 public:
     using ReadCallback = std::function<void(QJsonObject)>;
 
-    PostCacheService();
-    explicit PostCacheService(QString databasePath, QByteArray testKey = {});
+    explicit PostCacheService(QString databasePath = {}, QByteArray testKey = {},
+                              QString localAccountId = {});
     ~PostCacheService();
+
+    /** Queue deletion after any writes, even for a dormant account with no worker. */
+    static void forgetAccount(PostCacheService* service, const QString& localAccountId,
+                              const QString& server, const QString& userId);
 
     PostCacheService(const PostCacheService&) = delete;
     PostCacheService& operator=(const PostCacheService&) = delete;

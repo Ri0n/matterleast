@@ -25,9 +25,9 @@ has completed its durable changes. Retrying a failed step must be safe.
 3. Attempt authentication using the old saved token only when the keyring
    reports `NotFound`. The server must confirm its user identity before a
    new durable account record may be adopted.
-4. If the token came from settings, save the **verified** token into the
-   platform keyring first. Never fall back to plaintext storage on write
-   failure. Only then adopt the account, clear legacy fields and record v1.
+4. Write the **verified** token to the new account’s keyring entry first,
+   regardless of the legacy source. Only then adopt the account, clear
+   legacy fields and record v1. Retire the old key after successful sync.
 5. Manual login may complete this step later, but only after
    `AccountManager::credentialsStored` confirms a successful keyring write
    for the **same** server/login pair. A different server/account cannot
@@ -83,10 +83,22 @@ The transition to per-Backend `NetworkSessionContext` automatically appended
 `/` to a root server URL. The prior QtKeychain key computation treated
 `https://server` and `https://server/` as different SHA-256 inputs, so normal
 startup looked for the wrong entry despite the original session remaining
-safely stored. The new `SessionTokenStore::keyFor` canonicalizes the root
-slash and keeps the established `login-token-v1-*` key format.
+safely stored. The legacy reader accepts both forms.
 
-The reader also accepts the root-slash variant written by intermediate
-multi-account builds. No password/token migration heuristics are necessary,
-and ordinary session restoration still verifies the remote user identity.
-Only an explicit account logout removes matching keychain entries.
+## Account-scoped session keys
+
+Within a storage profile, `login-token-v2-*` binds a local account ID to its
+canonical installation URL, verified remote user ID and login. Newly created
+and reassigned records use only this key. Logout, explicit reauthentication
+and reassignment advance `sessionGeneration`, so even a locked keyring cannot
+bring back a revoked credential. Generation zero in older catalogs allows fallback on a missing entry for a verified, unique server/login pair.
+The old key folded path case. Disable fallback for every conflicting record
+before edits can make one appear unique.
+
+Promotion reuses normal session verification. A locked keyring, failed
+verification or failed write leaves the original available for retry.
+After success, disable fallback and retire the old entry. If interrupted
+between writing the new key and saving the catalog, the next restore tries
+the new key first. Android cold-call verification uses the same key order
+and never migrates credentials. There is no global upgrade step for inactive
+accounts.

@@ -146,14 +146,23 @@ profile and view. Successful sign-in preserves membership and the local ID.
 
 Changing the origin, installation path or login invalidates the verified user
 before sending the request. Drop the old session token, sidebar, navigation
-and retained services, including the in-memory draft and delivery queues.
-Existing disk stores stay isolated by server and user. Renaming or editing
-mirrors preserves the binding. Saved-session restoration still requires an
+and retained services. Clear drafts and pending posts after their last flush
+and queue removal of the account’s SQLite rows behind outstanding writes.
+Use the same cleanup on removal. Disconnect, profile changes, renaming and
+mirror edits preserve the binding. Saved-session restoration still requires an
 exact verified identity. Reject duplicate users and conflicting token keys
 before attaching Storage. A failed request leaves the submitted settings in
 place. Only the open form retains the entered password or PAT for retry.
 The account keeps sanitized diagnostics in memory. No secret or diagnostic
 is serialized into the workspace.
+
+Storage retains the local account ID across reconnects. Within the current
+storage profile, keyring entries and draft/outbox filenames also include the
+verified server and remote user. SQLite keeps its numeric foreign keys.
+Existing files are renamed on verified adoption without decrypting them.
+Keep unclaimed or conflicting files outside automatic recovery. A failed
+rename prevents opening the queue under a different owner. See
+[session key upgrades](../sources/migrations/README.md#account-scoped-session-keys).
 
 Removing a disconnected account drops its credentials and references from
 all profiles and views. Empty groups disappear. If only unassigned accounts

@@ -31,12 +31,13 @@
 
 namespace Mattermost {
 
-Storage::Storage (const NetworkSessionContext* session)
+Storage::Storage (const NetworkSessionContext* session, QString localAccountId)
 :loginUser (nullptr)
 ,matterpollUser (nullptr)
 ,totalUsersCount (0)
 ,knownActiveUsersCount (0)
 ,session_(session)
+,localAccountId_(std::move(localAccountId))
 {
 }
 

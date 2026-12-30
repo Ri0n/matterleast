@@ -266,7 +266,7 @@ void MigrationManager::migrateLegacyLogin()
     }
 
     QPointer<MigrationManager> guard(this);
-    SessionTokenStore::read(this, server, login,
+    SessionTokenStore::read(this, SessionTokenStore::legacyKeys(server, login),
         [this, guard, server, login, plaintext](
             SessionTokenStore::ReadStatus status, const QString& secureToken) {
         if (!guard || !_running)
@@ -304,9 +304,7 @@ void MigrationManager::authenticateLegacy(
     credentials.domain = server;
     credentials.username = login;
     credentials.token = token;
-    const auto persistence = alreadyInKeychain ? Account::TokenPersistence::AlreadyStored
-                                               : Account::TokenPersistence::Required;
-    item->login(credentials, {}, [guard, candidate](bool accepted, const QString&) {
+    item->login(credentials, {}, [guard, candidate, server, login, alreadyInKeychain](bool accepted, const QString&) {
         if (!guard || !guard->_running || !candidate || guard->_candidate != candidate)
             return;
         if (!accepted) {
@@ -318,9 +316,11 @@ void MigrationManager::authenticateLegacy(
             return;
         }
         qCInfo(migrationLog) << "Legacy account authenticated";
-        guard->finish(guard->completeLegacyMigration()
-            ? Result::Complete : Result::Unavailable);
-    }, persistence);
+        const bool saved = guard->completeLegacyMigration();
+        if (saved && alreadyInKeychain)
+            SessionTokenStore::remove(SessionTokenStore::legacyKeys(server, login));
+        guard->finish(saved ? Result::Complete : Result::Unavailable);
+    }, Account::TokenPersistence::Required);
 }
 
 } // namespace Mattermost

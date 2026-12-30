@@ -180,7 +180,6 @@ private:
     bool attachmentsReady(const PendingPost& post) const;
     QList<QString> attachmentFileIds(const PendingPost& post) const;
 
-    void ensureStorePath();
     void loadStore();
     void recoverBacklog();
     bool persist() const;
@@ -194,7 +193,6 @@ private:
     QPointer<Backend> backend;
     QPointer<AttachmentService> attachmentService_;
     QPointer<QObject> sessionConnections;
-    bool storeLoaded = false;
     qint64 lastPendingPostTime_ = 0;
     std::vector<std::unique_ptr<PendingPost>> posts;
     QHash<QString, PendingPost*> postsById;

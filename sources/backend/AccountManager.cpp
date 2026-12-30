@@ -16,6 +16,9 @@
 #include "backend/AccountIdentity.h"
 #include "backend/Backend.h"
 #include "backend/SessionTokenStore.h"
+#include "backend/DraftStore.h"
+#include "backend/PostCacheService.h"
+#include "backend/PostRepository.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendLoginData.h"
 #include "backend/types/BackendUser.h"
@@ -695,26 +698,49 @@ void AccountManager::discardUnconfiguredAccount(Account* item)
     item->deleteLater();
 }
 
-void AccountManager::forgetIdentity(Account* item)
+void AccountManager::forgetToken(Account* item, bool legacyOnly)
+{
+    for (auto& record : _layout.accounts) {
+        if (record.id != item->id()) continue;
+        if (legacyOnly && record.tokenGeneration != 0) return;
+        const auto keys = SessionTokenStore::keysFor(record);
+        record.tokenGeneration = legacyOnly ? 1 : record.nextTokenGeneration();
+        persist();
+        SessionTokenStore::remove(keys.mid(legacyOnly ? 1 : 0));
+        return;
+    }
+}
+
+bool AccountManager::forgetIdentity(Account* item)
 {
     const auto* record = item->record();
-    if (!record || !record->hasConnectionIdentity())
-        return;
+    if (!record) return false;
+    const auto server = record->serverBaseUrl;
+    const auto userId = record->serverUserId;
+    const auto keys = SessionTokenStore::keysFor(*record);
     // Suspension retains account data. Rebinding or removal must release
     // destinations and services before destroying their users and channels.
     _retirements.insert(item->id(), RetirementPhase::Finishing);
-    SessionTokenStore::remove(this, record->serverBaseUrl, record->loginName);
-    item->forgetLocalSession();
-    item->clearSidebarCache();
     for (const auto& view : _layout.views) {
         auto members = view.accountIds;
         if (members.removeAll(item->id()))
             viewSession(view.id)->setAllowedAccounts(members);
     }
+    item->clearSessionServices(); // Can flush a pending post or a draft.
+    if (!DraftStore::removeAccountFiles(item->id(), server, userId)) {
+        _retirements.remove(item->id());
+        ensureViewSessions();
+        return false;
+    }
     persistViewSessions();
-    item->clearSessionServices();
+    SessionTokenStore::remove(keys);
+    item->forgetLocalSession();
+    item->clearSidebarCache();
+    PostCacheService::forgetAccount(item->_posts ? &item->_posts->cacheService() : nullptr,
+                                    item->id(), server, userId);
     item->storage()->reset();
     _retirements.remove(item->id());
+    return true;
 }
 
 bool AccountManager::removeAccount(const QString& id)
@@ -732,7 +758,7 @@ bool AccountManager::removeAccount(const QString& id)
             account(member)->_manuallyDisconnected = true;
     }
     item->cancelRetry();
-    forgetIdentity(item);
+    if (!forgetIdentity(item)) return false;
     _byId.remove(id);
     item->deleteLater();
     commitLayout(std::move(updated));
@@ -794,7 +820,7 @@ bool AccountManager::confirmIdentity(Account* item, const QString& server,
     if (duplicate && duplicate != item)
         return false;
     WorkspaceLayout updated = _layout;
-    const auto* previous = updated.account(item->id());
+    const auto* previous = item->record();
     if (previous && !previous->hasConnectionIdentity()) {
         if (!updated.resolveUnconfiguredAccount(item->id(), server, userId, loginName))
             return false;
@@ -804,6 +830,10 @@ bool AccountManager::confirmIdentity(Account* item, const QString& server,
                                                    item->id()) != item->id()) {
         return false;
     }
+    const bool verified = previous && previous->hasConnectionIdentity();
+    if (!DraftStore::prepareAccountFiles(item->id(), verified ? previous->serverBaseUrl : server,
+                                         userId, verified))
+        return false;
     for (auto& record : updated.accounts)
         if (record.id == item->id()) {
             if (!displayName.isEmpty())
@@ -916,8 +946,7 @@ void AccountManager::prepareStop(Account* item, bool authenticationExpired)
     item->setState(authenticationExpired
         ? AccountConnectionState::AuthenticationRequired
         : AccountConnectionState::Disconnected);
-    if (const auto* record = item->record())
-        SessionTokenStore::remove(this, record->serverBaseUrl, record->loginName);
+    forgetToken(item);
     item->forgetLocalSession();
     item->backend()->prepareForLogout();
     if (_selectedId == item->id())

@@ -1410,6 +1410,7 @@ private slots:
                 ready(QByteArray(LocalMessageCrypto::KeyBytes, 'd'));
             });
         auto session = AccountTestSession::create(account);
+        session->networkSession().setHost(QStringLiteral("https://draft-title.invalid"));
         auto& storage = session->getStorage();
         storage.addUser(QJsonObject{{"id", "user"}, {"username", "user_a"}}, true);
         auto* channel = storage.addGroupChannel(

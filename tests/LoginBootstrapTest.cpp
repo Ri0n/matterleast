@@ -518,6 +518,38 @@ private slots:
         QVERIFY(result == MigrationManager::Result::Complete);
         QCOMPARE(settings->value<int>(QStringLiteral("migrations/version")), 1);
 
+        // The single-account importer starts without a local ID. Even an
+        // existing keyring token must survive a restart under its assigned ID.
+        LoginHttpServer server;
+        server.offline = false;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const auto url = QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort());
+        const auto user = QStringLiteral("test-user");
+        const auto oldLayout = settings->value<QByteArray>("workspaces/layout");
+        settings->setValue<QString>("domain", url);
+        settings->setValue<QString>("username", user);
+        settings->setValue<int>("migrations/version", 0);
+        SessionTokenStore::useInMemoryBackendForTests(false);
+        migrations.run([&](MigrationManager::Result next) { result = next; });
+        QTRY_VERIFY(result == MigrationManager::Result::Unavailable);
+        QCOMPARE(server.identityRequests, 0);
+        QCOMPARE(settings->value<int>("migrations/version"), 0);
+        SessionTokenStore::useInMemoryBackendForTests();
+        const auto legacy = SessionTokenStore::legacyKeys(url, user);
+        SessionTokenStore::write(this, legacy.first(), "legacy-session");
+        migrations.run([&](MigrationManager::Result next) { result = next; });
+        QTRY_VERIFY(result == MigrationManager::Result::Complete);
+        QCOMPARE(accounts.allAccounts().size(), 1);
+        SessionTokenStore::remove(legacy);
+        AccountManager restored;
+        QVERIFY(restored.loadFromOptions());
+        const auto id = accounts.allAccounts().first()->id();
+        QVERIFY(restored.account(id));
+        restored.restoreAccount(id);
+        QTRY_VERIFY(restored.account(id)->backend());
+        QCOMPARE(server.identityRequests, 2);
+        settings->setValue<QByteArray>("workspaces/layout", oldLayout);
+
         // Newer settings must never be downgraded or rewritten.
         settings->setValue<int>(QStringLiteral("migrations/version"), 999);
         migrations.run([&](MigrationManager::Result next) { result = next; });
@@ -827,7 +859,7 @@ private slots:
         }
         SessionTokenStore::useInMemoryBackendForTests(keyringRecovered);
         AccountManager restored;
-        QVERIFY(restored.load(layout.toJson()));
+        QVERIFY(restored.loadFromOptions());
         auto* account = restored.account(id);
         QVERIFY(account);
         restored.restoreAccount(id);
@@ -836,7 +868,7 @@ private slots:
         if (keyringRecovered) {
             QTRY_VERIFY(!file.exists());
             QString promoted;
-            SessionTokenStore::read(this, credentials.domain, credentials.username,
+            SessionTokenStore::read(this, SessionTokenStore::keysFor(*account->record()),
                 [&promoted](SessionTokenStore::ReadStatus, const QString& token) { promoted = token; });
             QTRY_COMPARE(promoted, credentials.token);
         } else {

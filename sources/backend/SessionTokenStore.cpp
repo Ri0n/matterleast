@@ -1,4 +1,5 @@
 #include "SessionTokenStore.h"
+#include "AccountIdentity.h"
 #include "options/StorageProfile.h"
 
 #include <QCoreApplication>
@@ -7,7 +8,7 @@
 #include <QHash>
 #include <memory>
 #include <QTimer>
-#include <QUrl>
+#include <utility>
 
 #ifdef MATTERLEAST_HAVE_KEYCHAIN
 #include "KeychainJob.h"
@@ -65,19 +66,10 @@ void removeKey(const QString& entryKey)
 }
 #endif
 
-QString legacyKeyFor(const QString& server, const QString& username)
+QString entryKey(const QString& prefix, const QByteArray& material)
 {
-    const QUrl url(server.trimmed());
-    const QString oldOrigin = url.adjusted(QUrl::RemoveQuery | QUrl::RemoveFragment
-                                           | QUrl::StripTrailingSlash)
-                                    .toString(QUrl::FullyEncoded)
-                                    .toLower();
-    QByteArray material = oldOrigin.toUtf8();
-    material.append(char(0));
-    material.append(username.trimmed().toUtf8());
-    return StorageProfile::current().keychainKey(QStringLiteral("login-token-v1-")
-        + QString::fromLatin1(
-            QCryptographicHash::hash(material, QCryptographicHash::Sha256).toHex()));
+    return StorageProfile::current().keychainKey(prefix + QString::fromLatin1(
+        QCryptographicHash::hash(material, QCryptographicHash::Sha256).toHex()));
 }
 }
 
@@ -87,68 +79,69 @@ void SessionTokenStore::useInMemoryBackendForTests(bool available)
     testTokens = std::make_unique<QHash<QString, QString>>();
 }
 
-QString SessionTokenStore::keyFor(const QString& server,
-                                  const QString& username)
+QStringList SessionTokenStore::legacyKeys(const QString& server, const QString& login)
 {
-    QUrl canonical(server.trimmed());
-    canonical = canonical.adjusted(QUrl::RemoveQuery | QUrl::RemoveFragment
-                                   | QUrl::StripTrailingSlash);
-    // QUrl::StripTrailingSlash does not consistently remove the single root
-    // slash. Our previous NetworkSessionContext always appended '/', changing
-    // the SHA256 key for the same saved account. Canonicalize root explicitly.
-    if (canonical.path() == QStringLiteral("/"))
-        canonical.setPath(QString());
-    return legacyKeyFor(canonical.toString(QUrl::FullyEncoded), username);
+    if (server.isEmpty() || login.isEmpty()) return {};
+    const auto prefix = QStringLiteral("login-token-v1-");
+    const auto canonical = legacyLoginIdentity(server, login);
+    const auto old = legacyLoginIdentity(server, login, false);
+    QStringList keys{entryKey(prefix, canonical)};
+    if (old != canonical) keys.append(entryKey(prefix, old));
+    return keys;
 }
 
-void SessionTokenStore::read(QObject* context, const QString& server,
-                             const QString& username, ReadCallback callback)
+QStringList SessionTokenStore::keysFor(const WorkspaceLayout::Account& account)
 {
-    if (!context || server.isEmpty() || username.isEmpty()) {
-        if (context) {
-            QTimer::singleShot(0, context, [callback = std::move(callback)] {
-                if (callback) callback(ReadStatus::NotFound, {});
-            });
-        }
+    const auto identity = accountIdentityKey(account.serverBaseUrl, account.serverUserId);
+    if (account.id.isEmpty() || identity.isEmpty() || account.loginName.isEmpty()) return {};
+    // Even a late write after removal cannot authorize a different endpoint or user.
+    QStringList keys{entryKey(QStringLiteral("login-token-v2-"),
+        account.id.toUtf8() + char(0) + identity.toUtf8() + char(0) + account.loginName.toUtf8()
+        + char(0) + QByteArray::number(qMax(1u, account.tokenGeneration)))};
+    if (!account.tokenGeneration)
+        keys.append(legacyKeys(account.serverBaseUrl, account.loginName));
+    return keys;
+}
+
+void SessionTokenStore::read(QObject* context, QStringList keys, ReadCallback callback)
+{
+    if (!context || !callback) return;
+    if (keys.isEmpty()) {
+        QTimer::singleShot(0, context, [callback = std::move(callback)] {
+            callback(ReadStatus::NotFound, {});
+        });
         return;
     }
+    const auto key = keys.takeFirst();
+    auto complete = [context, keys = std::move(keys), callback = std::move(callback)](
+                        ReadStatus status, const QString& token) mutable {
+        if (status == ReadStatus::NotFound && !keys.isEmpty())
+            read(context, std::move(keys), std::move(callback));
+        else
+            callback(status, token);
+    };
     if (testTokens) {
-        const auto token = testTokens->value(keyFor(server, username));
+        const auto token = testStoreAvailable ? testTokens->value(key) : QString();
         const auto status = !testStoreAvailable ? ReadStatus::Unavailable
             : token.isEmpty() ? ReadStatus::NotFound : ReadStatus::Found;
-        QTimer::singleShot(0, context, [callback = std::move(callback), token, status] {
-            if (callback) callback(status, token);
+        QTimer::singleShot(0, context, [complete = std::move(complete), token, status]() mutable {
+            complete(status, token);
         });
         return;
     }
 #ifdef MATTERLEAST_HAVE_KEYCHAIN
-    const QString canonicalKey = keyFor(server, username);
-    const QString oldKey = legacyKeyFor(server, username);
-    readKey(context, canonicalKey,
-        [context, canonicalKey, oldKey, callback = std::move(callback)](
-            ReadStatus status, const QString& token) mutable {
-        if (status == ReadStatus::NotFound && oldKey != canonicalKey) {
-            // Compatibility with the transient broken root-slash format
-            // produced by early multi-account builds. Do not delete it here:
-            // only authenticated logout removes session credentials.
-            qInfo("Canonical key not found; trying pre-normalization root key");
-            readKey(context, oldKey, std::move(callback));
-            return;
-        }
-        if (callback) callback(status, token);
-    });
+    readKey(context, key, std::move(complete));
 #else
-    QTimer::singleShot(0, context, [callback = std::move(callback)] {
-        if (callback) callback(ReadStatus::Unavailable, {});
+    QTimer::singleShot(0, context, [complete = std::move(complete)]() mutable {
+        complete(ReadStatus::Unavailable, {});
     });
 #endif
 }
 
-void SessionTokenStore::write(QObject* context, const QString& server,
-                              const QString& username, const QString& token,
-                              WriteCallback callback)
+void SessionTokenStore::write(QObject* context, const QString& key,
+                              const QString& token, WriteCallback callback)
 {
-    if (!context || server.isEmpty() || username.isEmpty() || token.isEmpty()) {
+    if (!context || key.isEmpty() || token.isEmpty()) {
         if (context && callback) {
             QTimer::singleShot(0, context, [callback = std::move(callback)] {
                 callback(false);
@@ -158,7 +151,7 @@ void SessionTokenStore::write(QObject* context, const QString& server,
     }
     if (testTokens) {
         if (testStoreAvailable)
-            testTokens->insert(keyFor(server, username), token);
+            testTokens->insert(key, token);
         QTimer::singleShot(0, context, [callback = std::move(callback), success = testStoreAvailable] {
             if (callback) callback(success);
         });
@@ -167,7 +160,7 @@ void SessionTokenStore::write(QObject* context, const QString& server,
 #ifdef MATTERLEAST_HAVE_KEYCHAIN
     auto* job = new QKeychain::WritePasswordJob(StorageProfile::current().keychainService(),
                                                 keychainJobParent());
-    job->setKey(keyFor(server, username));
+    job->setKey(key);
     job->setTextData(token);
     KeychainJob::start(job, context,
                      [callback = std::move(callback)](QKeychain::Job* finished) {
@@ -185,25 +178,17 @@ void SessionTokenStore::write(QObject* context, const QString& server,
 #endif
 }
 
-void SessionTokenStore::remove(QObject* context, const QString& server,
-                               const QString& username)
+void SessionTokenStore::remove(const QStringList& keys)
 {
-    if (!context || server.isEmpty() || username.isEmpty()) return;
-    if (testTokens) {
-        testTokens->remove(keyFor(server, username));
-        return;
-    }
+    for (const auto& key : keys) {
+        if (testTokens) {
+            if (testStoreAvailable) testTokens->remove(key);
+            continue;
+        }
 #ifdef MATTERLEAST_HAVE_KEYCHAIN
-    const QString canonicalKey = keyFor(server, username);
-    removeKey(canonicalKey);
-    const QString oldKey = legacyKeyFor(server, username);
-    if (oldKey != canonicalKey)
-        removeKey(oldKey);
-#else
-    Q_UNUSED(context)
-    Q_UNUSED(server)
-    Q_UNUSED(username)
+        removeKey(key);
 #endif
+    }
 }
 
 } // namespace Mattermost

@@ -10,6 +10,7 @@
 #include <QMetaObject>
 #include <QPointer>
 #include <QStandardPaths>
+#include <QThreadPool>
 
 #include "PostCacheStore.h"
 #include "LocalContentKeyStore.h"
@@ -25,9 +26,18 @@ constexpr int InvalidationWatermarkPruneThreshold = 4096;
 constexpr qint64 InvalidationWatermarkLifetimeMs = 60LL * 60 * 1000;
 constexpr qint64 MiB = 1024LL * 1024;
 
-QString defaultDatabasePath()
+QThreadPool& dormantAccountCleanup()
+{
+    static QThreadPool pool;
+    return pool;
+}
+
+QString defaultDatabasePath(bool removeObsolete = true)
 {
     const QDir cacheRoot(QStandardPaths::writableLocation(QStandardPaths::CacheLocation));
+    const auto databasePath = cacheRoot.filePath(QStringLiteral("post-cache/posts-encrypted-v3.sqlite3"));
+    if (!removeObsolete)
+        return databasePath;
     // Dispose of the old plaintext cache; this cache is never authoritative.
     // The new filename also ensures the old payload format is never re-used.
     for (const auto* filename : {"posts.sqlite3", "posts-encrypted-v1.sqlite3", "posts-encrypted-v2.sqlite3"}) {
@@ -36,7 +46,7 @@ QString defaultDatabasePath()
         QFile::remove(path + QStringLiteral("-wal"));
         QFile::remove(path + QStringLiteral("-shm"));
     }
-    return cacheRoot.filePath(QStringLiteral("post-cache/posts-encrypted-v3.sqlite3"));
+    return databasePath;
 }
 
 int optionInt(const char* name, int defaultValue)
@@ -95,10 +105,20 @@ QString watermarkKey(const QString& server, const QString& userId, const QString
 class PostCacheWorker final : public QObject
 {
 public:
-    PostCacheWorker(QString path, PostCacheStore::Limits configuredLimits)
+    PostCacheWorker(QString path, PostCacheStore::Limits configuredLimits, QString accountId)
         : databasePath(std::move(path))
+        , localAccountId(std::move(accountId))
         , limits(std::move(configuredLimits))
     {
+    }
+
+    void forgetAccount(const QString& accountId, const QString& server, const QString& userId)
+    {
+        if (accountId != localAccountId)
+            return;
+        store.reset();
+        invalidationWatermarks.clear();
+        PostCacheStore::forgetAccount(databasePath, localAccountId, server, userId);
     }
 
     void setEncryptionKey(const QByteArray& key)
@@ -295,6 +315,9 @@ private:
             return false;
         }
         if (!store) {
+            // A previously dormant account may have been reassigned just
+            // before this worker was created. Never race its pending deletion.
+            dormantAccountCleanup().waitForDone();
             store = std::make_unique<PostCacheStore>(databasePath);
             store->setEncryptionKey(_encryptionKey);
             store->setLimits(limits);
@@ -303,7 +326,7 @@ private:
                 return false;
             }
         }
-        return store->setAccount(server, userId);
+        return store->setAccount(server, userId, localAccountId);
     }
 
     void pruneInvalidationWatermarks()
@@ -324,21 +347,19 @@ private:
     }
 
     QString databasePath;
+    const QString localAccountId;
     QByteArray _encryptionKey;
     PostCacheStore::Limits limits;
     std::unique_ptr<PostCacheStore> store;
     QHash<QString, InvalidationWatermark> invalidationWatermarks;
 };
 
-PostCacheService::PostCacheService()
-    : PostCacheService(defaultDatabasePath())
+PostCacheService::PostCacheService(QString databasePath, QByteArray testKey, QString localAccountId)
 {
-}
-
-PostCacheService::PostCacheService(QString databasePath, QByteArray testKey)
-{
+    if (databasePath.isEmpty())
+        databasePath = defaultDatabasePath();
     workerThread.setObjectName(QStringLiteral("MattermostPostCache"));
-    worker = new PostCacheWorker(std::move(databasePath), configuredLimits());
+    worker = new PostCacheWorker(std::move(databasePath), configuredLimits(), std::move(localAccountId));
     worker->moveToThread(&workerThread);
     QObject::connect(&workerThread, &QThread::finished,
                      worker, &QObject::deleteLater);
@@ -371,6 +392,24 @@ PostCacheService::PostCacheService(QString databasePath, QByteArray testKey)
                POST_CACHE_DISK_MAX_THREAD_REPLIES_DEFAULT);
     watchLimit(POST_CACHE_DISK_MAINTENANCE_MINUTES,
                POST_CACHE_DISK_MAINTENANCE_MINUTES_DEFAULT);
+}
+
+void PostCacheService::forgetAccount(PostCacheService* service, const QString& localAccountId,
+                                     const QString& server, const QString& userId)
+{
+    if (localAccountId.isEmpty())
+        return;
+    if (service) {
+        auto* current = service->worker;
+        QMetaObject::invokeMethod(current, [current, localAccountId, server, userId] {
+            current->forgetAccount(localAccountId, server, userId);
+        }, Qt::QueuedConnection);
+        return;
+    }
+    dormantAccountCleanup().start(QRunnable::create(
+        [path = defaultDatabasePath(false), localAccountId, server, userId] {
+            PostCacheStore::forgetAccount(path, localAccountId, server, userId);
+        }));
 }
 
 void PostCacheService::refreshLimits()

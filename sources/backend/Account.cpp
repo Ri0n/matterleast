@@ -102,6 +102,8 @@ QByteArray localTokenKey(const WorkspaceLayout::Account& record)
     if (machine.isEmpty() || identity.isEmpty()) return {};
     QCryptographicHash hash(QCryptographicHash::Sha256);
     hash.addData(QByteArrayLiteral("matterleast-local-session-v1"));
+    if (record.tokenGeneration > 1)
+        hash.addData(QByteArray::number(record.tokenGeneration) + '/');
     const auto& profile = StorageProfile::current();
     if (profile.isolated()) hash.addData(profile.keychainService().toUtf8());
     for (const auto& part : {machine, record.id.toUtf8(), identity.toUtf8(), record.loginName.toUtf8()}) {
@@ -226,7 +228,7 @@ Account::Account(const QString& id, AccountManager& manager)
     : QObject(&manager)
     , _accountId(id)
     , _manager(manager)
-    , _storage(std::make_shared<Storage>())
+    , _storage(std::make_shared<Storage>(nullptr, id))
 {
     for (const char* key : {ChannelModeKey, DirectModeKey, GroupModeKey})
         connect(MLOptions::instance()->optionObject(key, 0), &MLOptionObject::changed,
@@ -553,10 +555,10 @@ Backend* Account::createPendingBackend(bool restoreSaved)
         // Never let another user take over an existing session-token key.
         const auto* saved = record();
         if (saved && !saved->hasConnectionIdentity()) {
-            const auto tokenKey = SessionTokenStore::keyFor(server, saved->loginName);
+            const auto tokenKey = legacyLoginIdentity(server, saved->loginName);
             for (const auto& other : _manager.layout().accounts) {
                 if (other.id != id() && other.hasConnectionIdentity()
-                    && SessionTokenStore::keyFor(other.serverBaseUrl, other.loginName) == tokenKey)
+                    && legacyLoginIdentity(other.serverBaseUrl, other.loginName) == tokenKey)
                     return {tr("This login already belongs to another account."), {}};
             }
         }
@@ -621,8 +623,8 @@ bool Account::saveConfiguration(const QString& server, const QString& login,
     if (!sameLogin) {
         cancelRetry();
         _lastLoginFailure = {};
-        if (previous && previous->hasConnectionIdentity())
-            _manager.forgetIdentity(this);
+        if (previous && previous->hasConnectionIdentity() && !_manager.forgetIdentity(this))
+            return false;
     }
     _manager.commitLayout(std::move(updated));
     if (_manager.account(id()) != this || _session)
@@ -673,7 +675,7 @@ void Account::login(BackendLoginData credentials, QString displayName,
         }
         if (current->hasConnectionIdentity()) {
             // An explicit sign-in supersedes the saved session even on failure.
-            SessionTokenStore::remove(this, current->serverBaseUrl, current->loginName);
+            _manager.forgetToken(this);
             forgetLocalSession();
         }
     }
@@ -719,7 +721,9 @@ void Account::login(BackendLoginData credentials, QString displayName,
         if (persistence == TokenPersistence::Required) {
             // Import must not commit a catalog until the verified token is
             // durable. Keep the pending session fenced during the keyring write.
-            SessionTokenStore::write(guard.data(), server, loginName, token, complete);
+            const auto keys = SessionTokenStore::keysFor(
+                {guard->id(), {}, server, pending->getLoginUser().id, loginName});
+            SessionTokenStore::write(guard.data(), keys.value(0), token, complete);
         } else {
             complete(true);
         }
@@ -760,6 +764,7 @@ void Account::restoreSavedSession()
     const QString login = configuration->loginName;
     qCInfo(accountRestoreLog) << "Starting session restoration for account" << id();
     const auto localToken = readLocalToken(*configuration);
+    const auto keys = SessionTokenStore::keysFor(*configuration);
     Backend* candidate = createPendingBackend(true);
     if (!candidate)
         return;
@@ -767,7 +772,7 @@ void Account::restoreSavedSession()
     const QPointer<Account> guard(this);
     const QPointer<Backend> session(candidate);
     const bool local = !localToken.isEmpty();
-    auto verify = [guard, session, server, login, local](SessionTokenStore::ReadStatus status,
+    auto verify = [guard, session, server, login, local, keys](SessionTokenStore::ReadStatus status,
                                                         const QString& token) {
         if (!guard || !session || guard->pendingBackend() != session.data())
             return;
@@ -788,7 +793,7 @@ void Account::restoreSavedSession()
         credentials.username = login;
         credentials.token = token;
         qCInfo(accountRestoreLog) << "Verifying saved session for account" << guard->id();
-        session->restoreLogin(credentials, [guard, session, local, server, login](const QString& token) {
+        session->restoreLogin(credentials, [guard, session, local, keys](const QString& token) {
             if (!guard || !session || guard->pendingBackend() != session.data())
                 return;
             if (token.isEmpty()) {
@@ -817,12 +822,17 @@ void Account::restoreSavedSession()
                 guard->restoreFailed(false);
                 return;
             }
-            // Promote a verified local token when the keyring becomes writable again.
-            if (local && session && guard->backend() == session.data()) {
-                SessionTokenStore::write(guard.data(), server, login, token,
-                    [guard, session](bool success) {
-                        if (success && guard && session && guard->backend() == session.data())
-                            guard->forgetLocalSession();
+            // Keep the source until this exact session has been verified and
+            // the account-scoped write completed. A failed write can be retried.
+            if ((local || keys.size() > 1) && session && guard->backend() == session.data()
+                && guard->state() == AccountConnectionState::Connected) {
+                SessionTokenStore::write(guard.data(), keys.value(0), token,
+                    [guard, session, local](bool success) {
+                        if (!success || !guard || !session || guard->backend() != session.data()
+                            || guard->state() != AccountConnectionState::Connected)
+                            return;
+                        if (local) guard->forgetLocalSession();
+                        guard->_manager.forgetToken(guard.data(), true);
                     });
             }
             qCInfo(accountRestoreLog) << "Session restored for account" << guard->id();
@@ -832,7 +842,7 @@ void Account::restoreSavedSession()
         verify(SessionTokenStore::ReadStatus::Found, localToken);
     } else {
         _readingSavedToken = true;
-        SessionTokenStore::read(this, server, login, std::move(verify));
+        SessionTokenStore::read(this, keys, std::move(verify));
     }
 }
 
@@ -1036,26 +1046,26 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
     cancelRetry();
     observeBackend(session);
     setState(AccountConnectionState::Connected);
+    // A state observer can request logout synchronously.
+    if (state() != AccountConnectionState::Connected || backend() != session || session->networkSession().retired())
+        return false;
     if (persistToken) {
         const QString token = session->networkSession().token();
         if (!token.isEmpty()) {
-            SessionTokenStore::write(this, server, loginName, token,
+            SessionTokenStore::write(this, SessionTokenStore::keysFor(*record()).value(0), token,
                 [guard = QPointer<Account>(this), current = QPointer<Backend>(session),
                  server, loginName]
                 (bool success) {
-                if (!guard) return;
-                if (!success) {
-                    if (current && guard->backend() == current.data()
-                        && guard->state() == AccountConnectionState::Connected)
-                        emit guard->_manager.tokenStorageFailed(guard.data(), current.data());
+                if (!guard || !current || guard->backend() != current.data()
+                    || guard->state() != AccountConnectionState::Connected)
                     return;
-                }
-                emit guard->_manager.credentialsStored(server, loginName);
+                if (success)
+                    emit guard->_manager.credentialsStored(server, loginName);
+                else
+                    emit guard->_manager.tokenStorageFailed(guard.data(), current.data());
             });
         }
     }
-    if (backend() != session || session->networkSession().retired())
-        return false;
     session->startAccountData();
     emit sessionChanged(session);
     _manager.sessionStarted(this, previousViewId);

@@ -204,34 +204,51 @@ private slots:
     {
         if (!LocalMessageCrypto::isAvailable())
             QSKIP("Local content encryption is unavailable");
-        Backend backend;
+        const QString accountId = QStringLiteral("outbox-owner");
+        const QString server = QStringLiteral("https://chat.example.test/team");
         const QString userId = QStringLiteral("delayed-draft-key-recovery");
+        Backend backend(nullptr, std::make_shared<Storage>(nullptr, accountId), {});
+        backend.networkSession().setHost(server);
         auto& storage = backend.getStorage();
+        storage.attachSession(&backend.networkSession());
         storage.addUser(QJsonObject{{"id", userId}, {"username", userId}}, true);
         BackendChannel channel(storage, channelJson());
 
-        const auto identity = [userId](const QString& server) {
-            QByteArray bytes = server.toUtf8();
-            bytes.append('\0');
-            bytes.append(userId.toUtf8());
-            return QString::fromLatin1(QCryptographicHash::hash(
-                bytes, QCryptographicHash::Sha256).toHex());
-        };
+        QVERIFY(DraftStore::removeAccountFiles(accountId, server, userId));
         const QDir data(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
-        const QString outboxPath = data.filePath(QStringLiteral("outbox/")
-            + identity(backend.networkSession().host()) + QStringLiteral(".json"));
-        const QString draftPath = data.filePath(QStringLiteral("drafts/")
-            + identity(storage.serverEndpoint()) + QStringLiteral(".json"));
+        const auto legacyName = QString::fromLatin1(QCryptographicHash::hash(
+            storage.serverEndpoint().toUtf8() + '\0' + userId.toUtf8(),
+            QCryptographicHash::Sha256).toHex()) + QStringLiteral(".json");
+        const auto name = DraftStore::accountFileName(storage);
+        QVERIFY(!name.isEmpty() && name != legacyName);
+        const auto oldOutbox = data.filePath(QStringLiteral("outbox/") + legacyName);
+        const auto oldDrafts = data.filePath(QStringLiteral("drafts/") + legacyName);
+        const auto outboxPath = data.filePath(QStringLiteral("outbox/") + name);
+        const auto draftPath = data.filePath(QStringLiteral("drafts/") + name);
         QVERIFY(QDir().mkpath(QFileInfo(outboxPath).absolutePath()));
-        QFile::remove(draftPath);
-        QFile file(outboxPath);
+        QFile file(oldOutbox);
         QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
         const QByteArray record = QJsonDocument(QJsonObject{
             {"version", 2}, {"posts", QJsonArray{QJsonObject{
                 {"pending_post_id", "old-pending"}, {"channel_id", channel.id},
                 {"message", "unsent before restart"}}}}}).toJson(QJsonDocument::Compact);
-        QCOMPARE(file.write(record), qint64(record.size()));
+        QCOMPARE(file.write(record.left(8)), qint64(8));
         file.close();
+
+        const QByteArray key(LocalMessageCrypto::KeyBytes, 'k');
+        DraftEntry saved;
+        saved.channelId = QStringLiteral("saved-room");
+        saved.message = QStringLiteral("local draft");
+        saved.updateAt = 1;
+        QVERIFY(DraftStore::save(oldDrafts, {saved}, key));
+        QVERIFY(DraftStore::prepareAccountFiles(accountId, server, userId, true));
+        QVERIFY(!QFile::exists(oldDrafts) && QFile::exists(draftPath));
+        // Retry after only the drafts were moved, then with both files moved.
+        QVERIFY(QFile::rename(outboxPath, oldOutbox));
+        QVERIFY(DraftStore::prepareAccountFiles(accountId, server, userId, true));
+        QVERIFY(DraftStore::prepareAccountFiles(accountId, server, userId, true));
+        QVERIFY(!QFile::exists(oldOutbox));
+        file.setFileName(outboxPath);
 
         LocalContentKeyStore::Callback deliverKey;
         DraftService drafts(storage, nullptr,
@@ -241,6 +258,14 @@ private slots:
         drafts.setBackend(&backend);
         QVERIFY(bool(deliverKey));
         PendingPostService outbox(storage, drafts);
+        outbox.setBackend(&backend);
+        // An incomplete migrated record must survive a new send attempt.
+        QVERIFY(outbox.enqueue(channel, QStringLiteral("keep in composer"), {},
+                               {}, {}, QStringLiteral("rejected")).isEmpty());
+        QCOMPARE(file.size(), qint64(8));
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QCOMPARE(file.write(record), qint64(record.size()));
+        file.close();
         outbox.setBackend(&backend);
         QVERIFY(!drafts.localStoreLoaded());
         QCOMPARE(drafts.localState(), DraftService::LocalState::WaitingForKey);
@@ -252,7 +277,7 @@ private slots:
                  QStringLiteral("new-pending"));
         QVERIFY(outbox.pendingPost(QStringLiteral("new-pending")));
 
-        deliverKey(QByteArray(LocalMessageCrypto::KeyBytes, 'k'));
+        deliverKey(key);
         QVERIFY(drafts.localStoreLoaded());
         QCOMPARE(drafts.localState(), DraftService::LocalState::Saved);
 #ifdef Q_OS_UNIX
@@ -262,10 +287,13 @@ private slots:
 #endif
         // Deliver the queued recovery without running the new post's send timer.
         QCoreApplication::sendPostedEvents(&outbox, QEvent::MetaCall);
-        const auto recovered = drafts.drafts();
-        QCOMPARE(recovered.size(), 1);
-        QCOMPARE(recovered.first().recoveryId, QStringLiteral("old-pending"));
-        QCOMPARE(recovered.first().message, QStringLiteral("unsent before restart"));
+        QCOMPARE(drafts.draftCount(), 2);
+        const auto recovered = drafts.drafts().first();
+        QCOMPARE(recovered.recoveryId, QStringLiteral("old-pending"));
+        QCOMPARE(recovered.message, QStringLiteral("unsent before restart"));
+        DraftEntry restored;
+        QVERIFY(drafts.findDraft(saved.channelId, {}, restored));
+        QCOMPARE(restored.message, saved.message);
         QVERIFY(outbox.pendingPost(QStringLiteral("new-pending")));
         QVERIFY(file.open(QIODevice::ReadOnly));
         const auto remaining = QJsonDocument::fromJson(file.readAll())
@@ -275,13 +303,61 @@ private slots:
         QCOMPARE(remaining.first().toObject().value(QStringLiteral("pending_post_id")).toString(),
                  QStringLiteral("new-pending"));
         bool loaded = false;
-        const auto durable = DraftStore::load(draftPath,
-            QByteArray(LocalMessageCrypto::KeyBytes, 'k'), &loaded);
+        const auto durable = DraftStore::load(draftPath, key, &loaded);
         QVERIFY(loaded);
-        QCOMPARE(durable.size(), 1);
-        QCOMPARE(durable.first().recoveryId, QStringLiteral("old-pending"));
+        QCOMPARE(durable.size(), 2);
+        QVERIFY(durable.first().key() == recovered.key() || durable.last().key() == recovered.key());
         QVERIFY(outbox.cancel(QStringLiteral("new-pending")));
-        QVERIFY(QFile::remove(draftPath));
+        QVERIFY(DraftStore::removeAccountFiles(accountId, server, userId));
+        QVERIFY(!QFile::exists(draftPath));
+    }
+
+    void staleOutboxCannotBeAdoptedOrReplaceLivePosts()
+    {
+        const QString account = QStringLiteral("local-a");
+        const QString server = QStringLiteral("https://chat.example.test");
+        const QString user = QStringLiteral("remote");
+        const QDir data(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+        const auto path = [&](const QString& id, const QString& url, const QString& uid) {
+            NetworkSessionContext session;
+            session.setHost(url);
+            Storage storage(&session, id);
+            storage.addUser(QJsonObject{{"id", uid}, {"username", uid}}, true);
+            return data.filePath(QStringLiteral("outbox/") + DraftStore::accountFileName(storage));
+        };
+        const auto legacy = path({}, server, user);
+        const auto current = path(account, server, user);
+        const auto oldServer = path(account, server + QStringLiteral("/other"), user);
+        const auto oldUser = path(account, server, QStringLiteral("other"));
+        const auto sibling = path(QStringLiteral("local-b"), server, user);
+        QVERIFY(QDir().mkpath(QFileInfo(current).absolutePath()));
+        QVERIFY(DraftStore::removeAccountFiles(account, server, user));
+        for (const auto& name : {legacy, oldServer, oldUser, sibling}) {
+            QFile file(name);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write("stale"), qint64(5));
+        }
+        QVERIFY(DraftStore::prepareAccountFiles(account, server, user, false));
+        QVERIFY(DraftStore::prepareAccountFiles(account, server, user, true));
+        QVERIFY(!QFile::exists(current) && !QFile::exists(legacy));
+        QVERIFY(DraftStore::removeAccountFiles(account, server, user));
+        QVERIFY(!QFile::exists(oldServer) && !QFile::exists(oldUser));
+        QVERIFY(QFile::exists(sibling));
+
+        QVERIFY(QFile::copy(sibling, legacy));
+        QFile live(current);
+        QVERIFY(live.open(QIODevice::WriteOnly));
+        QCOMPARE(live.write("live"), qint64(4));
+        live.close();
+        QVERIFY(DraftStore::prepareAccountFiles(account, server, user, true));
+        QVERIFY(live.open(QIODevice::ReadOnly));
+        QCOMPARE(live.readAll(), QByteArray("live"));
+        live.close();
+        QVERIFY(live.remove());
+        QVERIFY(DraftStore::prepareAccountFiles(account, server, user, true));
+        QVERIFY(!live.exists());
+        QVERIFY(DraftStore::removeAccountFiles(account, server, user));
+        QVERIFY(QFile::remove(sibling));
     }
 
     void sharedComposerDraftIdentityAndTransientQuote()

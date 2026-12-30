@@ -35,4 +35,14 @@ QString accountIdentityKey(const QString& serverBaseUrl,
     return url.toString(QUrl::FullyEncoded) + QChar(0x1f) + serverUserId;
 }
 
+QByteArray legacyLoginIdentity(const QString& server, const QString& login, bool canonical)
+{
+    QUrl url = QUrl(server.trimmed()).adjusted(QUrl::RemoveQuery | QUrl::RemoveFragment
+                                              | QUrl::StripTrailingSlash);
+    // Qt versions differ on whether StripTrailingSlash keeps a single root slash.
+    if (canonical && url.path() == QStringLiteral("/"))
+        url.setPath(QString());
+    return url.toString(QUrl::FullyEncoded).toLower().toUtf8() + char(0) + login.trimmed().toUtf8();
+}
+
 } // namespace Mattermost

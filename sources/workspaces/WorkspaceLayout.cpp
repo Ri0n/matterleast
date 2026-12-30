@@ -300,7 +300,10 @@ bool WorkspaceLayout::configureAccount(const QString& id, const QString& server,
         if (!record.matchesConfiguration(server, login)) {
             // A new endpoint or login must not inherit the previous user's
             // remote identity, searches or pending preference writes.
+            const auto generation = record.hasConnectionIdentity()
+                ? record.nextTokenGeneration() : record.tokenGeneration;
             record = {id, displayName, server, {}, login};
+            record.tokenGeneration = generation;
         }
         record.name = displayName;
         record.mirrors = mirrors;
@@ -705,6 +708,7 @@ QByteArray WorkspaceLayout::toJson() const
             {QStringLiteral("serverBaseUrl"), account.serverBaseUrl},
             {QStringLiteral("serverUserId"), account.serverUserId},
             {QStringLiteral("loginName"), account.loginName},
+            {QStringLiteral("sessionGeneration"), qint64(account.tokenGeneration)},
             {QStringLiteral("savedSearchCache"), searches},
             {QStringLiteral("pendingSavedSearches"), account.pendingSavedSearches}});
     }
@@ -762,6 +766,7 @@ WorkspaceLayout::fromJson(const QByteArray& json, QString* error)
     WorkspaceLayout layout;
     layout.activeViewId = root.value(QStringLiteral("activeViewId")).toString();
 
+    QHash<QByteArray, int> legacyOwners;
     for (const QJsonValue& item : accountsValue.toArray()) {
         if (!item.isObject() || !hasString(item.toObject(), "id")
             || !hasString(item.toObject(), "name")) {
@@ -787,6 +792,22 @@ WorkspaceLayout::fromJson(const QByteArray& json, QString* error)
             }
             account.serverUserId = object.value(QStringLiteral("serverUserId")).toString();
             account.loginName = object.value(QStringLiteral("loginName")).toString();
+            const auto generation = object.value(QStringLiteral("sessionGeneration"));
+            account.tokenGeneration = qMax(1, generation.toInt());
+            if (account.hasConnectionIdentity()) {
+                if (generation.isUndefined() || generation.toInt(1) == 0)
+                    account.tokenGeneration = 0;
+                // Resolve collisions before edits can remove one of the owners.
+                const auto key = legacyLoginIdentity(account.serverBaseUrl, account.loginName);
+                const auto owner = legacyOwners.constFind(key);
+                if (owner == legacyOwners.cend()) {
+                    legacyOwners.insert(key, layout.accounts.size());
+                } else {
+                    auto& other = layout.accounts[owner.value()];
+                    other.tokenGeneration = qMax(1u, other.tokenGeneration);
+                    account.tokenGeneration = qMax(1u, account.tokenGeneration);
+                }
+            }
         }
         // No import of the earlier local-only bookmark format.
         const auto cache = object.value(QStringLiteral("savedSearchCache")).toArray();
