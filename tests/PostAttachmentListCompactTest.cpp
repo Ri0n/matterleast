@@ -300,7 +300,7 @@ private slots:
         }
         auto* first = thread.rows.front();
         auto* last = thread.rows.back();
-        first->files = files(2);
+        first->files = files(3);
         last->files.emplace_back(QJsonObject{{"id", "end"}, {"name", "end.png"},
                                               {"mime_type", "image/png"}});
         auto* missing = thread.rows[128];
@@ -319,7 +319,7 @@ private slots:
         QVERIFY(!view.moreBefore && view.moreAfter);
         source->adjacent(-1);
         QCOMPARE(view.key, first->files.front().id);
-        source->adjacent(1);
+        source->adjacent(2);
         QCOMPARE(view.key, first->files.back().id);
         source->adjacent(1);
         QTRY_COMPARE(thread.requested, 128);

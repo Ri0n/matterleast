@@ -581,9 +581,11 @@ public:
     {
         if (!service_ || view_.navigating || !direction)
             return;
-        direction = direction < 0 ? -1 : 1;
-        const int next = index_ + direction;
-        if (next >= 0 && next < visible_.size()) {
+        // A fast wheel event can span several files. Clamp within the known
+        // window and decode only the destination, including after a page load.
+        const int next = visible_.isEmpty() ? -1
+            : qBound(0, index_ + direction, int(visible_.size()) - 1);
+        if (next != index_) {
             index_ = next;
             load();
             return;
@@ -596,14 +598,19 @@ public:
         }
         view_.navigating = true;
         cursor_ = direction < 0 ? firstPost_ : lastPost_;
-        direction_ = direction;
+        direction_ = direction < 0 ? -1 : 1;
+        extraSteps_ = direction - direction_;
         scheduleScan();
         emit changed(view_);
     }
 
     bool enqueueAdjacent(int direction) override
     {
-        if (!view_.navigating || direction * direction_ >= 0) return false;
+        if (!view_.navigating) return false;
+        if (direction * direction_ >= 0) {
+            extraSteps_ = qBound(-39, extraSteps_ + direction, 39);
+            return true;
+        }
         cancelScan();
         adjacent(direction);
         return true;
@@ -766,14 +773,14 @@ private:
             if (match) {
                 selected_ = match->id;
                 snapshot(post, *match);
-                rebuild();
+                rebuild(extraSteps_);
                 return;
             }
         }
         scheduleScan();
     }
 
-    void rebuild()
+    void rebuild(int extraSteps = 0)
     {
         cancelScan();
         startedLoading_ = true;
@@ -796,7 +803,8 @@ private:
             emit changed(view_);
             return;
         }
-        index_ = selectedIndex >= 0 ? selectedIndex : 0;
+        index_ = selectedIndex >= 0
+            ? qBound(0, selectedIndex + extraSteps, int(visible_.size()) - 1) : 0;
         if (view_.key == files_[visible_[index_]].id) {
             view_.moreBefore = moreBefore_;
             view_.moreAfter = moreAfter_;
@@ -911,6 +919,7 @@ private:
     QMetaObject::Connection completion_;
     QString firstPost_, lastPost_, cursor_;
     int direction_ = 0;
+    int extraSteps_ = 0;
     quint64 scanGeneration_ = 0;
     bool moreBefore_ = false, moreAfter_ = false;
     QPointer<AttachmentService> service_;
