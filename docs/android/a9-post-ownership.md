@@ -44,3 +44,14 @@ POST_MEMORY samples report live tracked objects and process RSS in KiB.
 Check expiry before dropping weak observers, then measure released RSS after
 dropping them, since make_shared can retain storage until the final weak
 observer is gone. Compare warmed native cycles separately from ASan quarantine.
+
+The Ubuntu system QCA plugin loads OpenSSL providers for the lifetime of the
+process. The first unsuppressed audit attributed 5,620–5,996 bytes per affected
+executable to `OSSL_PROVIDER_try_load`. The audit lists this loader separately
+in the LSan suppression summary. Other leaks fail the job. Recoverable UBSan
+reports are collected across the run and also fail the job.
+
+During teardown a guarded widget pointer can remain non-null after the derived
+widget destructor has run. The composer overlay tracks the preview and content
+as widgets, and the sidebar delegate checks its parent's live type before
+using view APIs. Exercise both filters during child removal and window teardown.

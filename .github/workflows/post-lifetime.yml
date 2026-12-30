@@ -50,7 +50,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=RelWithDebInfo "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=$flags" \
             -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld
           cmake --build build --parallel 4 --target application-startup-test backend-thread-summary-test \
-            outbox-post-source-test post-author-grouping-test thread-tabs-integration-test formatting-toolbar-overlay-test
+            outbox-post-source-test post-author-grouping-test thread-tabs-integration-test formatting-toolbar-overlay-test sidebar-item-delegate-test
       - name: Exercise lifetimes and measure retained bodies
         env:
           MATTERLEAST_PROFILE_POSTS: '1'
@@ -77,5 +77,6 @@ jobs:
           run_case post-author-grouping-test pinnedCollectionKeepsSnapshotAliveDuringRefresh widgetKeepsSnapshotLeaseUntilDeferredDelete
           run_case post-author-grouping-test repeatedHistoryAndCollectionRelease
           run_case formatting-toolbar-overlay-test previewExpandsUpwardAndTracksGrowingEditor
+          run_case sidebar-item-delegate-test viewTeardownWithInstalledDelegate
           run_case thread-tabs-integration-test replacingDockRetainsConfirmedPartialThreadHistory permanentWindowSurvivesAccountDetachAndViewSwitch
           exit "$failed"
