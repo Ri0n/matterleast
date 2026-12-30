@@ -51,6 +51,7 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
+#include <QUuid>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QMimeData>
@@ -7272,7 +7273,8 @@ private slots:
         SingleAccountTestSession fixture(QStringLiteral("automatic-directory"));
         auto& backend = fixture.backend;
         QVERIFY(AccountTestSession::seedLoginUser(backend, {{"id", "user"}, {"username", "user-a"}}));
-        ActiveDirectory directory(backend, fixture.account.id(), QStringLiteral("directory-identity"));
+        // Disconnect persists an opt-out. A rerun must start with a fresh identity.
+        ActiveDirectory directory(backend, fixture.account.id(), QUuid::createUuid().toString());
         AccountTestSession::simulateDirectoryProbe(directory, "user-b");
         QVERIFY(!directory.enabled());
         AccountTestSession::simulateDirectoryProbe(directory, "user-a");

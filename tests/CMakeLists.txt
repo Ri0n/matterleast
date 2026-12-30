@@ -1142,7 +1142,12 @@ if(TARGET matterleast-widgets)
     add_executable(sidebar-right-click-test SidebarRightClickTest.cpp "${CMAKE_SOURCE_DIR}/resource.qrc")
     target_link_libraries(sidebar-right-click-test
         PRIVATE matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
-    add_test(NAME sidebar-right-click-test COMMAND sidebar-right-click-test)
+    if(WIN32)
+        add_test(NAME sidebar-right-click-test COMMAND sidebar-right-click-test
+            -o "${CMAKE_CURRENT_BINARY_DIR}/sidebar-right-click-test.txt,txt")
+    else()
+        add_test(NAME sidebar-right-click-test COMMAND sidebar-right-click-test)
+    endif()
     set_tests_properties(sidebar-right-click-test
         PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()

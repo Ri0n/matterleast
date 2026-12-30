@@ -180,6 +180,7 @@ signals:
     void treeHistoryChanged(QSet<QString> channels, bool failed);
 
 private:
+    friend class AccountTestSession;
     void reconcileCatalog();
     void seedCachedMentions();
 

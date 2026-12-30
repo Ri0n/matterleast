@@ -496,14 +496,11 @@ private slots:
         checkSummary(false);
         // Inject a local snapshot without requiring a server refresh.
         auto& following = account.following();
-        auto& entries = const_cast<QVector<FollowingModel::Entry>&>(following.entries());
-        FollowingModel::Entry thread;
-        thread.kind = FollowingModel::Kind::Thread;
+        FollowingModel::Summary thread;
         thread.channelId = channel->id;
-        thread.threadId = root->id;
+        thread.id = root->id;
         thread.unreadReplies = 1;
-        entries.append(thread);
-        following.changed(channel->id);
+        AccountTestSession::seedFollowing(following, thread);
         checkSummary(true);
         {
             const auto original = qApp->palette();
@@ -525,11 +522,11 @@ private slots:
                 QCOMPARE(indicator->pixmap(Qt::ReturnByValue).toImage(), expected.toImage());
             }
         }
-        entries.last().unreadReplies = 0;
-        following.changed(channel->id);
+        thread.unreadReplies = 0;
+        AccountTestSession::seedFollowing(following, thread);
         checkSummary(false);
-        entries.last().unreadMentions = 1;
-        following.changed({});
+        thread.unreadMentions = 1;
+        AccountTestSession::seedFollowing(following, thread);
         checkSummary(true);
         service.applyServerFollowingState("team-a", root->id, false);
         QCOMPARE(floating->property(ThemeIconResourceProperty).toString(), QStringLiteral(":/icons/bell"));
