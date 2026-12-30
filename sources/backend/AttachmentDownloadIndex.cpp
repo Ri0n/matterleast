@@ -15,9 +15,11 @@
 #include <QSet>
 #include <QSqlQuery>
 #include <QStandardPaths>
+#include <QThread>
 #include <QUuid>
 #include <QVariant>
 #include <limits>
+#include <utility>
 
 namespace Mattermost {
 namespace {
@@ -97,7 +99,8 @@ bool AttachmentDownloadIndex::open()
     QFile::setPermissions(databasePath, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
 #endif
     QSqlQuery query(database);
-    if (!query.exec(QStringLiteral(
+    if (!query.exec(QStringLiteral("PRAGMA foreign_keys=ON"))
+        || !query.exec(QStringLiteral(
             "CREATE TABLE IF NOT EXISTS downloads ("
             "scope TEXT NOT NULL, file_id TEXT NOT NULL, name TEXT NOT NULL, "
             "path TEXT NOT NULL, size INTEGER NOT NULL, modified INTEGER NOT NULL, "
@@ -109,12 +112,24 @@ bool AttachmentDownloadIndex::open()
             "CREATE TABLE IF NOT EXISTS download_staging ("
             "path TEXT PRIMARY KEY NOT NULL, root TEXT NOT NULL)"))
         || !query.exec(QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS download_publications ("
+            "stage TEXT PRIMARY KEY NOT NULL REFERENCES download_staging(path) ON DELETE CASCADE, "
+            "scope TEXT NOT NULL, file_id TEXT NOT NULL, name TEXT NOT NULL, "
+            "path TEXT UNIQUE NOT NULL, size INTEGER NOT NULL, digest BLOB NOT NULL)"))
+        || !query.exec(QStringLiteral(
             "CREATE TABLE IF NOT EXISTS provider_downloads ("
             "scope TEXT NOT NULL, file_id TEXT NOT NULL, folder TEXT NOT NULL, "
             "uri TEXT NOT NULL, digest BLOB NOT NULL, size INTEGER NOT NULL, "
             "saved INTEGER NOT NULL, PRIMARY KEY(scope,file_id,folder,uri))"))) {
         database.close();
         return false;
+    }
+    // A lookup can precede the first reservation after a restart. Ordinary
+    // readers need no writer lease when there is nothing to verify.
+    if (query.exec(QStringLiteral("SELECT 1 FROM download_publications LIMIT 1")) && query.next()) {
+        query.finish();
+        QString error;
+        ensureManagedWriter(error);
     }
     return true;
 }
@@ -131,37 +146,116 @@ bool AttachmentDownloadIndex::recoverStaging()
 {
     // Read the durable journal, never scan or infer ownership from a filename
     // in the user's download directory. The writer lease excludes live jobs.
-    QVector<QPair<QString, QString>> entries;
+    struct Entry {
+        QString stage, root, scope, id, name, path;
+        qint64 size;
+        QByteArray digest;
+        qint64 modified = 0;
+        QByteArray actual;
+    };
+    QVector<Entry> entries;
     {
         QSqlQuery query(database);
-        if (!query.exec(QStringLiteral("SELECT path,root FROM download_staging")))
+        if (!query.exec(QStringLiteral(
+                "SELECT s.path,s.root,p.scope,p.file_id,p.name,p.path,p.size,p.digest "
+                "FROM download_staging s LEFT JOIN download_publications p ON p.stage=s.path")))
             return false;
-        while (query.next())
-            entries.append(qMakePair(query.value(0).toString(), query.value(1).toString()));
+        while (query.next()) {
+            entries.append(Entry{query.value(0).toString(), query.value(1).toString(),
+                                 query.value(2).toString(), query.value(3).toString(),
+                                 query.value(4).toString(), query.value(5).toString(),
+                                 query.value(6).toLongLong(), query.value(7).toByteArray(), 0, {}});
+        }
     }
+    auto pending = std::make_shared<QVector<Entry>>();
     const QRegularExpression stagingName(QStringLiteral("^\\.matterleast-part-[A-Za-z0-9]{6}$"));
     for (const auto& entry : entries) {
-        const QFileInfo directory(entry.first);
-        const QFileInfo root(entry.second);
+        const QFileInfo directory(entry.stage);
+        const QFileInfo root(entry.root);
         // A changed or unavailable mount must not redirect recursive cleanup.
         // Keep the journal entry until the original directory is accessible.
-        if (!root.isDir() || root.canonicalFilePath() != entry.second)
+        if (!root.isDir() || root.canonicalFilePath() != entry.root)
             continue;
         if (!directory.exists() && !directory.isSymLink()) {
-            if (!forgetStaging(entry.first))
+            if (!forgetStaging(entry.stage))
                 return false;
             continue;
         }
         if (!directory.isDir() || directory.isSymLink()
-            || directory.absolutePath() != entry.second
-            || directory.canonicalFilePath() != entry.first
+            || directory.absolutePath() != entry.root
+            || directory.canonicalFilePath() != entry.stage
             || !stagingName.match(directory.fileName()).hasMatch())
             continue;
-        if (!QDir(entry.first).removeRecursively())
+        // A remaining payload means rename never completed. Even identical
+        // bytes at the target could then belong to another writer.
+        const QFileInfo payload(QDir(entry.stage), QStringLiteral("payload"));
+        const QFileInfo target(entry.path);
+        if (!entry.path.isEmpty() && !payload.exists() && !payload.isSymLink()
+            && target.absolutePath() == entry.root && target.isFile() && !target.isSymLink()
+            && target.size() == entry.size && entry.digest.size() == 32) {
+            pending->append(entry);
+            continue;
+        }
+        if (!QDir(entry.stage).removeRecursively())
             return false;
-        if (!forgetStaging(entry.first))
+        if (!forgetStaging(entry.stage))
             return false;
     }
+    if (pending->isEmpty())
+        return true;
+    for (const auto& entry : std::as_const(*pending))
+        recoveryWaiters.insert({entry.scope, entry.id}, {});
+    // Hash interrupted publications serially off the UI thread. Only the
+    // owner touches SQLite, and shutdown leaves unfinished work journaled.
+    auto* worker = QThread::create([pending] {
+        for (auto& entry : *pending) {
+            const QFileInfo file(entry.path);
+            entry.modified = file.lastModified().toMSecsSinceEpoch();
+            QFile input(entry.path);
+            QCryptographicHash hash(QCryptographicHash::Sha256);
+            if (file.dir().canonicalPath() != entry.root || !matches(file, entry.size, entry.modified)
+                || !input.open(QIODevice::ReadOnly) || !hash.addData(&input))
+                continue;
+            entry.actual = hash.result();
+        }
+    });
+    connect(worker, &QThread::finished, this, [this, pending] {
+        for (const auto& entry : *pending) {
+            const QFileInfo file(entry.path);
+            if (entry.actual.isEmpty() || file.dir().canonicalPath() != entry.root
+                || !matches(file, entry.size, entry.modified))
+                continue;
+            if (entry.actual == entry.digest) {
+                // An explicit export made while the receipt was outstanding
+                // must not be reclassified as a managed download.
+                QSqlQuery exported(database);
+                exported.prepare(QStringLiteral("SELECT 1 FROM downloads WHERE path=? AND managed=0 LIMIT 1"));
+                exported.addBindValue(entry.path);
+                if (!exported.exec())
+                    continue;
+                if (!exported.next() && !record(entry.scope, entry.id, entry.name, entry.path, entry.digest, true))
+                    continue;
+            }
+            if (QDir().rmdir(entry.stage))
+                forgetStaging(entry.stage);
+        }
+        auto waiters = std::move(recoveryWaiters);
+        for (const auto& callbacks : std::as_const(waiters))
+            for (const auto& ready : callbacks)
+                ready();
+    });
+    connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+    worker->start();
+    return true;
+}
+
+bool AttachmentDownloadIndex::awaitRecovery(const QString& scopeKey, const QString& fileId,
+                                            std::function<void()> ready)
+{
+    auto it = recoveryWaiters.find({scopeKey, fileId});
+    if (it == recoveryWaiters.end() || !ready)
+        return false;
+    it.value().append(std::move(ready));
     return true;
 }
 
@@ -286,7 +380,10 @@ qint64 AttachmentDownloadIndex::managedBytes()
         total += file.size();
     }
     QSqlQuery query(database);
-    if (!query.exec(QStringLiteral("SELECT MAX(size) FROM provider_downloads GROUP BY uri")))
+    if (!query.exec(QStringLiteral(
+            "SELECT MAX(size) FROM provider_downloads GROUP BY uri UNION ALL "
+            "SELECT size FROM download_publications p WHERE NOT EXISTS "
+            "(SELECT 1 FROM downloads d WHERE d.path=p.path AND d.managed=1)")))
         return -1;
     while (query.next()) {
         const qint64 bytes = query.value(0).toLongLong();
@@ -311,6 +408,8 @@ AttachmentDownloadIndex::Reservation::~Reservation()
 void AttachmentDownloadIndex::release(const Reservation& reservation)
 {
     reservations.remove(reservation.destination.toCaseFolded());
+    if (reservation.needsRecovery)
+        return;
     // Only forget the journal after the private directory has been removed.
     // A failed removal remains recoverable on the next writer startup.
     const QString path = reservation.staging.path();
@@ -479,23 +578,27 @@ bool AttachmentDownloadIndex::recordProvider(
     query.addBindValue(document.uri);
     query.addBindValue(document.digest);
     query.addBindValue(document.size);
-    query.addBindValue(QDateTime::currentMSecsSinceEpoch());
+    query.addBindValue(qMax(QDateTime::currentMSecsSinceEpoch(), providerFence + 1));
     return query.exec();
 }
 
-QHash<QString, qint64> AttachmentDownloadIndex::providerSnapshot(const QString& folder, bool& ok)
+QHash<QString, QHash<QString, qint64>> AttachmentDownloadIndex::providerSnapshots(bool& ok)
 {
     ok = false;
-    QHash<QString, qint64> result;
-    if (folder.isEmpty() || !open())
+    QHash<QString, QHash<QString, qint64>> result;
+    QString error;
+    if (!ensureManagedWriter(error))
         return result;
     QSqlQuery query(database);
-    query.prepare(QStringLiteral("SELECT uri,MAX(saved) FROM provider_downloads WHERE folder=? GROUP BY uri"));
-    query.addBindValue(folder);
-    if (!query.exec())
+    if (!query.exec(QStringLiteral("SELECT folder,uri,MAX(saved) FROM provider_downloads GROUP BY folder,uri")))
         return result;
-    while (query.next())
-        result.insert(query.value(0).toString(), query.value(1).toLongLong());
+    // The writer lease and this high-water mark protect replacement URIs
+    // even if the clock moves backwards during the provider query.
+    while (query.next()) {
+        const qint64 saved = query.value(2).toLongLong();
+        providerFence = qMax(providerFence, saved);
+        result[query.value(0).toString()].insert(query.value(1).toString(), saved);
+    }
     ok = true;
     return result;
 }
@@ -581,6 +684,23 @@ QString AttachmentDownloadIndex::publish(const QSharedPointer<Reservation>& rese
         return {};
     }
 
+    // Persist the streaming digest before the file becomes visible. Removing
+    // the staging journal also retires this receipt on normal completion.
+    QSqlQuery receipt(database);
+    receipt.prepare(QStringLiteral("INSERT INTO download_publications(stage,scope,file_id,name,path,size,digest)"
+                                   " VALUES(?,?,?,?,?,?,?)"));
+    receipt.addBindValue(reservation->staging.path());
+    receipt.addBindValue(scopeKey);
+    receipt.addBindValue(fileId);
+    receipt.addBindValue(safeName);
+    receipt.addBindValue(reservation->destination);
+    receipt.addBindValue(info.size());
+    receipt.addBindValue(digest);
+    if (!receipt.exec()) {
+        error = QCoreApplication::translate("AttachmentDownloadIndex", "Cannot journal the download");
+        return {};
+    }
+
     // QFile::rename refuses an existing destination, including an external
     // writer that created a file after our reservation. Never replace it.
     QFile payload(staged);
@@ -588,11 +708,15 @@ QString AttachmentDownloadIndex::publish(const QSharedPointer<Reservation>& rese
     if (destination.exists() || destination.isSymLink()
         || destination.dir().canonicalPath() != destination.absolutePath()
         || !payload.rename(reservation->destination)) {
+        receipt.prepare(QStringLiteral("DELETE FROM download_publications WHERE stage=?"));
+        receipt.addBindValue(reservation->staging.path());
+        receipt.exec();
         error = QCoreApplication::translate("AttachmentDownloadIndex", "Cannot publish the downloaded file without overwriting an existing file");
         return {};
     }
     if (!record(scopeKey, fileId, safeName, reservation->destination, digest, true)) {
         // Keep the completed user-visible file if index persistence fails.
+        reservation->needsRecovery = true;
         error = QCoreApplication::translate("AttachmentDownloadIndex", "File saved, but the download index could not be updated");
         return {};
     }

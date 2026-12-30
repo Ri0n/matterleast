@@ -59,49 +59,57 @@ void AndroidDownloadFolder::recheckStorage()
 {
     if (_checking)
         return;
-    const QString folder = destination();
     bool ok = false;
-    const auto snapshot = AttachmentDownloadIndex::instance().providerSnapshot(folder, ok);
-    if (!ok) {
-        _storageStatus = tr("Cannot read the download index");
+    const auto snapshots = AttachmentDownloadIndex::instance().providerSnapshots(ok);
+    if (!ok || snapshots.isEmpty()) {
+        _storageStatus = ok ? tr("No indexed downloads to check") : tr("Cannot read the download index");
         emit changed();
         return;
     }
     _checking = true;
     _storageStatus.clear();
-    auto result = std::make_shared<QString>();
-    auto* worker = QThread::create([folder, result] {
-        *result = QJniObject::callStaticObjectMethod(activityClass, "listDownloadDocuments",
-            "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;",
-            QNativeInterface::QAndroidApplication::context().object(),
-            QJniObject::fromString(folder).object<jstring>()).toString();
-    });
-    connect(worker, &QThread::finished, this, [this, folder, snapshot, result] {
-        _checking = false;
-        const auto listing = QJsonDocument::fromJson(result->toUtf8());
-        if (destination() != folder || !listing.isArray()) {
-            _storageStatus = tr("Cannot verify the download folder. No records were removed.");
-        } else {
+    // One worker visits every indexed destination. Only complete listings
+    // enter the result, including an explicitly empty list for an empty folder.
+    auto listings = std::make_shared<QHash<QString, QSet<QString>>>();
+    auto* worker = QThread::create([snapshots, listings] {
+        const auto context = QNativeInterface::QAndroidApplication::context();
+        for (auto it = snapshots.cbegin(); it != snapshots.cend(); ++it) {
+            const auto indexed = QJsonDocument(QJsonArray::fromStringList(it.value().keys()))
+                                     .toJson(QJsonDocument::Compact);
+            const auto result = QJniObject::callStaticObjectMethod(activityClass, "listDownloadDocuments",
+                "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+                context.object(), QJniObject::fromString(it.key()).object<jstring>(),
+                QJniObject::fromString(QString::fromUtf8(indexed)).object<jstring>()).toString();
+            const auto listing = QJsonDocument::fromJson(result.toUtf8());
+            if (!listing.isArray())
+                continue;
             QSet<QString> present;
-            bool valid = true;
             const auto entries = listing.array();
             for (const auto& entry : entries) {
                 const auto uri = entry.toString();
-                if (!entry.isString() || !uri.startsWith(QLatin1String("content://"))) {
-                    valid = false;
+                if (!uri.startsWith(QLatin1String("content://")) || !it.value().contains(uri))
                     break;
-                }
                 present.insert(uri);
             }
-            QString error;
-            if (!valid) {
-                _storageStatus = tr("Cannot verify the download folder. No records were removed.");
-            } else if (!AttachmentDownloadIndex::instance().reconcileProvider(folder, snapshot, present, error)) {
-                _storageStatus = error;
-            } else {
-                _storageStatus = tr("Download storage updated");
-            }
+            if (present.size() == entries.size())
+                listings->insert(it.key(), present);
         }
+    });
+    connect(worker, &QThread::finished, this, [this, snapshots, listings] {
+        _checking = false;
+        QString error;
+        qsizetype checked = 0;
+        for (auto it = listings->cbegin(); it != listings->cend(); ++it) {
+            if (!AttachmentDownloadIndex::instance().reconcileProvider(
+                    it.key(), snapshots.value(it.key()), it.value(), error))
+                break;
+            ++checked;
+        }
+        _storageStatus = checked == snapshots.size() ? tr("Download storage updated")
+            : tr("Checked %1 of %2 download folders. Unchecked records were kept.")
+                  .arg(checked).arg(snapshots.size());
+        if (!error.isEmpty())
+            _storageStatus += QLatin1Char(' ') + error;
         emit changed();
     });
     connect(worker, &QThread::finished, worker, &QObject::deleteLater);

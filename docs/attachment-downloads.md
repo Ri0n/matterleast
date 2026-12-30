@@ -49,8 +49,8 @@ the index survives restarts and is reusable during subsequent offline periods.
 Local pending upload references remain session-only.
 
 Managed transfers reserve their size and name globally across accounts, with
-a 5120 MiB configurable default budget. Only indexed managed files count;
-explicit exports are not automatically deleted or counted. The application
+a 5120 MiB configurable default budget. Indexed managed files and pending
+publications count towards it. Explicit exports are excluded. The application
 does not automatically delete any files. At the limit, the user can free
 space or Save as. The limit is a managed-download admission budget, not a
 filesystem quota on unrelated files. A process-wide QLockFile writer lease
@@ -70,6 +70,18 @@ account's in-flight transfer; cancelling that transfer cancels all waiters.
 A successful download is independent of row lifetime; logout retires the
 session and drops its incomplete staging data. A completed file is retained
 even if indexing fails (with a visible failure message).
+
+Before renaming the payload, the writer journals the destination, scoped file
+identity, size and streaming digest against the private staging directory.
+Normal staging cleanup retires this receipt. If the process stops between
+rename and index admission, first use of the index starts a single background
+verification pass under the writer lease. A remaining payload rules out
+adoption even when the destination contains identical bytes. Otherwise the
+worker streams SHA-256 and the owner rechecks the path and metadata before
+admission. Open and Download for the same scoped file wait for that result.
+Unreadable files can be retried on a later startup. A different digest
+retires the receipt and leaves the visible file alone. Only the interrupted
+publications need rehashing. No user directory scan or server lookup is needed.
  
 Android MediaStore and SAF identities share the provider_downloads table in
 the same index, scoped to verified account, file ID and destination. On
@@ -89,10 +101,14 @@ streaming digest and size are never returned as a filesystem path. Provider
 reservations share the global budget and reject duplicate in-flight writes
 for one identity. Provider documents are counted conservatively at their
 recorded sizes. Android settings exposes managed usage and explicit Recheck
-storage; only a complete successful listing of the current tree removes
-missing index entries. A revoked grant or partial provider listing is not
-proof of deletion, and a snapshot fence preserves concurrently admitted
-records. Neither reconciliation nor the quota deletes provider files. Private media playback files remain separate.
+storage. The worker visits each indexed destination, including previous
+folders with a current read grant and the default collection on a mounted
+volume. A revoked grant, provider error, partial listing or inconsistent
+count leaves that folder's records intact. A later complete listing after
+access returns can retire missing URIs. The writer assigns new records a
+timestamp beyond the snapshot so concurrent saves survive reconciliation.
+Neither reconciliation nor the quota deletes provider files. Private media
+playback files remain separate.
 On Android a default Save or explicit external Open writes to the effective
 MediaStore or SAF destination and records its URI, exact byte count and
 SHA-256. On a later presentation the adapter restores the
@@ -101,8 +117,8 @@ stream size and SHA-256 before reuse. An inaccessible or changed document
 falls back to an ordinary local/remote source; it never confers reuse
 authority. Explicit Save as is still an export. On Android 9 only, without a selected tree, external Open retains its
 platform-private temporary fallback.
-Optional automatic cleanup and recovery of a completed file published
-immediately before index admission fails remain follow-up work in #612. Desktop Settings
+Android recovery after publication but before URI admission and the decision
+on optional automatic cleanup remain open in #820. Desktop Settings
 displays indexed usage and a refreshable list with Show in file manager;
 manual deletion through the file manager frees space. The binary card's
 context menu offers explicit Save as even when the managed limit is reached.

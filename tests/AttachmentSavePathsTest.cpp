@@ -127,6 +127,94 @@ private slots:
         QVERIFY(defaultDownloadLocation().endsWith(QStringLiteral("/Matterleast")));
     }
 
+    void interruptedPublicationRequiresMatchingContent_data()
+    {
+        QTest::addColumn<bool>("replaced");
+        QTest::addColumn<bool>("beforeRename");
+        QTest::newRow("original") << false << false;
+        QTest::newRow("same-size-replacement") << true << false;
+        QTest::newRow("identical-competing-file") << false << true;
+    }
+
+    void interruptedPublicationRequiresMatchingContent()
+    {
+        QFETCH(bool, replaced);
+        QFETCH(bool, beforeRename);
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString database = root.filePath("index.sqlite3");
+        const QString connection = QUuid::createUuid().toString();
+        const QString scope = AttachmentDownloadIndex::scope("https://a.example.invalid", "user-a");
+        const QString other = AttachmentDownloadIndex::scope("https://a.example.invalid", "user-b");
+        const QString id = QStringLiteral("file-a");
+        const QString name = QStringLiteral("report.txt");
+        const QByteArray digest = QCryptographicHash::hash("test", QCryptographicHash::Sha256);
+        QString path;
+        {
+            auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+            db.setDatabaseName(database);
+            QVERIFY(db.open());
+            QSqlQuery query(db);
+            {
+                AttachmentDownloadIndex index(database);
+                QString error;
+                auto job = index.reserve(root.path(), name, 4, 4, error);
+                QVERIFY2(job, qPrintable(error));
+                path = job->destination;
+                QFile staged(job->staging.filePath("payload"));
+                QVERIFY(staged.open(QIODevice::WriteOnly));
+                QCOMPARE(staged.write("test"), qint64(4));
+                staged.close();
+                QVERIFY(query.exec("CREATE TRIGGER reject_managed BEFORE INSERT ON downloads "
+                                   "WHEN NEW.managed=1 BEGIN SELECT RAISE(ABORT,'test'); END"));
+                QVERIFY(index.publish(job, scope, id, name, digest, error).isEmpty());
+                QVERIFY(!error.isEmpty());
+                job.reset();
+                QVERIFY(QFile::exists(path));
+                // Recreate the earlier crash boundary with both the staged
+                // payload and an identical unrelated destination present.
+                if (beforeRename)
+                    QVERIFY(QFile::copy(path, staged.fileName()));
+            }
+            QVERIFY(query.exec("DROP TRIGGER reject_managed"));
+        }
+        QSqlDatabase::removeDatabase(connection);
+
+        const QString unrelated = root.filePath("other.txt");
+        QVERIFY(QFile::copy(path, unrelated));
+        QFile visible(path);
+        if (replaced) {
+            QVERIFY(visible.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            QCOMPARE(visible.write("user"), qint64(4));
+            visible.close();
+        }
+        if (beforeRename) {
+            AttachmentDownloadIndex index(database);
+            QCOMPARE(index.managedBytes(), qint64(0));
+            QVERIFY(index.managedPaths().isEmpty());
+        } else {
+            AttachmentDownloadIndex index(database);
+            QVERIFY(index.lookup(scope, id, 4).isEmpty());
+            int notified = 0;
+            QVERIFY(!index.awaitRecovery(other, id, [&] { ++notified; }));
+            QVERIFY(index.awaitRecovery(scope, id, [&] { ++notified; }));
+            QCOMPARE(index.managedBytes(), qint64(4));
+            QString error;
+            QVERIFY(!index.reserve(root.path(), name, 1, 4, error));
+            QTRY_COMPARE(notified, 1);
+            QVERIFY(!index.awaitRecovery(scope, id, [&] { ++notified; }));
+            QCOMPARE(index.lookup(scope, id, 4), replaced ? QString() : path);
+            QVERIFY(index.lookup(other, id, 4).isEmpty());
+            QCOMPARE(index.managedBytes(), replaced ? qint64(0) : qint64(4));
+        }
+        AttachmentDownloadIndex restarted(database);
+        QCOMPARE(restarted.lookup(scope, id, 4), replaced || beforeRename ? QString() : path);
+        QCOMPARE(restarted.managedBytes(), replaced || beforeRename ? qint64(0) : qint64(4));
+        QVERIFY(QFile::exists(unrelated));
+        QVERIFY(visible.open(QIODevice::ReadOnly));
+        QCOMPARE(visible.readAll(), replaced ? QByteArray("user") : QByteArray("test"));
+    }
+
     void interruptedStagingRecoveryIsJournalScoped()
     {
         QTemporaryDir root;
@@ -231,12 +319,30 @@ private slots:
             QVERIFY(!index.reserveProvider(scope, fileId, otherFolder, 4, 6, error));
             QVERIFY(!index.reserveProvider(scope, QStringLiteral("file-b"), folder, 3, 6, error));
             bool ok = false;
-            const auto snapshot = index.providerSnapshot(folder, ok);
+            const QString otherUri = otherFolder + QStringLiteral("/42");
+            auto job = index.reserveProvider(scope, fileId, otherFolder, 4, 8, error);
+            QVERIFY(job);
+            QVERIFY(index.recordProvider(job, scope, fileId, otherFolder, {otherUri, hash, 4}));
+            job.reset();
+            const auto snapshots = index.providerSnapshots(ok);
             QVERIFY(ok);
-            QCOMPARE(snapshot.size(), 1);
-            QVERIFY(index.reconcileProvider(folder, snapshot, QSet<QString>{uri}, error));
+            QCOMPARE(snapshots.size(), 2);
+            QVERIFY(snapshots.value(folder).contains(uri));
+            QVERIFY(snapshots.value(otherFolder).contains(otherUri));
+            // No complete listing for the old destination. A replacement
+            // admitted during the new destination's listing must survive.
+            job = index.reserveProvider(scope, fileId, otherFolder, 4, 12, error);
+            QVERIFY(job);
+            QVERIFY(index.recordProvider(job, scope, fileId, otherFolder, {otherUri, hash, 4}));
+            job.reset();
+            QVERIFY(index.reconcileProvider(otherFolder, snapshots.value(otherFolder), {}, error));
+            QCOMPARE(index.managedBytes(), qint64(8));
+            const auto refreshed = index.providerSnapshots(ok);
+            QVERIFY(ok);
+            QVERIFY(index.reconcileProvider(otherFolder, refreshed.value(otherFolder), {}, error));
+            QVERIFY(index.reconcileProvider(folder, refreshed.value(folder), {uri}, error));
             QCOMPARE(index.managedBytes(), qint64(4));
-            QVERIFY(index.reconcileProvider(folder, snapshot, {}, error));
+            QVERIFY(index.reconcileProvider(folder, refreshed.value(folder), {}, error));
             QCOMPARE(index.managedBytes(), qint64(0));
             QVERIFY(index.providerDocuments(scope, fileId, folder, 4).isEmpty());
             QVERIFY(index.reserveProvider(scope, QStringLiteral("file-b"), folder, 3, 6, error));

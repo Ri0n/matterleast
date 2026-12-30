@@ -567,55 +567,88 @@ public class MatterLeastActivity extends QtActivity implements CallsConnectionSe
         }
     }
 
-    private static String listDefaultDownloads(Context context) {
-        if (Build.VERSION.SDK_INT < 29)
-            return "";
-        try {
-            Uri collection = defaultDownloadsCollection();
-            JSONArray result = new JSONArray();
-            try (Cursor cursor = context.getContentResolver().query(collection,
-                    new String[]{MediaStore.MediaColumns._ID},
-                    MediaStore.MediaColumns.OWNER_PACKAGE_NAME + "=? AND "
-                            + MediaStore.MediaColumns.RELATIVE_PATH + "=? AND "
-                            + MediaStore.MediaColumns.IS_PENDING + "=0",
-                    new String[]{context.getPackageName(), defaultDownloadRelativePath()}, null)) {
-                if (cursor == null)
-                    return "";
-                while (cursor.moveToNext())
-                    result.put(ContentUris.withAppendedId(collection, cursor.getLong(0)).toString());
-            }
-            return result.toString();
-        } catch (RuntimeException unavailable) {
-            return "";
-        }
+    // Listing is read-only and can revisit an indexed destination. It never
+    // extends the current grant or changes which folder can be written/opened.
+    private static boolean canListDownloads(Context context, Uri folder, boolean mediaStore) {
+        if (mediaStore)
+            return Build.VERSION.SDK_INT >= 29 && MediaStore.getExternalVolumeNames(context)
+                    .contains(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+        if (!ContentResolver.SCHEME_CONTENT.equals(folder.getScheme()) || !DocumentsContract.isTreeUri(folder))
+            return false;
+        for (UriPermission grant : context.getContentResolver().getPersistedUriPermissions())
+            if (grant.isReadPermission() && folder.equals(grant.getUri()))
+                return true;
+        return false;
     }
 
-    // Only a complete listing permits reconciliation. A revoked permission,
-    // a loading remote provider or an exception returns no usable result.
-    public static String listDownloadDocuments(Context context, String folder) {
-        if (context == null || folder.isEmpty() || !folder.equals(downloadDestination(context)))
+    private static boolean completeDownloadListing(Cursor cursor, int count) {
+        Bundle extras = cursor.getExtras();
+        return !(extras.containsKey(DocumentsContract.EXTRA_LOADING)
+                        && extras.getBoolean(DocumentsContract.EXTRA_LOADING, true))
+                && !extras.containsKey(DocumentsContract.EXTRA_ERROR)
+                && (!extras.containsKey(ContentResolver.EXTRA_TOTAL_COUNT)
+                        || extras.getInt(ContentResolver.EXTRA_TOTAL_COUNT, -1) == count);
+    }
+
+    // Only return indexed URIs. A large SAF directory can also contain
+    // unrelated files, whose names and IDs must not accumulate in memory.
+    public static String listDownloadDocuments(Context context, String folder, String indexed) {
+        if (context == null || folder.isEmpty())
             return "";
-        if (isDefaultDownloadDestination(folder))
-            return listDefaultDownloads(context);
         try {
-            Uri tree = Uri.parse(folder);
-            Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree,
-                    DocumentsContract.getTreeDocumentId(tree));
+            final Uri root = Uri.parse(folder);
+            final boolean mediaStore = isDefaultDownloadDestination(folder);
+            if (!canListDownloads(context, root, mediaStore))
+                return "";
+            final Uri children = mediaStore ? root : DocumentsContract.buildChildDocumentsUriUsingTree(
+                    root, DocumentsContract.getTreeDocumentId(root));
+            final String column = mediaStore ? MediaStore.MediaColumns._ID
+                    : DocumentsContract.Document.COLUMN_DOCUMENT_ID;
+            final String selection = mediaStore ? MediaStore.MediaColumns.OWNER_PACKAGE_NAME + "=? AND "
+                    + MediaStore.MediaColumns.RELATIVE_PATH + "=? AND "
+                    + MediaStore.MediaColumns.IS_PENDING + "=0" : null;
+            final String[] args = mediaStore
+                    ? new String[]{context.getPackageName(), defaultDownloadRelativePath()} : null;
+            JSONArray requested = new JSONArray(indexed);
+            Set<String> remaining = new HashSet<>();
+            for (int i = 0; i < requested.length(); ++i)
+                remaining.add(requested.getString(i));
             JSONArray result = new JSONArray();
-            try (Cursor cursor = context.getContentResolver().query(children,
-                    new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID}, null, null, null)) {
-                if (cursor == null || cursor.getExtras().getBoolean(DocumentsContract.EXTRA_LOADING, false))
+            try (Cursor cursor = context.getContentResolver().query(
+                    children, new String[]{column}, selection, args, null)) {
+                if (cursor == null)
                     return "";
-                int id = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID);
+                int count = cursor.getCount();
+                if (!completeDownloadListing(cursor, count))
+                    return "";
+                int id = cursor.getColumnIndexOrThrow(column);
+                int rows = 0;
                 while (cursor.moveToNext()) {
-                    String documentId = cursor.getString(id);
-                    if (documentId == null || documentId.isEmpty())
+                    if (cursor.isNull(id))
                         return "";
-                    result.put(DocumentsContract.buildDocumentUriUsingTree(tree, documentId).toString());
+                    Uri document;
+                    if (mediaStore) {
+                        if (cursor.getType(id) != Cursor.FIELD_TYPE_INTEGER)
+                            return "";
+                        long row = cursor.getLong(id);
+                        if (row <= 0)
+                            return "";
+                        document = ContentUris.withAppendedId(root, row);
+                    } else {
+                        String documentId = cursor.getString(id);
+                        if (documentId == null || documentId.isEmpty())
+                            return "";
+                        document = DocumentsContract.buildDocumentUriUsingTree(root, documentId);
+                    }
+                    if (remaining.remove(document.toString()))
+                        result.put(document.toString());
+                    ++rows;
                 }
+                if (rows != count || cursor.getCount() != count || !completeDownloadListing(cursor, count))
+                    return "";
             }
-            return result.toString();
-        } catch (RuntimeException unavailable) {
+            return canListDownloads(context, root, mediaStore) ? result.toString() : "";
+        } catch (RuntimeException | org.json.JSONException unavailable) {
             return "";
         }
     }
