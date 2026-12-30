@@ -23,7 +23,7 @@ jobs:
       QT_QPA_PLATFORM: offscreen
       QTEST_DISABLE_STACK_DUMP: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -43,32 +43,39 @@ jobs:
           set -euo pipefail
           flags="-O1 -gline-tables-only -fno-omit-frame-pointer -DNDEBUG"
           if [[ "${{ matrix.mode }}" == sanitized ]]; then
-            flags+=" -fsanitize=address,undefined -fno-sanitize-recover=all"
+            flags+=" -fsanitize=address,undefined"
           fi
           cmake -S . -B build -G Ninja -DQT_6=ON -DBUILD_TESTING=ON \
             -DBUILD_MULTIMEDIA=OFF -DMATTERLEAST_ENABLE_AI=OFF \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=$flags" \
             -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld
           cmake --build build --parallel 4 --target application-startup-test backend-thread-summary-test \
-            outbox-post-source-test post-author-grouping-test thread-tabs-integration-test
+            outbox-post-source-test post-author-grouping-test thread-tabs-integration-test formatting-toolbar-overlay-test
       - name: Exercise lifetimes and measure retained bodies
         env:
           MATTERLEAST_PROFILE_POSTS: '1'
           ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
-          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=0
         shell: bash
         run: |
           set -uo pipefail
+          # Ubuntu QCA loads OpenSSL providers for the process lifetime.
+          # Report the narrow loader baseline separately from application leaks.
+          echo 'leak:OSSL_PROVIDER_try_load' > "$RUNNER_TEMP/providers.lsan"
+          export LSAN_OPTIONS="suppressions=$RUNNER_TEMP/providers.lsan:print_suppressions=1"
           failed=0
           run_case() {
             local executable=$1
             shift
-            timeout 180s "build/tests/$executable" "$@" || failed=1
+            # Gather all UBSan diagnostics in one run, still fail on the first report.
+            timeout 180s "build/tests/$executable" "$@" 2>&1 | tee case.log || failed=1
+            if grep -q 'runtime error:' case.log; then failed=1; fi
           }
           run_case application-startup-test retainedPostLeaseDoesNotAffectReplacementWithSameId
           run_case backend-thread-summary-test
           run_case outbox-post-source-test confirmationIsOneReplacementNotInsertRemoveOrLayout confirmedOwnPostEchoDoesNotAdvanceNextPending
           run_case post-author-grouping-test pinnedCollectionKeepsSnapshotAliveDuringRefresh widgetKeepsSnapshotLeaseUntilDeferredDelete
           run_case post-author-grouping-test repeatedHistoryAndCollectionRelease
+          run_case formatting-toolbar-overlay-test previewExpandsUpwardAndTracksGrowingEditor
           run_case thread-tabs-integration-test replacingDockRetainsConfirmedPartialThreadHistory permanentWindowSurvivesAccountDetachAndViewSwitch
           exit "$failed"
