@@ -481,7 +481,7 @@ There is one deliberate deduplication exception to preserving an ordinary draft 
 
 Durable local state must not cross server/account boundaries.
 
-The current implementation namespaces persisted outbox state using the backend host plus logged-in user identity. Generic future implementations need the same property even if their timeline key itself does not contain account information.
+Drafts and unresolved posts share a filename in separate directories under the storage profile. The filename contains a hash of the stable local account ID and a hash of the canonical server and verified remote user ID. After duplicate checks, a returning verified account can rename each legacy host/user file independently. A first login or an existing destination leaves the legacy content in a separate JSON file that retains attachment references and never participates in recovery. Account removal and reassignment clear that account's files, including stale bindings. Disconnect and logout retain durable drafts and unresolved posts.
 
 Never correlate or recover pending rows solely by channel/root IDs across accounts.
 

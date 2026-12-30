@@ -137,7 +137,8 @@ private:
     Account* findIdentity(const QString& server, const QString& userId) const;
     bool confirmIdentity(Account* account, const QString& server, const QString& userId,
                          const QString& loginName, const QString& displayName);
-    void forgetIdentity(Account* item);
+    bool forgetIdentity(Account* item);
+    void forgetToken(Account* item, bool legacyOnly = false);
     void sessionStarted(Account* account, const QString& previousViewId);
     void rebuildModel();
     void commitLayout(WorkspaceLayout updated);

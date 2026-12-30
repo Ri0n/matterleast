@@ -44,6 +44,7 @@ private slots:
     void selectsChannelRootsAndThreadReplies();
     void tailWindowRequiresProvenanceAndKeepsCompleteSuffix();
     void migratesAndReopensTailWindows();
+    void forgetsOnlyOwnedOrMatchingLegacyCache();
     void enforcesThreadAndGlobalLimits();
     void admitsOnlyRecentlyOpenedChannels();
 };
@@ -222,14 +223,16 @@ void PostCacheStoreTest::migratesAndReopensTailWindows()
     const auto channel = QStringLiteral("channel-a");
     const auto root = QStringLiteral("root-a");
     const auto reply = QStringLiteral("reply-a");
-    const auto open = [](PostCacheStore& cache) {
+    const auto server = QStringLiteral("https://example.invalid");
+    const auto user = QStringLiteral("user-a");
+    const auto local = QStringLiteral("account-a");
+    const auto open = [&](PostCacheStore& cache, const QString& owner) {
         cache.setEncryptionKey(QByteArray(32, 'k'));
-        return cache.open() && cache.setAccount(QStringLiteral("https://example.invalid"),
-                                                QStringLiteral("user-a"));
+        return cache.open() && cache.setAccount(server, user, owner);
     };
     {
         PostCacheStore cache(path);
-        QVERIFY(open(cache));
+        QVERIFY(open(cache, {}));
         QVERIFY(cache.recordChannelOpened(channel, QDateTime::currentMSecsSinceEpoch()));
         QJsonObject posts;
         insertPost(posts, makePost(root, channel, {}, 10));
@@ -245,6 +248,12 @@ void PostCacheStoreTest::migratesAndReopensTailWindows()
         db.setDatabaseName(path);
         QVERIFY(db.open());
         QSqlQuery query(db);
+        QVERIFY(query.exec(QStringLiteral("PRAGMA foreign_keys=OFF")));
+        QVERIFY(query.exec(QStringLiteral("CREATE TABLE legacy_accounts (id INTEGER PRIMARY KEY, "
+                                          "server TEXT NOT NULL, user_id TEXT NOT NULL, UNIQUE(server,user_id))")));
+        QVERIFY(query.exec(QStringLiteral("INSERT INTO legacy_accounts SELECT id,server,user_id FROM accounts")));
+        QVERIFY(query.exec(QStringLiteral("DROP TABLE accounts")));
+        QVERIFY(query.exec(QStringLiteral("ALTER TABLE legacy_accounts RENAME TO accounts")));
         QVERIFY(query.exec(QStringLiteral("CREATE TABLE legacy AS SELECT account_id, channel_id, "
                                           "root_id, observed_at, post_ids FROM tail_windows")));
         QVERIFY(query.exec(QStringLiteral("DROP TABLE tail_windows")));
@@ -254,15 +263,54 @@ void PostCacheStoreTest::migratesAndReopensTailWindows()
     QSqlDatabase::removeDatabase(connection);
     {
         PostCacheStore cache(path);
-        QVERIFY(open(cache));
+        QVERIFY(open(cache, local));
         QVERIFY(cache.loadTailWindow(channel, {}, 10, ChannelHistoryMode::Inline).isEmpty());
         QVERIFY(cache.storeTailWindow(channel, {}, {root, reply}, ChannelHistoryMode::Inline));
     }
     PostCacheStore reopened(path);
-    QVERIFY(open(reopened));
+    QVERIFY(open(reopened, local));
     QCOMPARE(reopened.loadTailWindow(channel, {}, 10).keys(), QStringList{root});
     QCOMPARE(reopened.loadTailWindow(channel, root, 10).keys(), QStringList{reply});
     QCOMPARE(reopened.loadTailWindow(channel, {}, 10, ChannelHistoryMode::Inline).size(), 2);
+    QVERIFY(!reopened.setAccount(server, user, QStringLiteral("account-b")));
+    QVERIFY(!reopened.hasAccount());
+    QVERIFY(!reopened.setAccount(server, user));
+    QVERIFY(!reopened.setAccount(QStringLiteral("https://other.invalid"), user, local));
+    QVERIFY(!reopened.setAccount(server, QStringLiteral("user-b"), local));
+    QVERIFY(reopened.setAccount(server, user, local));
+    QVERIFY(!reopened.loadPost(root).isEmpty());
+}
+
+void PostCacheStoreTest::forgetsOnlyOwnedOrMatchingLegacyCache()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path = directory.filePath(QStringLiteral("posts.sqlite3"));
+    const auto server = QStringLiteral("https://example.invalid");
+    const auto alice = QStringLiteral("alice");
+    const auto bob = QStringLiteral("bob");
+    const auto file = QStringLiteral("file");
+    const QJsonObject metadata{{QStringLiteral("durationMs"), 42}};
+    {
+        PostCacheStore cache(path);
+        cache.setEncryptionKey(QByteArray(32, 'k'));
+        QVERIFY(cache.open());
+        QVERIFY(cache.setAccount(server, alice));
+        QVERIFY(cache.updateAttachmentMetadata(file, metadata));
+        QVERIFY(cache.setAccount(server, bob, QStringLiteral("account-b")));
+        QVERIFY(cache.updateAttachmentMetadata(file, metadata));
+    }
+    // A dormant account can be removed without retrieving the content key.
+    const auto local = QStringLiteral("account-a");
+    QVERIFY(PostCacheStore::forgetAccount(path, local, server, bob));
+    QVERIFY(PostCacheStore::forgetAccount(path, local, server, alice));
+    PostCacheStore reopened(path);
+    reopened.setEncryptionKey(QByteArray(32, 'k'));
+    QVERIFY(reopened.open());
+    QVERIFY(reopened.setAccount(server, alice, local));
+    QVERIFY(reopened.loadAttachmentMetadata(file).isEmpty());
+    QVERIFY(reopened.setAccount(server, bob, QStringLiteral("account-b")));
+    QCOMPARE(reopened.loadAttachmentMetadata(file), metadata);
 }
 
 void PostCacheStoreTest::enforcesThreadAndGlobalLimits()

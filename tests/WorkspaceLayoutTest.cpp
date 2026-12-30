@@ -41,6 +41,26 @@ class WorkspaceLayoutTest : public QObject
     Q_OBJECT
 
 private slots:
+    void ambiguousLegacyTokenStaysDisabledAfterRemovingOneOwner()
+    {
+        WorkspaceLayout layout;
+        const auto first = layout.upsertAuthenticatedAccount("https://host/App", "a", "login", "One");
+        const auto second = layout.upsertAuthenticatedAccount("https://host/app", "b", "login", "Two");
+        const auto third = layout.upsertAuthenticatedAccount("https://host/app", "c", "other", "Three");
+        const auto old = layout.toJson().replace(",\"tokenGeneration\":1", "");
+        QVERIFY(!old.contains("tokenGeneration"));
+        auto restored = WorkspaceLayout::fromJson(old);
+        QVERIFY(restored && restored->accounts.size() == 3);
+        QVERIFY(restored->account(first)->tokenGeneration);
+        QVERIFY(restored->account(second)->tokenGeneration);
+        QCOMPARE(restored->account(third)->tokenGeneration, 0u);
+        QVERIFY(restored->removeAccount(first));
+        restored = WorkspaceLayout::fromJson(restored->toJson());
+        QVERIFY(restored && restored->account(second)->tokenGeneration);
+        QVERIFY(restored->configureAccount(third, "https://elsewhere", "other", "Three", {}));
+        QVERIFY(restored->account(third)->tokenGeneration);
+    }
+
     void serverMirrors()
     {
         auto layout = sampleLayout();

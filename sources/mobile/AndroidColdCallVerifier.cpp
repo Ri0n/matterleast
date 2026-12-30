@@ -75,7 +75,7 @@ public:
         }
         if (!layout->activeProfileAccountIds().contains(record->id)) { finish({}); return; }
         session_.setHost(record->serverBaseUrl);
-        SessionTokenStore::read(this, record->serverBaseUrl, record->loginName,
+        SessionTokenStore::read(this, SessionTokenStore::keysFor(*record),
             [this](SessionTokenStore::ReadStatus status, const QString& token) {
                 if (finished_) return;
                 if (status != SessionTokenStore::ReadStatus::Found || token.isEmpty()) {

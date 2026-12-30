@@ -11,7 +11,6 @@
 
 #include <algorithm>
 
-#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDebug>
 #include <QDir>
@@ -210,12 +209,7 @@ void DraftService::ensureIdentity()
         return;
     }
 
-    QByteArray identityMaterial = storage.serverEndpoint().toUtf8();
-    identityMaterial.append('\0');
-    identityMaterial.append(userId.toUtf8());
-    const QString nextIdentity = QString::fromLatin1(
-        QCryptographicHash::hash(identityMaterial, QCryptographicHash::Sha256)
-            .toHex());
+    const QString nextIdentity = storage.serverEndpoint() + QChar(0) + userId;
 
     if (identity == nextIdentity) {
         if (_loadedLocalDrafts || _encryptionKey.isEmpty()) return;
@@ -235,10 +229,13 @@ void DraftService::ensureIdentity()
 
     if (_encryptionKey.isEmpty()) return;
 
+    const auto fileName = DraftStore::accountFileName(storage);
+    if (fileName.isEmpty())
+        return;
     const QString base = QStandardPaths::writableLocation(
         QStandardPaths::AppDataLocation);
     storePath = QDir(base).filePath(
-        QStringLiteral("drafts/") + identity + QStringLiteral(".json"));
+        QStringLiteral("drafts/") + fileName);
 
     bool loaded = false;
     const QVector<DraftEntry> stored = DraftStore::load(

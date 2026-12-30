@@ -13,6 +13,8 @@
 
 namespace Mattermost {
 
+class Storage;
+
 struct DraftEntry {
     QString channelId;
     QString rootId;
@@ -38,6 +40,13 @@ struct DraftEntry {
 class DraftStore final
 {
 public:
+    // Drafts and the outbox share an owner, including during restart recovery.
+    static QString accountFileName(const Storage& storage);
+    static bool prepareAccountFiles(const QString& localAccountId, const QString& server,
+                                    const QString& userId, bool hadVerifiedRecord);
+    static bool removeAccountFiles(const QString& localAccountId, const QString& server,
+                                   const QString& userId);
+
     static QVector<DraftEntry> load(const QString& path, const QByteArray& key,
                                     bool* ok = nullptr);
     static bool save(const QString& path, const QVector<DraftEntry>& drafts,

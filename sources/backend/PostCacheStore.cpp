@@ -24,7 +24,7 @@ namespace {
 
 Q_LOGGING_CATEGORY(lcPostCache, "mattermost.cache.posts", QtWarningMsg)
 
-constexpr int SchemaVersion = 6;
+constexpr int SchemaVersion = 7;
 constexpr int InitialMaintenanceDelayMs = 15 * 1000;
 constexpr int LruTouchGranularityMs = 60 * 1000;
 constexpr int VacuumMinFreePages = 128;
@@ -82,7 +82,20 @@ bool PostCacheStore::open()
     if (database.isOpen()) {
         return true;
     }
+    if (!openDatabase())
+        return false;
 
+    maintenanceTimer.start();
+    QTimer::singleShot(InitialMaintenanceDelayMs, this, [this] {
+        if (database.isOpen()) {
+            maintenance();
+        }
+    });
+    return true;
+}
+
+bool PostCacheStore::openDatabase()
+{
     const QFileInfo fileInfo(databasePath);
     QDir parentDir = fileInfo.dir();
     if (!parentDir.exists() && !parentDir.mkpath(QStringLiteral("."))) {
@@ -106,12 +119,6 @@ bool PostCacheStore::open()
         return false;
     }
 
-    maintenanceTimer.start();
-    QTimer::singleShot(InitialMaintenanceDelayMs, this, [this] {
-        if (database.isOpen()) {
-            maintenance();
-        }
-    });
     return true;
 }
 
@@ -138,10 +145,29 @@ bool PostCacheStore::initializeSchema(bool newDatabase)
             " id INTEGER PRIMARY KEY,"
             " server TEXT NOT NULL,"
             " user_id TEXT NOT NULL,"
+            " local_id TEXT,"
             " UNIQUE(server, user_id)"
             ")"))) {
         return false;
     }
+
+    // Different account workers may open a pre-v7 database concurrently.
+    // Check again under the write lock. Existing rowids authenticate payloads.
+    const auto hasLocalId = [this] {
+        return database.record(QStringLiteral("accounts")).contains(QStringLiteral("local_id"));
+    };
+    if (!hasLocalId()) {
+        if (!execStatement(QStringLiteral("BEGIN IMMEDIATE")))
+            return false;
+        if ((!hasLocalId() && !execStatement(QStringLiteral("ALTER TABLE accounts ADD COLUMN local_id TEXT")))
+            || !database.commit()) {
+            database.rollback();
+            return false;
+        }
+    }
+    if (!execStatement(QStringLiteral(
+            "CREATE UNIQUE INDEX IF NOT EXISTS accounts_local_id_idx ON accounts(local_id)")))
+        return false;
 
     if (!execStatement(QStringLiteral(
             "CREATE TABLE IF NOT EXISTS posts ("
@@ -234,7 +260,33 @@ bool PostCacheStore::initializeSchema(bool newDatabase)
     return true;
 }
 
-bool PostCacheStore::setAccount(const QString& server, const QString& userId)
+bool PostCacheStore::forgetAccount(const QString& path, const QString& localId,
+                                   const QString& server, const QString& userId)
+{
+    if (localId.isEmpty())
+        return false;
+    if (!QFileInfo::exists(path))
+        return true;
+    PostCacheStore cache(path);
+    if (!cache.openDatabase())
+        return false;
+    QSqlQuery remove(cache.database);
+    // Prefer the UUID. Only consult an unclaimed row if no binding exists.
+    remove.prepare(QStringLiteral(
+        "DELETE FROM accounts WHERE id=COALESCE("
+        "(SELECT id FROM accounts WHERE local_id=?),"
+        "(SELECT id FROM accounts WHERE local_id IS NULL AND server=? AND user_id=?))"));
+    remove.addBindValue(localId);
+    remove.addBindValue(normalizedServer(server));
+    remove.addBindValue(userId.trimmed());
+    if (!remove.exec()) {
+        qCWarning(lcPostCache) << "cannot forget cache account" << remove.lastError().text();
+        return false;
+    }
+    return true;
+}
+
+bool PostCacheStore::setAccount(const QString& server, const QString& userId, const QString& localId)
 {
     if (!database.isOpen()) {
         return false;
@@ -242,22 +294,26 @@ bool PostCacheStore::setAccount(const QString& server, const QString& userId)
 
     const QString normalized = normalizedServer(server);
     const QString trimmedUserId = userId.trimmed();
-    if (normalized.isEmpty() || trimmedUserId.isEmpty()) {
-        accountId = -1;
-        activeServer.clear();
-        activeUserId.clear();
-        return false;
-    }
-
-    if (accountId >= 0 && activeServer == normalized && activeUserId == trimmedUserId) {
+    if (accountId >= 0 && activeServer == normalized && activeUserId == trimmedUserId
+        && activeLocalId == localId) {
         return true;
     }
 
+    accountId = -1;
+    if (normalized.isEmpty() || trimmedUserId.isEmpty())
+        return false;
+
+    // NULL identifies an unclaimed legacy row. A different local account
+    // cannot claim a bound identity, even if both remote fields match.
+    const QVariant owner = localId.isEmpty() ? QVariant() : QVariant(localId);
     QSqlQuery insert(database);
     insert.prepare(QStringLiteral(
-        "INSERT OR IGNORE INTO accounts(server, user_id) VALUES(?, ?)"));
+        "INSERT OR IGNORE INTO accounts(server, user_id, local_id) VALUES(?, ?, ?) "
+        "ON CONFLICT(server, user_id) DO UPDATE SET local_id=excluded.local_id "
+        "WHERE accounts.local_id IS NULL AND excluded.local_id IS NOT NULL"));
     insert.addBindValue(normalized);
     insert.addBindValue(trimmedUserId);
+    insert.addBindValue(owner);
     if (!insert.exec()) {
         qCWarning(lcPostCache) << "cannot register cache account"
                                << insert.lastError().text();
@@ -266,18 +322,22 @@ bool PostCacheStore::setAccount(const QString& server, const QString& userId)
 
     QSqlQuery select(database);
     select.prepare(QStringLiteral(
-        "SELECT id FROM accounts WHERE server=? AND user_id=?"));
+        "SELECT id FROM accounts WHERE server=? AND user_id=? AND local_id IS ?"));
     select.addBindValue(normalized);
     select.addBindValue(trimmedUserId);
-    if (!select.exec() || !select.next()) {
+    select.addBindValue(owner);
+    if (!select.exec()) {
         qCWarning(lcPostCache) << "cannot resolve cache account"
                                << select.lastError().text();
         return false;
     }
 
+    if (!select.next())
+        return false;
     accountId = select.value(0).toLongLong();
     activeServer = normalized;
     activeUserId = trimmedUserId;
+    activeLocalId = localId;
     return true;
 }
 

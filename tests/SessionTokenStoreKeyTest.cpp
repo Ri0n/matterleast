@@ -16,6 +16,7 @@ private slots:
         QObject context;
         const QString server = QStringLiteral("https://server.invalid");
         const QString user = QStringLiteral("user-a");
+        const auto keys = SessionTokenStore::keysFor({user, {}, server, user, user});
         QElapsedTimer elapsed;
         elapsed.start();
         qint64 heartbeat = -1;
@@ -26,11 +27,11 @@ private slots:
             QVERIFY(token.isEmpty());
             ++reads;
         };
-        SessionTokenStore::read(&context, server, user, onRead);
-        SessionTokenStore::read(&context, server, QStringLiteral("user-b"), onRead);
+        SessionTokenStore::read(&context, keys, onRead);
+        SessionTokenStore::read(&context, SessionTokenStore::legacyKeys(server, user), onRead);
         {
             QObject discarded;
-            SessionTokenStore::read(&discarded, server, user, onRead);
+            SessionTokenStore::read(&discarded, keys, onRead);
         }
         QTRY_COMPARE_WITH_TIMEOUT(reads, 2, 4000);
         QVERIFY(heartbeat >= 0 && heartbeat < 1000);
@@ -38,7 +39,7 @@ private slots:
 
         elapsed.restart();
         bool completed = false;
-        SessionTokenStore::write(&context, server, user, QStringLiteral("synthetic-token"),
+        SessionTokenStore::write(&context, keys.first(), QStringLiteral("synthetic-token"),
                                  [&](bool ok) {
             QVERIFY(!ok);
             completed = true;
@@ -55,10 +56,11 @@ private slots:
         QObject context;
         const QString server = QStringLiteral("https://keyring-test.invalid");
         const QString user = QUuid::createUuid().toString();
+        const auto keys = SessionTokenStore::keysFor({user, {}, server, user, user});
         const QString value = QStringLiteral("synthetic-test-token");
         bool completed = false;
         bool written = false;
-        SessionTokenStore::write(&context, server, user, value, [&](bool ok) {
+        SessionTokenStore::write(&context, keys.first(), value, [&](bool ok) {
             written = ok;
             completed = true;
         });
@@ -68,7 +70,7 @@ private slots:
         auto status = SessionTokenStore::ReadStatus::Unavailable;
         QString actual;
         completed = false;
-        SessionTokenStore::read(&context, server, user,
+        SessionTokenStore::read(&context, keys,
             [&](SessionTokenStore::ReadStatus result, const QString& token) {
                 status = result;
                 actual = token;
@@ -78,9 +80,9 @@ private slots:
         QVERIFY(status == SessionTokenStore::ReadStatus::Found);
         QCOMPARE(actual, value);
 
-        SessionTokenStore::remove(&context, server, user);
+        SessionTokenStore::remove(keys);
         completed = false;
-        SessionTokenStore::read(&context, server, user,
+        SessionTokenStore::read(&context, keys,
             [&](SessionTokenStore::ReadStatus result, const QString&) {
                 status = result;
                 completed = true;
@@ -92,24 +94,28 @@ private slots:
     void rootSlashDoesNotChangeStoredKey()
     {
         const QString user = QStringLiteral("alice");
-        const QString plain = SessionTokenStore::keyFor(
-            QStringLiteral("https://chat.example.invalid"), user);
-        const QString slash = SessionTokenStore::keyFor(
-            QStringLiteral("https://chat.example.invalid/"), user);
+        const QString plain = SessionTokenStore::legacyKeys(
+            QStringLiteral("https://chat.example.invalid"), user).first();
+        const QString slash = SessionTokenStore::legacyKeys(
+            QStringLiteral("https://chat.example.invalid/"), user).first();
         QCOMPARE(slash, plain);
         QVERIFY(plain.startsWith(QStringLiteral("login-token-v1-a7ef21a1ddcc")));
     }
 
     void differentAccountOrInstallationPathRemainsDistinct()
     {
-        const auto first = SessionTokenStore::keyFor(
-            QStringLiteral("https://chat.example.org/"), QStringLiteral("alice"));
-        const auto second = SessionTokenStore::keyFor(
-            QStringLiteral("https://chat.example.org/"), QStringLiteral("bob"));
-        const auto installed = SessionTokenStore::keyFor(
-            QStringLiteral("https://chat.example.org/mm/"), QStringLiteral("alice"));
-        QVERIFY(first != second);
-        QVERIFY(first != installed);
+        const QString server = QStringLiteral("https://chat.example.org/App");
+        const QString user = QStringLiteral("alice");
+        const auto key = [&](const QString& id, const QString& url, const QString& remote) {
+            return SessionTokenStore::keysFor({id, {}, url, remote, user}).first();
+        };
+        const auto first = key("local", server, user);
+        QCOMPARE(first, key("local", server + '/', user));
+        QVERIFY(first.startsWith(QStringLiteral("login-token-v2-")));
+        QVERIFY(first != key("other", server, user));
+        QVERIFY(first != key("local", server, "bob"));
+        QVERIFY(first != key("local", server.toLower(), user));
+        QVERIFY(first != key("local", "https://other.example.org/App", user));
     }
 };
 

@@ -174,6 +174,7 @@ PostRepository::PostRepository(Storage& accountStorage, QObject* parent,
     : QObject(parent)
     , storage(accountStorage)
     , conversations(accountConversations)
+    , postCache({}, {}, accountStorage.localAccountId())
 {
     initializeResidentMemory();
 }

@@ -99,9 +99,13 @@ for account B.
 
 ## Persistent store
 
-All accounts use one SQLite database under `QStandardPaths::CacheLocation`. Rows are isolated by a
-small integer `account_id` derived from `(server, Mattermost user id)` so secondary indexes do not
-repeat a long server URL in every entry.
+Each storage profile has one SQLite database under `QStandardPaths::CacheLocation`. Each account
+has a stable local UUID and a verified server and Mattermost user ID. Child tables use the small
+integer `accounts.id` so secondary indexes stay compact.
+
+Schema 7 adds a unique, nullable `local_id` to the existing database. A verified server and user
+pair can claim its matching legacy row once. The integer key stays unchanged, preserving encrypted
+payloads without scanning post history. A conflicting UUID or remote identity yields a cache miss.
 
 Post payloads remain Mattermost JSON rather than a duplicated normalized object schema. The payload
 is encoded with `QJsonDocument::Compact` and compressed before storage. Only fields required for
@@ -110,8 +114,10 @@ lookup, ordering and eviction are indexed separately:
 ```text
 accounts
     id INTEGER PRIMARY KEY
+    local_id TEXT UNIQUE
     server TEXT
     user_id TEXT
+    UNIQUE(server, user_id)
 
 posts
     account_id
@@ -160,7 +166,8 @@ inside that thread, so the `QSqlDatabase` connection and the store's periodic ma
 created, used and destroyed on the same thread. `PostCacheStore` is never constructed on one thread
 and then moved with a live SQL connection.
 
-Every queued operation carries its complete account key:
+The worker keeps the local UUID for its entire lifetime. Each queued operation carries the
+remote identity that was current when the caller dispatched it.
 
 ```text
 (server, Mattermost user id, operation payload)
@@ -169,6 +176,12 @@ Every queued operation carries its complete account key:
 The worker selects that account immediately before executing the operation. There is intentionally
 no mutable "current account" on the calling thread: a queued write produced for account A must still
 go to account A even if the UI logs out and selects account B before SQLite processes it.
+
+Disconnecting preserves the cache. Reassignment or removal queues deletion after earlier writes.
+Foreign keys cascade from the account to posts, channel usage, tail windows and attachment metadata.
+For a dormant account, a background task can delete those rows without opening a session or
+retrieving the encryption key. New cache workers wait for pending dormant deletions before opening
+the database.
 
 For REST requests the account key is captured when the repository starts the logical request, not
 when the response callback eventually runs. For WebSocket events it is captured when the event is

@@ -3015,6 +3015,70 @@ private slots:
         QVERIFY(!options->value<QByteArray>(key).contains(retry.token.toUtf8()));
     }
 
+    void oldTokenIsPromotedOnlyAfterMatchingTheVerifiedUser()
+    {
+        FakeMattermostServer server("user-a");
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const QString login = QStringLiteral("login");
+        const QString token = QStringLiteral("test-session");
+        const auto legacy = SessionTokenStore::legacyKeys(server.origin(), login);
+        SessionTokenStore::write(this, legacy.first(), token);
+        WorkspaceLayout layout;
+        const auto id = layout.upsertAuthenticatedAccount(server.origin(), "user-b", login, "Server");
+        layout.accounts.first().tokenGeneration = 0;
+        {
+            AccountManager mismatch;
+            QVERIFY(mismatch.load(layout.toJson()));
+            mismatch.restoreAccount(id);
+            QTRY_COMPARE(server.identityRequests, 1);
+            QTRY_VERIFY(!mismatch.account(id)->loginInProgress());
+            QVERIFY(!mismatch.account(id)->backend());
+            QCOMPARE(mismatch.account(id)->record()->tokenGeneration, 0u);
+        }
+        layout.accounts.first().serverUserId = QStringLiteral("user-a");
+        {
+            AccountManager manager;
+            QVERIFY(manager.load(layout.toJson()));
+            manager.restoreAccount(id);
+            auto* item = manager.account(id);
+            QTRY_VERIFY(item->backend());
+            QTRY_VERIFY(item->record()->tokenGeneration == 1);
+            QCOMPARE(item->backend()->networkSession().token(), token);
+            QCOMPARE(server.identityRequests, 2);
+            bool removed = false;
+            SessionTokenStore::read(this, legacy, [&](SessionTokenStore::ReadStatus status, const QString&) {
+                removed = status == SessionTokenStore::ReadStatus::NotFound;
+            });
+            QTRY_VERIFY(removed);
+        }
+        AccountManager restarted;
+        QVERIFY(restarted.loadFromOptions());
+        QVERIFY(restarted.account(id));
+        QVERIFY(restarted.account(id)->record()->tokenGeneration == 1);
+        restarted.restoreAccount(id);
+        QTRY_VERIFY(restarted.account(id)->backend());
+        QCOMPARE(server.identityRequests, 3);
+
+        // A failed same-login attempt revokes the previous token even if
+        // the wallet was locked during deletion or an old write finished late.
+        auto* item = restarted.account(id);
+        const auto key = SessionTokenStore::keysFor(*item->record()).first();
+        QVERIFY(restarted.disconnectAccount(id));
+        QTRY_VERIFY(!item->backend());
+        server.transientIdentityStatus = "400 Bad Request";
+        server.transientIdentityResponses = 1;
+        item->login({server.origin(), login, {}, "invalid"}, {});
+        QTRY_VERIFY(!item->loginInProgress());
+        QVERIFY(!item->backend());
+        QCOMPARE(server.identityRequests, 4);
+        SessionTokenStore::write(this, key, token);
+        AccountManager cold;
+        QVERIFY(cold.loadFromOptions());
+        cold.restoreAccount(id);
+        QTRY_COMPARE(cold.account(id)->state(), AccountConnectionState::AuthenticationRequired);
+        QCOMPARE(server.identityRequests, 4);
+    }
+
     void failedEditReleasesOldIdentityAndKeepsNewConfiguration()
     {
         FakeMattermostServer original("user-a"), replacement("user-b");
@@ -3029,6 +3093,7 @@ private slots:
         first.username = QStringLiteral("login-a");
         owner->login(first, QStringLiteral("Server A"));
         QTRY_VERIFY(owner->backend());
+        const auto originalKeys = SessionTokenStore::keysFor(*owner->record());
         const auto view = manager.activeViewId();
         ViewNavigationSession::Location location;
         location.accountId = id;
@@ -3046,7 +3111,7 @@ private slots:
         QVERIFY(!owner->backend());
         QCOMPARE(replacement.preferencesRequests, 0);
         bool removed = false;
-        SessionTokenStore::read(this, original.origin(), first.username,
+        SessionTokenStore::read(this, originalKeys,
             [&](SessionTokenStore::ReadStatus status, const QString&) {
                 removed = status == SessionTokenStore::ReadStatus::NotFound;
             });
@@ -3069,12 +3134,13 @@ private slots:
         QTRY_VERIFY(saved->backend());
         QCOMPARE(saved->record()->serverUserId, QStringLiteral("user-b"));
         QCOMPARE(restored.activeViewId(), view);
+        const auto editedKeys = SessionTokenStore::keysFor(*saved->record());
         QVERIFY(restored.disconnectAccount(id));
         QTRY_VERIFY(!saved->backend());
         QVERIFY(restored.removeAccount(id));
         QVERIFY(restored.empty());
         removed = false;
-        SessionTokenStore::read(this, edited.domain, edited.username,
+        SessionTokenStore::read(this, editedKeys,
             [&](SessionTokenStore::ReadStatus status, const QString&) {
                 removed = status == SessionTokenStore::ReadStatus::NotFound;
             });

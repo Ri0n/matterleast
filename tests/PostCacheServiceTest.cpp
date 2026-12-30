@@ -55,6 +55,7 @@ private slots:
     void asyncReadsFollowQueuedWrites();
     void liveLimitChangesReachExistingWorker();
     void attachmentMetadataSurvivesRestart();
+    void queuedCleanupPrecedesReassignment();
 };
 
 void PostCacheServiceTest::asyncReadsFollowQueuedWrites()
@@ -193,6 +194,34 @@ void PostCacheServiceTest::attachmentMetadataSurvivesRestart()
     QCOMPARE(bob.value(QStringLiteral("durationMs")).toInt(), 17000);
     QVERIFY(!bob.contains(QStringLiteral("videoWidth")));
     QVERIFY(read(QStringLiteral("charlie")).isEmpty());
+}
+
+void PostCacheServiceTest::queuedCleanupPrecedesReassignment()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto path = dir.filePath(QStringLiteral("posts.sqlite3"));
+    const auto server = QStringLiteral("https://example.invalid");
+    const auto user = QStringLiteral("user");
+    const auto local = QStringLiteral("local-account");
+    const auto file = QStringLiteral("file");
+    const QByteArray key(32, 'k');
+    const auto read = [&](PostCacheService& cache, const QString& endpoint) {
+        return waitForRead([&](PostCacheService::ReadCallback callback) {
+            cache.loadAttachmentMetadata(endpoint, user, file, std::move(callback));
+        });
+    };
+    PostCacheService cache(path, key, local);
+    cache.updateAttachmentMetadata(server, user, file, {{QStringLiteral("durationMs"), 12}});
+    PostCacheService::forgetAccount(&cache, local, server, user);
+    const auto other = QStringLiteral("https://other.invalid");
+    const QJsonObject current{{QStringLiteral("videoWidth"), 640}};
+    cache.updateAttachmentMetadata(other, user, file, current);
+    QCOMPARE(read(cache, other), current);
+    PostCacheService replacement(path, key, QStringLiteral("replacement"));
+    QVERIFY(read(replacement, server).isEmpty());
+    replacement.updateAttachmentMetadata(server, user, file, current);
+    QCOMPARE(read(replacement, server), current);
 }
 
 QTEST_MAIN(PostCacheServiceTest)

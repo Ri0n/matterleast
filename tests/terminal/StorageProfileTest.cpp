@@ -87,17 +87,18 @@ private slots:
         QObject context;
         const QString server = QStringLiteral("https://example.invalid/");
         const QString user = QStringLiteral("synthetic");
+        const auto keys = SessionTokenStore::keysFor({user, {}, server, user, user});
         if (action == "write") {
             bool written = false;
-            SessionTokenStore::write(&context, server, user, name, [&](bool ok) { written = ok; });
+            SessionTokenStore::write(&context, keys.first(), name, [&](bool ok) { written = ok; });
             QTRY_VERIFY_WITH_TIMEOUT(written, 10000);
         } else if (action == "remove") {
-            SessionTokenStore::remove(&context, server, user);
+            SessionTokenStore::remove(keys);
         }
         bool done = false;
         bool matched = false;
         using Status = SessionTokenStore::ReadStatus;
-        SessionTokenStore::read(&context, server, user, [&](Status status, const QString& token) {
+        SessionTokenStore::read(&context, keys, [&](Status status, const QString& token) {
             matched = action == "remove" ? status == Status::NotFound
                                          : status == Status::Found && token == name;
             done = true;

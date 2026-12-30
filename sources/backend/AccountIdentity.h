@@ -10,4 +10,7 @@ namespace Mattermost {
 QString accountIdentityKey(const QString& serverBaseUrl,
                            const QString& serverUserId);
 
+// The pre-UUID keyring folded even the installation path to lower case.
+QByteArray legacyLoginIdentity(const QString& server, const QString& login, bool canonical = true);
+
 } // namespace Mattermost

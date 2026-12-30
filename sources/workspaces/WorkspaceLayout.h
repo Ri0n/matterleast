@@ -36,6 +36,10 @@ public:
         QJsonObject pendingSavedSearches = {}; // ID -> encoded value, or null for deletion.
 
         QStringList mirrors = {};
+        // Zero permits legacy lookup while upgrading to the first UUID key.
+        // Rotate on revocation even when the old keyring entry cannot be deleted.
+        unsigned tokenGeneration = 1;
+        unsigned nextTokenGeneration() const { return qMax(1u, tokenGeneration) + 1; }
 
         // Imported v1 records have no endpoint. A configured account can
         // be saved before the server identifies its user.

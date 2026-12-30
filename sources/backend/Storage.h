@@ -44,7 +44,8 @@ class ActiveDirectory;
 
 class Storage {
 public:
-    explicit Storage(const NetworkSessionContext* session = nullptr);
+    explicit Storage(const NetworkSessionContext* session = nullptr, QString localAccountId = {});
+    const QString& localAccountId() const { return localAccountId_; }
     QString serverEndpoint() const;
     int maxPostSize() const { return maxPostSize_; }
     AttachmentUploadLimits attachmentLimits() const { return attachmentLimits_; }
@@ -135,6 +136,7 @@ private:
     friend class ActiveDirectory;
     QPointer<ActiveDirectory> directory_;
     const NetworkSessionContext* session_;
+    const QString localAccountId_;
     QString detachedEndpoint_;
     int maxPostSize_ = PostLengthPolicy::FallbackMaxPostSize;
     AttachmentUploadLimits attachmentLimits_;

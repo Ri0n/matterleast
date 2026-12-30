@@ -3,7 +3,7 @@
 #include <functional>
 
 #include <QObject>
-#include <QString>
+#include "workspaces/WorkspaceLayout.h"
 
 namespace Mattermost {
 
@@ -16,20 +16,17 @@ public:
     using ReadCallback = std::function<void(ReadStatus, const QString&)>;
     using WriteCallback = std::function<void(bool)>;
 
-    static void read(QObject* context, const QString& server,
-                     const QString& username, ReadCallback callback);
-    static void write(QObject* context, const QString& server,
-                      const QString& username, const QString& token,
+    // Ordered lookup. Writes always target the first key. Only a missing
+    // entry permits another lookup, never a locked or unavailable keyring.
+    static QStringList keysFor(const WorkspaceLayout::Account& account);
+    static QStringList legacyKeys(const QString& server, const QString& login);
+    static void read(QObject* context, QStringList keys, ReadCallback callback);
+    static void write(QObject* context, const QString& key, const QString& token,
                       WriteCallback callback = {});
-    static void remove(QObject* context, const QString& server,
-                       const QString& username);
+    static void remove(const QStringList& keys);
 
     // Explicit process-local test backend; never selected by application settings.
     static void useInMemoryBackendForTests(bool available = true);
-
-    // Deterministic opaque key identity. Root URLs with/without a trailing
-    // slash must resolve to the same stored session, on Qt5 and Qt6 alike.
-    static QString keyFor(const QString& server, const QString& username);
 };
 
 } // namespace Mattermost

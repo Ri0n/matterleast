@@ -48,8 +48,11 @@ public:
     bool open();
     bool isOpen() const { return database.isOpen(); }
 
-    /** Select the cache namespace for one server + Mattermost user id. */
-    bool setAccount(const QString& server, const QString& userId);
+    /** Bind the verified remote identity to this installation's account. */
+    bool setAccount(const QString& server, const QString& userId, const QString& localId = {});
+    /** Delete one namespace without needing the content key or decrypting posts. */
+    static bool forgetAccount(const QString& path, const QString& localId,
+                              const QString& server, const QString& userId);
     bool hasAccount() const { return accountId >= 0; }
 
     /** Record a user reading gesture for channel admission/retention policy. */
@@ -101,6 +104,7 @@ public:
     void maintenance();
 
 private:
+    bool openDatabase();
     bool initializeSchema(bool newDatabase);
     bool execStatement(const QString& sql) const;
     qint64 pragmaValue(const QString& name) const;
@@ -122,6 +126,7 @@ private:
     qint64 accountId = -1;
     QString activeServer;
     QString activeUserId;
+    QString activeLocalId;
     Limits limits;
     QTimer maintenanceTimer;
 };

@@ -5,10 +5,13 @@
  */
 
 #include "DraftStore.h"
+#include "AccountIdentity.h"
 #include "LocalMessageCrypto.h"
+#include "Storage.h"
 
 #include <utility>
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -17,9 +20,90 @@
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QSaveFile>
+#include <QStandardPaths>
 #include <QVariant>
 
 namespace Mattermost {
+namespace {
+
+const QStringList collections{QStringLiteral("drafts"), QStringLiteral("outbox")};
+
+QString digest(const QString& value)
+{
+    return QString::fromLatin1(QCryptographicHash::hash(
+        value.toUtf8(), QCryptographicHash::Sha256).toHex());
+}
+
+QString legacyFileName(QString server, const QString& userId)
+{
+    // Match NetworkSessionContext::setHost, including the installation path.
+    if (!server.isEmpty() && !server.endsWith(QLatin1Char('/')))
+        server.append(QLatin1Char('/'));
+    return digest(server + QChar(0) + userId) + QStringLiteral(".json");
+}
+
+QString fileName(const QString& localAccountId, const QString& owner)
+{
+    // The prefix lets removal find old bindings without opening any content.
+    return digest(localAccountId) + QLatin1Char('-') + digest(owner) + QStringLiteral(".json");
+}
+
+} // namespace
+
+QString DraftStore::accountFileName(const Storage& storage)
+{
+    if (!storage.loginUser || storage.loginUser->id.isEmpty())
+        return {};
+    const QString server = storage.serverEndpoint();
+    const auto& userId = storage.loginUser->id;
+    if (storage.localAccountId().isEmpty())
+        return legacyFileName(server, userId); // standalone Backend
+    const QString owner = accountIdentityKey(server, userId);
+    return owner.isEmpty() ? QString() : fileName(storage.localAccountId(), owner);
+}
+
+bool DraftStore::prepareAccountFiles(const QString& localAccountId, const QString& server,
+                                     const QString& userId, bool hadVerifiedRecord)
+{
+    const QString owner = accountIdentityKey(server, userId);
+    if (localAccountId.isEmpty() || owner.isEmpty())
+        return false;
+    const QDir root(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+    const auto legacy = legacyFileName(server, userId);
+    for (const auto& collection : collections) {
+        QDir dir(root.filePath(collection));
+        if (!dir.exists(legacy))
+            continue;
+        auto target = fileName(localAccountId, owner);
+        // Keep a conflicting or unclaimed file out of recovery even after
+        // the live outbox drains. Preserve attachment references for GC.
+        if (!hadVerifiedRecord || dir.exists(target))
+            target += QStringLiteral(".legacy.json");
+        if (!dir.rename(legacy, target))
+            return false;
+    }
+    return true;
+}
+
+bool DraftStore::removeAccountFiles(const QString& localAccountId, const QString& server,
+                                    const QString& userId)
+{
+    if (localAccountId.isEmpty())
+        return false;
+    QStringList names{digest(localAccountId) + QStringLiteral("-*.json")};
+    if (!accountIdentityKey(server, userId).isEmpty())
+        names.append(legacyFileName(server, userId));
+    const QDir root(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+    for (const auto& collection : collections) {
+        QDir dir(root.filePath(collection));
+        if (dir.exists() && !dir.isReadable())
+            return false;
+        for (const auto& name : dir.entryList(names, QDir::Files | QDir::System))
+            if (!dir.remove(name))
+                return false;
+    }
+    return true;
+}
 
 QString DraftEntry::key() const
 {

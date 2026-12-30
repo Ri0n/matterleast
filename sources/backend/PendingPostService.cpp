@@ -44,19 +44,6 @@ constexpr qint64 RetryDelaysMs[] = {
     300 * 1000,
 };
 
-QString pendingStoreIdentity(Backend& backend)
-{
-    const QString userId = backend.getLoginUser().id;
-    if (userId.isEmpty()) {
-        return {};
-    }
-    QByteArray material = backend.networkSession().host().toUtf8();
-    material.append('\0');
-    material.append(userId.toUtf8());
-    return QString::fromLatin1(
-        QCryptographicHash::hash(material, QCryptographicHash::Sha256).toHex());
-}
-
 QString conversationKey(const QString& channelId, const QString& rootId)
 {
     return channelId + QChar(0x1f) + rootId;
@@ -87,11 +74,7 @@ bool PendingPostService::isSchedulingDraft(const QString& key) const
 void PendingPostService::setBackend(Backend* session)
 {
     if (backend == session) {
-        if (session && !storeLoaded && storage.loginUser) {
-            ensureStorePath();
-            loadStore();
-            storeLoaded = !storePath.isEmpty();
-        }
+        loadStore();
         return;
     }
     if (session && &session->getStorage() != &storage)
@@ -101,11 +84,7 @@ void PendingPostService::setBackend(Backend* session)
     if (!session)
         return;
     backend = session;
-    if (!storeLoaded && storage.loginUser) {
-        ensureStorePath();
-        loadStore();
-        storeLoaded = !storePath.isEmpty();
-    }
+    loadStore();
 
     sessionConnections = new QObject(this);
     connect(session, &Backend::sessionEnding, sessionConnections.data(),
@@ -163,7 +142,6 @@ void PendingPostService::clear()
     confirmedServerPostIds.clear();
     recoveryBacklog.clear();
     storePath.clear();
-    storeLoaded = false;
     persistRetryScheduled = false;
 }
 
@@ -1292,28 +1270,21 @@ QString PendingPostService::stateText(PendingPostState state,
     return {};
 }
 
-void PendingPostService::ensureStorePath()
-{
-    if (!backend)
-        return;
-    const QString identity = pendingStoreIdentity(*backend);
-    if (identity.isEmpty()) {
-        return;
-    }
-    const QString base =
-        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    storePath = QDir(base).filePath(
-        QStringLiteral("outbox/") + identity + QStringLiteral(".json"));
-}
-
 void PendingPostService::loadStore()
 {
-    if (!backend || storePath.isEmpty()) {
+    if (!backend || !storePath.isEmpty())
         return;
-    }
+    const auto fileName = DraftStore::accountFileName(storage);
+    if (fileName.isEmpty())
+        return;
+    const QString base =
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
 
-    QFile file(storePath);
+    // Enable writes only once we know a new post cannot overwrite unread
+    // records, including an outbox just migrated from the old namespace.
+    QFile file(QDir(base).filePath(QStringLiteral("outbox/") + fileName));
     if (!file.exists()) {
+        storePath = file.fileName();
         return;
     }
     if (!file.open(QIODevice::ReadOnly)) {
@@ -1329,9 +1300,10 @@ void PendingPostService::loadStore()
     }
     const QJsonObject root = document.object();
     const int version = root.value(QStringLiteral("version")).toInt();
-    if (version != 1 && version != 2) {
+    if ((version != 1 && version != 2) || !root.value(QStringLiteral("posts")).isArray()) {
         return;
     }
+    storePath = file.fileName();
 
     // Read the durable backlog immediately, even before the draft key
     // arrives, so a newly enqueued post cannot overwrite old unsent intent.
