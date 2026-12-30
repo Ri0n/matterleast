@@ -1,6 +1,4 @@
 #include "LongListWidget.h"
-#include <QScreen>
-#include <QWindow>
 
 #include <algorithm>
 #include <climits>
@@ -15,6 +13,9 @@
 #include <QPalette>
 #include <QResizeEvent>
 #include <QScrollBar>
+#include <QScrollEvent>
+#include <QScrollPrepareEvent>
+#include <QScroller>
 #include <QSignalBlocker>
 #include <QWheelEvent>
 
@@ -49,6 +50,7 @@ LongListWidget::LongListWidget(QWidget* parent)
     setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     setFocusPolicy(Qt::StrongFocus);
     viewport()->setAutoFillBackground(true);
+    setSmoothScrollingEnabled(true);
 
     scrollIdle.setSingleShot(true);
     scrollIdle.setInterval(200);
@@ -83,13 +85,11 @@ LongListWidget::LongListWidget(QWidget* parent)
     });
 
     // Apply relative increments so a layout correction during a fling is retained.
-    momentumAnimation.setTimerType(Qt::PreciseTimer);
-    connect(&momentumAnimation, &QTimer::timeout, this, [this] {
-        lastMomentumFrame = ScrollMomentum::nowMs();
-        const auto elapsed = lastMomentumFrame - momentumStart;
-        const int step = momentum.advance(double(elapsed) / ScrollMomentum::DurationMs, lastMomentumFrame);
-        if (elapsed >= ScrollMomentum::DurationMs)
-            momentumAnimation.stop();
+    momentumAnimation.setDuration(ScrollMomentum::DurationMs);
+    momentumAnimation.setStartValue(0.0);
+    momentumAnimation.setEndValue(1.0);
+    connect(&momentumAnimation, &QVariantAnimation::valueChanged, this, [this](const QVariant& progress) {
+        const int step = momentum.advance(progress.toDouble());
         if (!step) return;
         auto* bar = verticalScrollBar();
         noteScrollDirection(step);
@@ -306,7 +306,7 @@ void LongListWidget::removeItems(int first, int count)
 
     cancelResizeRetention();
     if (count == core.size()) {
-        momentumAnimation.stop();
+        stopScrollAnimation();
         momentum = {};
         timedRange = {};
     }
@@ -1246,7 +1246,18 @@ void LongListWidget::setSmoothScrollingEnabled(bool enabled)
 {
     if (smoothScrolling == enabled) return;
     smoothScrolling = enabled;
-    if (!enabled) stopScrollAnimation();
+    if (!enabled) {
+        stopScrollAnimation();
+        QScroller::ungrabGesture(viewport());
+        return;
+    }
+    // Leave mouse drags available for text selection.
+    QScroller::grabGesture(viewport(), QScroller::TouchGesture);
+    auto* scroller = QScroller::scroller(viewport());
+    auto properties = scroller->scrollerProperties();
+    properties.setScrollMetric(QScrollerProperties::VerticalOvershootPolicy,
+                               QVariant::fromValue(QScrollerProperties::OvershootAlwaysOff));
+    scroller->setScrollerProperties(properties);
 }
 
 void LongListWidget::animateScrollStep(int delta)
@@ -1261,6 +1272,7 @@ void LongListWidget::animateScrollStep(int delta)
         if (delta) emit userScrollStep(delta > 0 ? 1 : -1);
         return;
     }
+    QScroller::scroller(viewport())->stop();
     const auto previous = scrollPlan();
     noteUserScrollStarted(true);
     auto* bar = verticalScrollBar();
@@ -1268,16 +1280,11 @@ void LongListWidget::animateScrollStep(int delta)
         const auto next = scrollPlan();
         if (next.screens > 1 && (next.direction != previous.direction || next.screens > previous.screens))
             scheduleSync(RequestReason::Scroll);
-        // Rebase accumulated travel at the last frame. Restarting the timer
-        // or its time origin on every notch can starve a continuous wheel.
-        if (!momentumAnimation.isActive()) {
-            auto* handle = window()->windowHandle();
-            auto* display = handle ? handle->screen() : nullptr;
-            const qreal hz = display ? display->refreshRate() : 0;
-            lastMomentumFrame = ScrollMomentum::nowMs();
-            momentumAnimation.start(qMax(1, qRound(1000.0 / (hz > 1 ? hz : 60.0))));
-        }
-        momentumStart = lastMomentumFrame;
+        // Keep Qt's animation clock running even when pulses arrive faster than frames.
+        if (momentumAnimation.state() == QAbstractAnimation::Running)
+            momentumAnimation.setCurrentTime(0);
+        else
+            momentumAnimation.start();
     } else if (delta) {
         // Outward input at an unmoving boundary is a demand, not a change
         // of the geometric anchor or an active fling.
@@ -1290,7 +1297,7 @@ int LongListWidget::adjacentBottomIndex(int direction) const
 {
     // A burst of key presses steps from the pending bottom, even before the first frame.
     const auto* bar = verticalScrollBar();
-    const int carry = steppingRows && momentumAnimation.isActive() ? momentum.pendingDelta() : 0;
+    const int carry = steppingRows && momentumAnimation.state() == QAbstractAnimation::Running ? momentum.pendingDelta() : 0;
     const auto value = qBound(qint64(bar->minimum()), qint64(bar->value()) + carry, qint64(bar->maximum()));
     const auto offset = contentOffsetForScrollValue(int(value));
     const int last = core.visibleRange(offset, viewport()->height()).last;
@@ -1351,9 +1358,54 @@ bool preciseWheelDelta(const QWheelEvent& event)
 }
 }
 
+void LongListWidget::applyPixelScroll(int delta)
+{
+    const auto now = ScrollMomentum::nowMs();
+    const auto elapsed = now - lastPixelTime;
+    lastPixelTime = now;
+    noteScrollDirection(delta);
+    momentum.observe(1000.0 * delta / (elapsed > 0 && elapsed < 100 ? elapsed : 16), 0, now);
+    userScrollApplying = true;
+    verticalScrollBar()->setValue(verticalScrollBar()->value() + delta);
+    userScrollApplying = false;
+    emit userScrollStep(delta > 0 ? 1 : -1);
+}
+
+bool LongListWidget::viewportEvent(QEvent* event)
+{
+    if (event->type() == QEvent::ScrollPrepare) {
+        const bool handled = QAbstractScrollArea::viewportEvent(event);
+        lastTouchPosition = qRound(static_cast<QScrollPrepareEvent*>(event)->contentPos().y());
+        return handled;
+    }
+    if (event->type() == QEvent::Scroll) {
+        auto* scroll = static_cast<QScrollEvent*>(event);
+        if (scroll->scrollState() == QScrollEvent::ScrollStarted) {
+            clearSeek();
+            momentumAnimation.stop();
+            momentum.stop();
+            lastPixelTime = 0;
+            noteUserScrollStarted(true);
+        }
+        // History may have been prepended since Qt prepared this gesture.
+        const int position = qRound(scroll->contentPos().y());
+        const int delta = position - lastTouchPosition;
+        lastTouchPosition = position;
+        if (delta) applyPixelScroll(delta);
+        event->accept();
+        return true;
+    }
+    return QAbstractScrollArea::viewportEvent(event);
+}
+
 void LongListWidget::wheelEvent(QWheelEvent* event)
 {
     clearSeek();
+    if (event->phase() == Qt::ScrollBegin) {
+        stopScrollAnimation();
+        lastPixelTime = 0;
+        wheelRemainder = 0;
+    }
     const bool normalize = normalizeWheelNotches();
     const bool precise = normalize ? preciseWheelDelta(*event) : !event->pixelDelta().isNull();
     int delta = 0;
@@ -1383,15 +1435,7 @@ void LongListWidget::wheelEvent(QWheelEvent* event)
             return;
         }
         noteUserScrollStarted();
-        const auto now = ScrollMomentum::nowMs();
-        const auto elapsed = now - lastPixelTime;
-        lastPixelTime = now;
-        noteScrollDirection(-delta);
-        momentum.observe(-1000.0 * delta / (elapsed > 0 && elapsed < 100 ? elapsed : 16), 0, now);
-        userScrollApplying = true;
-        verticalScrollBar()->setValue(verticalScrollBar()->value() - delta);
-        userScrollApplying = false;
-        emit userScrollStep(delta < 0 ? 1 : -1);
+        applyPixelScroll(-delta);
         event->accept();
         return;
     }
@@ -1837,6 +1881,8 @@ void LongListWidget::noteScrollDirection(int delta)
 
 void LongListWidget::stopScrollAnimation()
 {
+    if (QScroller::hasScroller(viewport()))
+        QScroller::scroller(viewport())->stop();
     cancelResizeRetention();
     readingUpwards = false;
     scrollIdle.stop();

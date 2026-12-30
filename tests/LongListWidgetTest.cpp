@@ -6,6 +6,7 @@
 
 #include <QEvent>
 #include <QScrollBar>
+#include <QScroller>
 #include <QKeyEvent>
 #include <QWheelEvent>
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
@@ -396,6 +397,29 @@ private slots:
         settleEvents();
         QCOMPARE(list.itemWidget(50)->y(), top);
         QCOMPARE(list.itemWidget(52)->y(), y + 30);
+    }
+
+    void touchFlickStopsOnNavigation()
+    {
+        TestLongListWidget list;
+        list.resize(460, 320);
+        list.setDefaultItemHeight(80);
+        list.setItemCount(100);
+        list.setRangeAvailable(0, 99);
+        list.show();
+        list.scrollToEnd();
+        settleEvents();
+        auto* bar = list.verticalScrollBar();
+        auto* scroller = QScroller::scroller(list.viewport());
+        const int bottom = bar->value();
+        scroller->handleInput(QScroller::InputPress, QPointF(100, 30), 100);
+        scroller->handleInput(QScroller::InputMove, QPointF(100, 80), 130);
+        scroller->handleInput(QScroller::InputMove, QPointF(100, 150), 160);
+        scroller->handleInput(QScroller::InputRelease, QPointF(100, 200), 180);
+        QTRY_VERIFY(bar->value() < bottom);
+        list.scrollToEnd();
+        QCOMPARE(scroller->state(), QScroller::Inactive);
+        QCOMPARE(bar->value(), bar->maximum());
     }
 
     void pageKeysShareWheelMomentum()
