@@ -9202,6 +9202,26 @@ Retry download</source>
 <context>
     <name>Mattermost::UserProfileDialog</name>
     <message>
+        <source>Link domain login…</source>
+        <translation>Привязать доменный логин…</translation>
+    </message>
+    <message>
+        <source>Active Directory</source>
+        <translation>Active Directory</translation>
+    </message>
+    <message>
+        <source>If the automatic match is missing or incorrect, enter this person's Active Directory login without the domain. MatterLeast will use it to look up their name and profile for this session only. Their Mattermost account stays unchanged.</source>
+        <translation>Если автоматический поиск не нашёл сотрудника или показал другого человека, введите логин сотрудника в Active Directory без домена. MatterLeast будет использовать его для поиска имени и данных профиля только до конца текущего сеанса. Учётная запись Mattermost не изменится.</translation>
+    </message>
+    <message>
+        <source>Domain login (leave blank to restore automatic matching)</source>
+        <translation>Доменный логин (оставьте поле пустым, чтобы вернуть автоматический поиск)</translation>
+    </message>
+    <message>
+        <source>Enter a valid login without a domain prefix.</source>
+        <translation>Введите корректный логин без домена.</translation>
+    </message>
+    <message>
         <location filename="../sources/info-dialogs/UserProfileDialog.cpp" line="119"/>
         <source>Starting…</source>
         <translation>Запуск…</translation>

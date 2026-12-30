@@ -8894,6 +8894,26 @@ Retry download</source>
 <context>
     <name>Mattermost::UserProfileDialog</name>
     <message>
+        <source>Link domain login…</source>
+        <translation>Link domain login…</translation>
+    </message>
+    <message>
+        <source>Active Directory</source>
+        <translation>Active Directory</translation>
+    </message>
+    <message>
+        <source>If the automatic match is missing or incorrect, enter this person's Active Directory login without the domain. MatterLeast will use it to look up their name and profile for this session only. Their Mattermost account stays unchanged.</source>
+        <translation>If the automatic match is missing or incorrect, enter this person's Active Directory login without the domain. MatterLeast will use it to look up their name and profile for this session only. Their Mattermost account stays unchanged.</translation>
+    </message>
+    <message>
+        <source>Domain login (leave blank to restore automatic matching)</source>
+        <translation>Domain login (leave blank to restore automatic matching)</translation>
+    </message>
+    <message>
+        <source>Enter a valid login without a domain prefix.</source>
+        <translation>Enter a valid login without a domain prefix.</translation>
+    </message>
+    <message>
         <location filename="../sources/info-dialogs/UserProfileDialog.cpp" line="119"/>
         <source>Starting…</source>
         <translation type="unfinished"></translation>

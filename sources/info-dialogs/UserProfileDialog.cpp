@@ -24,17 +24,16 @@
 #include "backend/Account.h"
 #include "ui_UserProfileDialog.h"
 
-
+#include <QAction>
+#include <QApplication>
 #include <QDialogButtonBox>
-#include <QInputDialog>
-#include <QLineEdit>
-#include <QMessageBox>
-#include "backend/DirectoryPolicy.h"
 #include <QEvent>
 #include <QLayoutItem>
+#include <QLineEdit>
 #include <QPixmap>
 #include <QPushButton>
 #include <QTimer>
+#include <QVBoxLayout>
 
 #include "backend/types/BackendUser.h"
 #include "ui/UserStatusEmoji.h"
@@ -121,25 +120,58 @@ UserProfileDialog::UserProfileDialog(Account* account,
     connect(ui->messageButton, &QPushButton::clicked, this, &UserProfileDialog::startDirectMessage);
     model.open(*account, user.id);
 #ifdef MATTERLEAST_HAS_DIRECTORY
-    if (auto* directory = ActiveDirectory::get(account->backend())) {
-        auto* link = new QPushButton(tr("Link domain login…"), this);
-        ui->profileLayout->addWidget(link, 0, Qt::AlignRight);
-        connect(link, &QPushButton::clicked, directory, [this, directory] {
+    if (auto* directory = ActiveDirectory::forSession(account->backend())) {
+        auto* link = new QAction(tr("Link domain login…"), this);
+        link->setObjectName(QStringLiteral("linkDomainLogin"));
+        addAction(link);
+        setContextMenuPolicy(Qt::ActionsContextMenu);
+        connect(link, &QAction::triggered, directory, [this, directory] {
             const auto* person = model.user();
-            if (!person) return;
-            QPointer<ActiveDirectory> guard(directory);
-            bool ok = false;
-            const auto login = QInputDialog::getText(this, tr("Active Directory"),
-                tr("Exact domain login for this session. Leave empty to reset."),
-                QLineEdit::Normal, directory->manualLogin(person->id), &ok).trimmed();
-            if (!ok || !guard || !model.user()) return;
-            if (!login.isEmpty() && !DirectoryPolicy::validLogin(login)) {
-                QMessageBox::warning(this, tr("Active Directory"), tr("Enter a login without a domain prefix."));
-                return;
-            }
-            guard->setLogin(*model.user(), login);
+            if (!person || !directory->enabled()) return;
+
+            auto* editor = new QDialog(this);
+            editor->setAttribute(Qt::WA_DeleteOnClose);
+            editor->setWindowTitle(tr("Active Directory"));
+            auto* layout = new QVBoxLayout(editor);
+            auto* help = new QLabel(tr("If the automatic match is missing or incorrect, enter this person's "
+                                       "Active Directory login without the domain. MatterLeast will use it "
+                                       "to look up their name and profile for this session only. "
+                                       "Their Mattermost account stays unchanged."), editor);
+            help->setWordWrap(true);
+            layout->addWidget(help);
+            auto* label = new QLabel(tr("Domain login (leave blank to restore automatic matching)"), editor);
+            label->setWordWrap(true);
+            layout->addWidget(label);
+            auto* input = new QLineEdit(directory->manualLogin(person->id), editor);
+            label->setBuddy(input);
+            layout->addWidget(input);
+            auto* error = new QLabel(tr("Enter a valid login without a domain prefix."), editor);
+            error->setWordWrap(true);
+            error->hide();
+            layout->addWidget(error);
+            auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, editor);
+            layout->addWidget(buttons);
+            connect(input, &QLineEdit::textChanged, editor, [buttons, error](const QString& text) {
+                const auto login = text.trimmed();
+                const bool valid = login.isEmpty() || DirectoryPolicy::validLogin(login);
+                buttons->button(QDialogButtonBox::Ok)->setEnabled(valid);
+                error->setVisible(!valid);
+            });
+            connect(buttons, &QDialogButtonBox::accepted, editor, &QDialog::accept);
+            connect(buttons, &QDialogButtonBox::rejected, editor, &QDialog::reject);
+            connect(directory, &QObject::destroyed, editor, &QDialog::reject);
+            connect(directory, &ActiveDirectory::changed, editor, [directory, editor] {
+                if (!directory->enabled()) editor->reject();
+            });
+            connect(editor, &QDialog::accepted, directory, [this, directory, input, id = person->id] {
+                const auto* current = model.user();
+                if (!current || current->id != id) return;
+                directory->setLogin(*current, input->text().trimmed());
+            });
+            input->selectAll();
+            editor->open();
         });
-        connect(directory, &QObject::destroyed, link, &QWidget::hide);
+        connect(directory, &QObject::destroyed, link, &QObject::deleteLater);
         const auto refresh = [this, directory, link] {
             const auto* person = model.user();
             if (person) renderProfile(*person);
@@ -279,10 +311,19 @@ bool UserProfileDialog::event(QEvent* event)
 {
     if (event && event->type() == QEvent::WindowDeactivate
         && isVisible() && !isModal()) {
-        // Closing from inside WindowDeactivate can destroy a delete-on-close
-        // instance while Qt is still dispatching this event. Queue the close to
-        // the next event-loop turn; visually it is still an immediate dismissal.
-        QTimer::singleShot(0, this, &QWidget::close);
+        // The child may open after deactivation or close before the queued
+        // dismissal runs. Check ownership at both points.
+        const auto ownsActiveWindow = [this] {
+            const auto* modal = QApplication::activeModalWidget();
+            const auto* popup = QApplication::activePopupWidget();
+            return (modal && modal->parentWidget() == this)
+                || (popup && popup->parentWidget() == this);
+        };
+        if (!ownsActiveWindow()) {
+            QTimer::singleShot(0, this, [this, ownsActiveWindow] {
+                if (!ownsActiveWindow()) close();
+            });
+        }
     }
     return QDialog::event(event);
 }
