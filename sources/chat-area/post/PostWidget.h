@@ -302,6 +302,8 @@ private:
     void connectReactionActions();
     void ensureEngagementRow();
     void updateEngagementRow();
+    int inlineEngagementGap() const;
+    int inlineEngagementWidth() const;
     void updateEngagementRowMetrics();
     void connectMessageLinks(MessageContentWidget* content);
     void refreshMentionLinks();

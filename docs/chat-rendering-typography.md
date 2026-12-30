@@ -323,3 +323,14 @@ Message browsers use a temporary selection over the contiguous anchor so
 hover does not alter the message document, user selection or drag behavior.
 Compact starters use the equivalent paint selection. Header labels override
 Qt's default HTML anchor underline when displaying the exported text.
+
+## Desktop reaction rows
+
+Measure the full thread summary, font-relative gap and unwrapped reactions
+against the post content width. On overflow use the same order as the explicit
+stacked setting, with wrapping reactions above the thread. Preserve the inline
+width hint so a short bubble can return to one row when space becomes available.
+The reaction list publishes its minimum height at the actual allocated width.
+Keep its flow layout's height-for-width probe local. Propagating it through
+an ignored-width bubble can reserve a line per chip in the timeline and
+stretch unrelated attachment rows.

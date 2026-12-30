@@ -549,6 +549,45 @@ private slots:
         QVERIFY(time->isHidden());
         QVERIFY(dot->isHidden());
         QCOMPARE(row->itemAt(2)->widget(), chip);
+
+        auto* theme = MLOptions::instance()->optionObject<QString>(
+            CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT));
+        const auto previousTheme = theme->value();
+        const auto restoreTheme = qScopeGuard([&] { theme->setValue(previousTheme); });
+        theme->setValue(QStringLiteral("bubble"));
+        for (const auto* name : {"heart", "smile", "fire", "wave", "rocket", "tada", "star"})
+            root->addReaction(QStringLiteral("user-a"), QString::fromLatin1(name));
+
+        PostWidget bubble(account, *root, nullptr, &area);
+        auto* list = bubble.findChild<PostReactionList*>();
+        auto* bubbleThread = bubble.findChild<ThreadSummaryWidget*>();
+        QVERIFY(list && bubbleThread);
+        bubble.resize(1000, 400);
+        bubble.show();
+        QApplication::processEvents();
+        QTRY_VERIFY(bubbleThread->geometry().right() < list->x());
+        // Other post content can finish measuring asynchronously after show.
+        // Compare the exact height of the row that owns both controls.
+        auto* engagement = list->parentWidget();
+        QCOMPARE(engagement, bubbleThread->parentWidget());
+        const int inlineHeight = engagement->sizeHint().height();
+        const int singleRow = list->sizeHint().height();
+        bubble.resize(320, 400);
+        QTRY_VERIFY(list->minimumHeight() > singleRow);
+        QTRY_VERIFY(list->geometry().bottom() < bubbleThread->y());
+        QCOMPARE(list->x(), bubbleThread->x());
+        QCOMPARE(static_cast<QWidget*>(bubbleThread)->layout()->itemAt(0)->widget(), bubbleThread->openThreadControl());
+        QCOMPARE(list->minimumHeight(), list->layout()->heightForWidth(list->width()));
+        QTRY_VERIFY(engagement->sizeHint().height() >= list->minimumHeight() + bubbleThread->height());
+        const int narrowHeight = bubble.sizeHint().height();
+
+        bubble.resize(1000, 400);
+        QTRY_COMPARE(list->minimumHeight(), singleRow);
+        QTRY_VERIFY(bubbleThread->geometry().right() < list->x());
+        QTRY_COMPARE(engagement->sizeHint().height(), inlineHeight);
+        QTRY_VERIFY(bubble.sizeHint().height() < narrowHeight);
+        // The timeline must not reserve one line per chip at zero probe width.
+        QVERIFY(narrowHeight - bubble.sizeHint().height() < list->layout()->heightForWidth(0));
     }
 
     void floatingToolbarStaysVisibleWhenPointerReturnsToItsPost()

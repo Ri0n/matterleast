@@ -145,6 +145,16 @@ Q_LOGGING_CATEGORY(bubbleGeometryLog, "mattermost.chat.bubble", QtWarningMsg)
 
 
 namespace {
+// A bubble's ignored horizontal size policy can make Qt probe a zero-width
+// post for sizeHint(), charging one line per reaction. PostReactionList
+// already publishes the wrapped minimum height at its actual width.
+class EngagementLayout final : public QHBoxLayout
+{
+public:
+    using QHBoxLayout::QHBoxLayout;
+    bool hasHeightForWidth() const override { return false; }
+};
+
 QString savedPostIconPath(bool saved)
 {
     return saved ? QStringLiteral(":/icons/bookmark-filled") : QStringLiteral(":/icons/bookmark");
@@ -942,6 +952,14 @@ bool PostWidget::eventFilter(QObject* watched, QEvent* event)
         if (event->type() == QEvent::Resize || event->type() == QEvent::LayoutRequest)
             scheduleBubbleFooter();
     }
+    if (watched == engagementRow_ && event && presentationActive()
+        && (event->type() == QEvent::Show || event->type() == QEvent::Resize
+            || event->type() == QEvent::LayoutRequest)) {
+        const auto previous = engagementLayout_->direction();
+        updateEngagementRowMetrics();
+        if (previous != engagementLayout_->direction())
+            QTimer::singleShot(0, this, &PostWidget::dimensionsChanged);
+    }
     if (scheduledActions_ && watched == ui->time && event
         && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonRelease
             || event->type() == QEvent::MouseButtonDblClick)) {
@@ -1313,6 +1331,9 @@ void PostWidget::updateBubbleWidth()
     }
     if (attachments && !attachments->isHidden())
         natural = std::max(natural, attachments->bubbleWidthHint(std::max(1, limit - horizontalPadding)));
+    // Keep the inline width reachable when a previously narrow bubble grows.
+    if (threadSummary && reactions && !MLOptions::instance()->value<bool>(CHAT_STACK_REACTIONS, false))
+        natural = std::max(natural, inlineEngagementWidth());
     natural += horizontalPadding;
     // Rich cards are not ordinary prose. Give them the full font-relative
     // reading width, including bot cards installed outside messageContent.
@@ -3494,30 +3515,41 @@ void PostWidget::ensureEngagementRow()
 
     engagementRow_ = new QWidget(this);
     engagementRow_->setObjectName(QStringLiteral("postEngagementRow"));
-    engagementRow_->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
+    engagementRow_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
 
-    engagementLayout_ = new QHBoxLayout(engagementRow_);
+    engagementLayout_ = new EngagementLayout(engagementRow_);
+    engagementRow_->installEventFilter(this);
     engagementLayout_->setContentsMargins(0, 0, 0, 0);
     engagementLayout_->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     updateEngagementRowMetrics();
 
-    ui->verticalLayout->addWidget(engagementRow_, 0, Qt::AlignLeft);
+    ui->verticalLayout->addWidget(engagementRow_);
+}
+
+int PostWidget::inlineEngagementGap() const
+{
+    return qMax(1, qRound(QFontMetrics(chatFont_).height() * 1.5));
+}
+
+int PostWidget::inlineEngagementWidth() const
+{
+    return threadSummary->sizeHint().width() + inlineEngagementGap() + reactions->sizeHint().width();
 }
 
 void PostWidget::updateEngagementRowMetrics()
 {
-    if (!engagementLayout_) {
+    if (!engagementLayout_)
         return;
-    }
 
-    // Keep the separation proportional to the chat typography instead of using
-    // a device-pixel constant. 1.5 em leaves the two affordance groups visually
-    // distinct without turning them back into separate rows.
-    const int gap = qMax(
-        1, qRound(QFontMetrics(chatFont_).height() * 1.5));
-    const bool stacked = MLOptions::instance()->value<bool>(CHAT_STACK_REACTIONS, false);
-    engagementLayout_->setDirection(stacked ? QBoxLayout::BottomToTop : QBoxLayout::LeftToRight);
-    engagementLayout_->setSpacing(stacked ? 4 : gap);
+    const bool stacked = MLOptions::instance()->value<bool>(CHAT_STACK_REACTIONS, false)
+        || (threadSummary && reactions && engagementRow_->isVisible()
+            && inlineEngagementWidth() > engagementRow_->width());
+    const auto direction = stacked ? QBoxLayout::BottomToTop : QBoxLayout::LeftToRight;
+    if (engagementLayout_->direction() != direction)
+        engagementLayout_->setDirection(direction);
+    const int spacing = stacked ? 4 : inlineEngagementGap();
+    if (engagementLayout_->spacing() != spacing)
+        engagementLayout_->setSpacing(spacing);
     if (threadSummary)
         threadSummary->setReplyChipFirst(stacked);
 }
