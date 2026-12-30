@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-#include <functional>
 #include <memory>
 #include <QHash>
 #include <QObject>
@@ -36,12 +35,9 @@ public:
         friend class AttachmentDownloadIndex;
         explicit Reservation(const QString& root);
         QPointer<AttachmentDownloadIndex> owner;
-        bool needsRecovery = false;
     };
     QString lookup(const QString& scopeKey, const QString& fileId, qint64 expectedSize,
                    const QString& preferredPath = {});
-    // Only a pending restart verification consumes the callback.
-    bool awaitRecovery(const QString& scopeKey, const QString& fileId, std::function<void()> ready);
     // Explicit exports are indexed but never subject to managed storage limits.
     bool recordExport(const QString& scopeKey, const QString& fileId, const QString& path);
     QSharedPointer<Reservation> reserve(const QString& directory, const QString& name,
@@ -94,7 +90,6 @@ private:
     QString connectionName;
     QSqlDatabase database;
     QHash<QString, qint64> reservations;
-    QHash<QPair<QString, QString>, QVector<std::function<void()>>> recoveryWaiters;
     qint64 providerFence = 0;
     std::unique_ptr<QLockFile> writerLock;
     bool stagingRecovered = false;

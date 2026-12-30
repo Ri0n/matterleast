@@ -49,8 +49,8 @@ the index survives restarts and is reusable during subsequent offline periods.
 Local pending upload references remain session-only.
 
 Managed transfers reserve their size and name globally across accounts, with
-a 5120 MiB configurable default budget. Indexed managed files and pending
-publications count towards it. Explicit exports are excluded. The application
+a 5120 MiB configurable default budget. Only indexed managed files count;
+explicit exports are not automatically deleted or counted. The application
 does not automatically delete any files. At the limit, the user can free
 space or Save as. The limit is a managed-download admission budget, not a
 filesystem quota on unrelated files. A process-wide QLockFile writer lease
@@ -70,18 +70,6 @@ account's in-flight transfer; cancelling that transfer cancels all waiters.
 A successful download is independent of row lifetime; logout retires the
 session and drops its incomplete staging data. A completed file is retained
 even if indexing fails (with a visible failure message).
-
-Before renaming the payload, the writer journals the destination, scoped file
-identity, size and streaming digest against the private staging directory.
-Normal staging cleanup retires this receipt. If the process stops between
-rename and index admission, first use of the index starts a single background
-verification pass under the writer lease. A remaining payload rules out
-adoption even when the destination contains identical bytes. Otherwise the
-worker streams SHA-256 and the owner rechecks the path and metadata before
-admission. Open and Download for the same scoped file wait for that result.
-Unreadable files can be retried on a later startup. A different digest
-retires the receipt and leaves the visible file alone. Only the interrupted
-publications need rehashing. No user directory scan or server lookup is needed.
  
 Android MediaStore and SAF identities share the provider_downloads table in
 the same index, scoped to verified account, file ID and destination. On
@@ -117,10 +105,14 @@ stream size and SHA-256 before reuse. An inaccessible or changed document
 falls back to an ordinary local/remote source; it never confers reuse
 authority. Explicit Save as is still an export. On Android 9 only, without a selected tree, external Open retains its
 platform-private temporary fallback.
-Android recovery after publication but before URI admission and the decision
-on optional automatic cleanup remain open in #820. Desktop Settings
-displays indexed usage and a refreshable list with Show in file manager;
-manual deletion through the file manager frees space. The binary card's
+
+If the app stops after saving a file but before recording it in the index,
+the file stays at its destination. A later request can download it again.
+Recheck only reconciles known URIs and never infers ownership from filenames
+or sizes.
+
+Desktop Settings displays indexed usage and a refreshable list with Show in
+file manager. Manual deletion through the file manager frees space. The binary card's
 context menu offers explicit Save as even when the managed limit is reached.
 The index does not delete external files, and its fingerprint check cannot
 detect an edit that deliberately preserves both length and modification time.

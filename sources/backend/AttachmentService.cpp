@@ -511,17 +511,6 @@ QNetworkReply* AttachmentService::downloadManagedFile(
         return nullptr;
     }
     const QString scopeKey = downloadScope();
-    // The first lookup may have started verification of this very file.
-    // Do not launch a second transfer while its saved copy is being hashed.
-    auto& index = AttachmentDownloadIndex::instance();
-    if (index.awaitRecovery(scopeKey, fileId, [guard = QPointer<AttachmentService>(this),
-            generation = accountGeneration, fileId, expectedSize, completed] {
-            if (!guard || guard->accountGeneration != generation || !completed)
-                return;
-            const auto path = guard->localFilePath(fileId, expectedSize);
-            completed(path, path.isEmpty() ? tr("Could not verify the saved copy. Please retry.") : QString());
-        }))
-        return nullptr;
     if (!backend || scopeKey.isEmpty() || fileId.isEmpty() || isLocalOnlyFileId(fileId)) {
         if (completed) completed({}, tr("Attachment is unavailable"));
         return nullptr;
@@ -533,7 +522,7 @@ QNetworkReply* AttachmentService::downloadManagedFile(
     }
     const int budgetMB = MLOptions::instance()->value<int>(DOWNLOAD_MAX_MB, DOWNLOAD_MAX_MB_DEFAULT);
     QString reservationError;
-    auto reservation = index.reserve(
+    auto reservation = AttachmentDownloadIndex::instance().reserve(
         directory, name, expectedSize, qint64(budgetMB) * 1024 * 1024, reservationError);
     if (!reservation) {
         if (completed) completed({}, reservationError);
