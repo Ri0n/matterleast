@@ -74,6 +74,7 @@
 #include "backend/ThreadFollowService.h"
 #include "application/ThreadFollowModel.h"
 #include "ui/ApplicationAppearance.h"
+#include "ui/HeaderMetrics.h"
 #include "ui/DocumentTabBar.h"
 #include <QProxyStyle>
 #include <QStyleOptionTabWidgetFrame>
@@ -5653,12 +5654,21 @@ private slots:
         const int rightGap = topic->x() + topic->contentsRect().left()
             - separator->x() - separator->contentsRect().right() - 1;
         QVERIFY(qAbs(leftGap - rightGap) <= 1);
-        const int timelineTop = area.chatLog()->y();
+        auto* bookmarks = area.findChild<QWidget*>("channelBookmarkBar");
+        QVERIFY(bookmarks);
+        const int timelineTop = headerToolbarHeight(topic->font());
+        const int fullHeight = conversationHeaderHeight(topic->font());
+        QTRY_COMPARE(area.chatLog()->y(), timelineTop);
+        bookmarks->show();
+        QTRY_COMPARE(bookmarks->y(), timelineTop);
+        QTRY_COMPARE(area.chatLog()->y(), fullHeight);
+        bookmarks->hide();
+        QTRY_COMPARE(area.chatLog()->y(), timelineTop);
 
         area.resize(topic->previewWidth(), 600);
         QTRY_VERIFY(!separator->isVisible());
         QTRY_VERIFY(topic->y() > title->geometry().bottom());
-        QTRY_VERIFY(area.chatLog()->y() > timelineTop);
+        QTRY_COMPARE(area.chatLog()->y(), fullHeight);
         area.resize(wide, 600);
         QTRY_VERIFY(separator->isVisible());
         QTRY_COMPARE(area.chatLog()->y(), timelineTop);

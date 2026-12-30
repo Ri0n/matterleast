@@ -312,6 +312,7 @@ public:
 	bool isThread;
     QLabel* topicSeparator = nullptr;
     bool topicPlacementPending = false;
+    QMargins defaultHeaderMargins;
     bool compactHeader = false;
     QLabel* threadTitleIcon = nullptr;
     QLabel* threadIn = nullptr;

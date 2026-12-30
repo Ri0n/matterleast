@@ -518,6 +518,7 @@ void ChatArea::paintEvent(QPaintEvent* event)
 
 void ChatArea::setupHeaderUi()
 {
+    defaultHeaderMargins = ui->headerLayout->contentsMargins();
     if (isThread) {
         connect(&channel, &BackendChannel::onPostEdited, this, [this](const BackendPost& post) {
             if (post.id == root_id) updateThreadWindowTitle();
@@ -653,16 +654,18 @@ void ChatArea::setupHeaderUi()
 void ChatArea::updateHeaderHeight()
 {
     const auto font = ui->statusLabel->font();
-    const auto margins = ui->headerLayout->contentsMargins();
-    // Keep the same one-row height when the topic is cleared.
-    const int rowHeight = qMax(ui->titlelLayout->sizeHint().height(),
-                               ui->statusLabel->sizeHint().height());
-    const int height = compactHeader
-        ? qMax(headerToolbarHeight(font),
-               rowHeight + margins.top() + margins.bottom())
-        : conversationHeaderHeight(font) - ui->verticalLayout->contentsMargins().top()
-            - ui->verticalLayout->spacing();
-    ui->headerPanel->setFixedHeight(height);
+    // Match the sidebar toolbar and filter rows, including the outer
+    // layout's padding and the gap following each visible row.
+    const int toolbar = headerToolbarHeight(font);
+    const int full = conversationHeaderHeight(font);
+    const int spacing = ui->verticalLayout->spacing();
+    const int top = ui->verticalLayout->contentsMargins().top();
+    const auto& margins = defaultHeaderMargins;
+    ui->headerLayout->setContentsMargins(compactHeader
+        ? QMargins(margins.left(), 0, margins.right(), 0) : margins);
+    ui->headerPanel->setFixedHeight((compactHeader ? toolbar : full) - top - spacing);
+    if (bookmarks_)
+        bookmarks_->setFixedHeight(full - toolbar - spacing);
 }
 
 void ChatArea::updateTopicPlacement()
