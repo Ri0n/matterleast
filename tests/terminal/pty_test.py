@@ -122,7 +122,7 @@ def exercise_client(home, mode):
         return stream.stdout.readline().strip()
 
     def wait(marker, repeat_input=None):
-        repaint = mode == "login" and marker
+        repaint = mode in ("login", "tall") and marker and not repeat_input
         offset = len(transcript)
         deadline = time.monotonic() + 5
         next_input = 0
@@ -139,7 +139,7 @@ def exercise_client(home, mode):
                 if marker and marker in transcript[offset:]:
                     return
             elif repaint and len(transcript) > offset:
-                # Termpaint can skip unchanged cells inside login prompts.
+                # Termpaint can skip unchanged cells inside prompts or help labels.
                 # Ask for a full frame once before timing out on a split marker.
                 repaint = False
                 os.write(master, b"\x0c")
@@ -265,7 +265,7 @@ def exercise_client(home, mode):
                     server.expired = True
                     os.write(master, b":pin\r")
                     assert server.identity.wait(4)
-                    wait(b"again   F3 Channels")
+                    wait(b"Sign in again")
                     os.write(master, b"e")
                     wait(b"Password")
                     server.expired = False

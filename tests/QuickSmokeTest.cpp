@@ -4425,6 +4425,21 @@ ListModel {
                     return;
                 }
             }
+            // Cancel kept the edited address and invalidated the old user.
+            // Verify the new account before exercising its offline sidebar.
+            {
+                Mattermost::Test::FakeMattermostServer server("smoke-user-a");
+                if (!server.listen(QHostAddress::LocalHost)) { app.exit(1); return; }
+                other->login({server.origin(), "smoke-login", {}, "token-a"}, {});
+                if (!waitFor([&] { return other->backend() != nullptr; })
+                    || !runtime.accounts().disconnectAccount(other->id())
+                    || !waitFor([&] { return !other->backend(); })
+                    || !other->record()->hasConnectionIdentity() || !other->storage()->loginUser) {
+                    qWarning("Sidebar smoke: failed to prepare verified offline account");
+                    app.exit(1);
+                    return;
+                }
+            }
             other->storage()->addTeam(QJsonObject{{"id", "same-team"}, {"name", "team"}, {"display_name", "Team A"}});
             // Use a real account catalog so subsequent refreshes can revoke
             // one of the recent conversations while the view is scrolled.
@@ -4436,10 +4451,6 @@ ListModel {
                     {"last_post_at", i == 0 ? 10000 : 0}});
             }
             storage.reconcileOwnChannels(scrollCatalog);
-            // Group channel admission requires the owning account's self
-            // profile, including when the fixture has no live transport.
-            if (!other->storage()->loginUser)
-                other->storage()->addUser(QJsonObject{{"id", "smoke-user-a"}, {"username", "smoke-user-a"}}, true);
             other->storage()->addGroupChannel(QJsonObject{{"id", "scroll-smoke-a"}, {"type", "G"},
                 {"name", "scroll-smoke-a"}, {"display_name", "smoke-user, scroll-smoke-a"}});
             auto* statusPeer = storage.addUser({{"id", "status-peer"}, {"username", "status-peer"}});
