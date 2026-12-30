@@ -61,6 +61,21 @@ const char* stateName(AccountConnectionState state)
 }
 constexpr qint64 MaxSidebarCacheBytes = 8 * 1024 * 1024;
 
+QString defaultAccountName(const QString& server, const QString& user)
+{
+    return QUrl(server).host() + QStringLiteral(" — ") + user;
+}
+
+// A provisional label can contain an email or a differently cased login.
+// Prefer the returned username once available, preserving any custom label.
+QString savedAccountName(const WorkspaceLayout::Account* previous)
+{
+    if (!previous || (!previous->hasConnectionIdentity() && previous->hasPendingConfiguration()
+        && previous->name == defaultAccountName(previous->connectionServer(), previous->connectionLogin())))
+        return {};
+    return previous->name;
+}
+
 QString sidebarCachePath(const QString& accountId)
 {
     const auto root = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
@@ -606,8 +621,9 @@ bool Account::saveConfiguration(const QString& server, const QString& login,
         || _manager._retirements.contains(id()))
         return false;
     const auto* previous = record();
-    const auto label = !name.trimmed().isEmpty() ? name
-        : previous ? previous->name : QUrl(server).host() + QStringLiteral(" — ") + login;
+    auto label = name.trimmed().isEmpty() ? savedAccountName(previous) : name;
+    if (label.isEmpty())
+        label = defaultAccountName(server, login);
     if (previous && previous->hasPendingConfiguration() && previous->connectionServer() == server
         && previous->connectionLogin() == login && previous->name == label
         && previous->connectionMirrors() == mirrors)
@@ -1028,9 +1044,9 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
     const QString previousLogin = previous ? previous->loginName : QString();
     const QString previousViewId = _manager.layout().activeViewId;
     if (displayName.isEmpty() && previous && previous->hasPendingConfiguration())
-        displayName = previous->name;
+        displayName = savedAccountName(previous);
     if (displayName.isEmpty())
-        displayName = QUrl(server).host() + QStringLiteral(" — ") + session->getLoginUser().username;
+        displayName = defaultAccountName(server, session->getLoginUser().username);
     if (!_manager.confirmIdentity(this, server, userId, loginName, displayName, allowServerChange, mirrors))
         return false;
 

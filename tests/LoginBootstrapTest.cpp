@@ -187,7 +187,10 @@ private slots:
         QVERIFY(isFirstRunActive(stack));
         auto* login = stack.findChild<LoginDialog*>();
         QVERIFY(login);
-        login->findChild<QLineEdit*>("domain_lineEdit")->setText("https://server-a.invalid");
+        LoginHttpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        login->findChild<QLineEdit*>("domain_lineEdit")->setText(
+            QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         login->findChild<QLineEdit*>("username_lineEdit")->setText("user-a");
         login->findChild<QLineEdit*>("password_lineEdit")->setText("sample-secret");
         login->findChild<QPushButton*>("saveWithoutLogin")->click();
@@ -252,8 +255,8 @@ private slots:
         QVERIFY(!pending->record()->hasConnectionIdentity());
         QVERIFY(!pending->lastLoginFailure().summary.isEmpty());
         QCOMPARE(login->findChild<QLabel*>("error_label")->text(), pending->lastLoginFailure().summary);
-        const auto row = manager.workspaceTreeModel()->index(0, 0);
-        QVERIFY(row.data(Qt::ToolTipRole).toString().contains(pending->lastLoginFailure().summary));
+        const auto serverIndex = manager.workspaceTreeModel()->index(0, 0);
+        QVERIFY(serverIndex.data(Qt::ToolTipRole).toString().contains(pending->lastLoginFailure().summary));
         QVERIFY(!manager.layout().toJson().contains(password->text().toUtf8()));
         QVERIFY(login->isVisible());
         QCOMPARE(password->text(), QStringLiteral("test-password"));
@@ -948,6 +951,7 @@ private slots:
         QVERIFY(authenticated);
         QCOMPARE(replacement.identityRequests, 1);
         QCOMPARE(account->record()->loginName, credentials.username);
+        QCOMPARE(account->record()->name, QStringLiteral("127.0.0.1 — test-user"));
         QVERIFY(account->backend()->loggedIn());
     }
 

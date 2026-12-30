@@ -8,6 +8,7 @@
 #include <QPushButton>
 #include <QAbstractButton>
 #include <QTabWidget>
+#include <QTcpServer>
 #include <QSystemTrayIcon>
 #include <QTreeView>
 
@@ -99,7 +100,9 @@ private slots:
         save->click();
         QVERIFY(accounts.empty());
         QVERIFY(dialog.isVisible());
-        const QString endpoint = QStringLiteral("https://server-a.invalid/base");
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const auto endpoint = QStringLiteral("http://127.0.0.1:%1/base").arg(server.serverPort());
         dialog.findChild<QLineEdit*>("domain_lineEdit")->setText(endpoint);
         dialog.findChild<QLineEdit*>("serverDisplayName")->setText("Server A");
         dialog.findChild<QLineEdit*>("username_lineEdit")->setText("user-a");
@@ -168,9 +171,11 @@ private slots:
 
     void addingServerSubmitsCredentialsWithoutOwningBackend()
     {
-        // No Backend instance exists when opening the first-run dialog.
-        auto* dialog = new LoginDialog(nullptr,
-            QStringLiteral("https://chat.example.org"), QString());
+        // Keep the dialog's optional login-method probe on loopback too.
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const auto endpoint = QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort());
+        auto* dialog = new LoginDialog(nullptr, endpoint, QString());
         QSignalSpy accepted(dialog, &QDialog::accepted);
         auto* login = dialog->findChild<QLineEdit*>(
             QStringLiteral("username_lineEdit"));
