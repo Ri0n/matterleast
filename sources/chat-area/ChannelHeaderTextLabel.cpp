@@ -412,7 +412,7 @@ bool ChannelHeaderTextLabel::isOverflowing() const
         return false;
     }
 
-    if (inlineTitle || sourceText.contains(QLatin1Char('\n'))) {
+    if (QStringView(sourceText).trimmed().contains(QLatin1Char('\n'))) {
         return true;
     }
 

@@ -72,6 +72,7 @@ private slots:
     void collapsedLabelClearsTooltipOnLeaveAndTextChange();
     void nativeWidthExpandsOnlyWhenTextDoesNotFit();
     void nativeWidthIncludesLabelMarginsAndIndent();
+    void inlineSingleLineDoesNotOpenPopover();
     void inlinePreviewKeepsFullTopicBelowTitle();
     void newlineExpandsEvenWhenTextFits();
     void replacingLongTopicWithShortTopicUpdatesOverflow();
@@ -630,6 +631,23 @@ void ChannelHeaderTextLabelTest::nativeWidthIncludesLabelMarginsAndIndent()
     QVERIFY(showPopover(label));
     QVERIFY(host.findChild<QScrollArea*>(
         QStringLiteral("channelHeaderTextPopover")));
+}
+
+void ChannelHeaderTextLabelTest::inlineSingleLineDoesNotOpenPopover()
+{
+    QWidget host;
+    host.resize(900, 400);
+    QLabel title(QStringLiteral("Channel A"), &host);
+    ChannelHeaderTextLabel label(&host);
+    label.setInlineTitle(&title);
+    host.show();
+
+    for (const auto& suffix : {QString(), QStringLiteral("\r\n  ")}) {
+        label.setText(QStringLiteral("Topic A") + suffix);
+        label.setFixedWidth(label.previewWidth());
+        QVERIFY(showPopover(label));
+        QVERIFY(!host.findChild<QScrollArea*>("channelHeaderTextPopover"));
+    }
 }
 
 void ChannelHeaderTextLabelTest::inlinePreviewKeepsFullTopicBelowTitle()
