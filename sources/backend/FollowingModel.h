@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 
 #include <QHash>
 #include <QObject>
@@ -96,20 +97,14 @@ public:
     // Temporary Activity rows never own unread state or read checkpoints.
     void loadOlderThreads();
     using Summary = ThreadFollowService::ThreadSummary;
-    const QHash<QString, Summary>& treeHistory() const { return treeHistory_; }
-    QSet<QString> threadChannels(bool includeHistory) const
-    {
-        QSet<QString> channels(threadsByChannel_.keyBegin(), threadsByChannel_.keyEnd());
-        if (includeHistory)
-            channels.unite(QSet<QString>(historyByChannel_.keyBegin(), historyByChannel_.keyEnd()));
-        return channels;
-    }
-    QVector<int> threadIndexes(const QString& channel) const { return threadsByChannel_.value(channel); }
-    QSet<QString> historyIds(const QString& channel) const { return historyByChannel_.value(channel); }
-    bool treeHistoryFailed() const { return treeFailed_; }
+    void setThreadTreeEnabled(bool enabled);
+    const QHash<QString, Summary>& treeHistory() const;
+    QSet<QString> threadChannels(bool includeHistory) const;
+    QVector<int> threadIndexes(const QString& channel) const;
+    QSet<QString> historyIds(const QString& channel) const;
+    bool treeHistoryFailed() const { return tree_ && tree_->failed; }
     void pruneTreeHistory(quint64 since);
     void requestTreeHistory(QSet<QString> teams, quint64 since);
-    void releaseTreeHistory();
     void clearOlderThreads();
     const QHash<QString, Entry>& olderThreads() const { return olderThreads_; }
     const QVector<Entry>& entries() const { return entries_; }
@@ -234,17 +229,26 @@ private:
     QVector<Entry> entries_;
     void indexLastThread();
     void rebuildThreadIndex();
-    QHash<QString, QVector<int>> threadsByChannel_;
-    QHash<QString, int> threadIndex_;
-    ThreadFollowService::Cursor recentCursor_;
-    ThreadFollowService::Cursor treeCursor_, treePending_;
-    QHash<QString, Summary> treeHistory_;
-    QHash<QString, QSet<QString>> historyByChannel_;
+    using Cursor = ThreadFollowService::Cursor;
+    Cursor recentCursor_;
+    struct ThreadTree {
+        QObject events;
+        QHash<QString, QVector<int>> byChannel;
+        QHash<QString, int> byId;
+        Cursor cursor, pending;
+        QHash<QString, Summary> history;
+        QHash<QString, QSet<QString>> historyByChannel;
+        QSet<QString> teams, resolving, stale;
+        QHash<QString, QString> newFollows;
+        QHash<QString, quint64> coveredSince;
+        quint64 lastPrunedSince = 0, since = 0;
+        bool failed = false;
+    };
+    std::unique_ptr<ThreadTree> tree_;
+    void connectThreadTree();
     void rememberTreeRow(const Summary& row);
     void forgetTreeRow(const QString& id);
     QString takeTreeRow(const QString& id);
-    quint64 lastPrunedSince_ = 0;
-    QSet<QString> treeTeams_;
     // Shared continuation metadata. Payloads live only in the consuming projections.
     struct HistoryPage {
         QStringList ids;
@@ -253,7 +257,6 @@ private:
     };
     using PageKey = QPair<QString, QString>; // team and before (direct coverage fixed per snapshot)
     QHash<PageKey, HistoryPage> pages_;
-    using Cursor = ThreadFollowService::Cursor;
     using PageCallback = ThreadFollowService::ThreadListCallback;
     struct PendingRead {
         Cursor cursor;
@@ -264,12 +267,7 @@ private:
     void readActivityPage(Cursor cursor, int index, QVector<Summary> rows);
     void trimPages();
     void resetPages();
-    QHash<QString, QString> newFollows_;
-    QSet<QString> resolvingFollows_;
-    QHash<QString, quint64> coveredSince_;
-    QSet<QString> staleTreeRows_;
-    bool treeFailed_ = false;
-    quint64 treeSince_ = 0;
+    void finishActivityPage(const Cursor& page, QVector<Summary> threads);
     void resolveNewFollows();
     void continueTreeHistory();
     ThreadFollowService::Cursor olderCursor_;
@@ -284,7 +282,7 @@ private:
     QVariantMap subscriptionActivity_;
     uint64_t inactiveBefore_ = 0;
     QTimer threadRefreshTimer_;
-    bool threadRefreshInFlight_ = false;
+    Cursor threadRefreshInFlight_;
     bool threadRefreshRequested_ = false;
     bool threadSnapshotDirty_ = true;
 };

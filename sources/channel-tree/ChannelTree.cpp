@@ -144,8 +144,8 @@ public:
     using QItemSelectionModel::QItemSelectionModel;
     void setCurrentIndex(const QModelIndex& index, SelectionFlags command) override
     {
-        if (index.data(SidebarItem::KindRole).toInt() != SidebarItem::ThreadBranch
-            && !SidebarItem::isCategory(index.data(SidebarItem::KindRole).toInt()))
+        const int kind = index.data(SidebarItem::KindRole).toInt();
+        if (kind != SidebarItem::ThreadBranch && !SidebarItem::isCategory(kind))
             QItemSelectionModel::setCurrentIndex(index, command);
     }
 };
@@ -159,57 +159,6 @@ ChannelTree::ChannelTree (QWidget* parent)
 {
     // Give ordinary rows click focus explicitly, after hit testing.
     setFocusPolicy(Qt::TabFocus);
-    historyDelay_ = new QTimer(this);
-    threadUpdate_ = new QTimer(this);
-    threadExpiry_ = new QTimer(this);
-    for (auto* timer : {historyDelay_, threadUpdate_, threadExpiry_})
-        timer->setSingleShot(true);
-    connect(historyDelay_, &QTimer::timeout, this, &ChannelTree::requestHistory);
-    connect(threadExpiry_, &QTimer::timeout, this, [this] {
-        changedThreadChannels_.clear();
-        updateThreadRows();
-    });
-    connect(threadUpdate_, &QTimer::timeout, this, &ChannelTree::updateThreadRows);
-    const auto schedule = [this] {
-        changedThreadChannels_.clear();
-        if (threadMode_ && !threadUpdate_->isActive()) threadUpdate_->start(0);
-    };
-    connect(&_sources, &SidebarChannelSources::threadSnapshotReady, this, [this](const QString& id) {
-        if (!threadMode_ || !accountVisible(id)) return;
-        refreshHistoryError();
-        if (!historyPaused_ && !historyDelay_->isActive()) historyDelay_->start(400);
-    });
-    connect(&_sources, &SidebarChannelSources::threadProjectionChanged, this,
-            [this](const QString& account, const QSet<QString>& channels, bool history, bool failed) {
-        if (!threadMode_ || !accountVisible(account)) return;
-        if (history) {
-            refreshHistoryError();
-            if (failed && channels.isEmpty()) return;
-        } else if (channels.isEmpty() && !historyPaused_ && !historyDelay_->isActive()) {
-            historyDelay_->start(400);
-        }
-        if (channels.isEmpty()) changedThreadChannels_.clear();
-        else if (!threadUpdate_->isActive() || !changedThreadChannels_.isEmpty())
-            for (const auto& channel : channels) changedThreadChannels_.insert({account, channel});
-        if (!threadUpdate_->isActive()) threadUpdate_->start(history ? 32 : 0);
-    });
-    connect(this, &ChannelTree::teamSelectionChanged, this, [this, schedule] {
-        schedule();
-        if (threadMode_) historyDelay_->start(400);
-    });
-    connect(this, &ChannelTree::categoryPresentationChanged, this, schedule);
-    connect(this, &SidebarTreeView::itemExpanded, this, schedule);
-    connect(this, &SidebarTreeView::itemCollapsed, this, schedule);
-    connect(&_sources, &SidebarChannelSources::conversationSearchChanged, this, schedule);
-    connect(&_sources, &SidebarChannelSources::catalogReady, this, schedule);
-    connect(model(), &QAbstractItemModel::rowsInserted, this, [this, schedule](const QModelIndex& index) {
-        if (index.data(ItemKindRole).toInt() != ChannelItemKind) schedule();
-    });
-    connect(MLOptions::instance()->optionObject<int>(CHANNEL_TREE_DAYS, 7),
-            &MLOptionObject::changed, this, [this, schedule] {
-        schedule();
-        if (threadMode_) historyDelay_->start(400);
-    });
     auto* originalSelection = selectionModel();
     setSelectionModel(new ChannelSelectionModel(model(), this));
     delete originalSelection;
@@ -226,14 +175,14 @@ ChannelTree::ChannelTree (QWidget* parent)
     });
 
     connect(this, &SidebarTreeView::itemExpanded, this, [this](SidebarTreeNode* item) {
-        if (!renderingSidebar && item->data(ItemKindRole).toInt() != ChannelItemKind) {
+        if (!renderingSidebar && (!threadMode_ || item->data(ItemKindRole).toInt() != ChannelItemKind)) {
             setCategoryCollapsed(item, false);
             projectOpenConversation();
         }
     });
     connect(this, &SidebarTreeView::itemCollapsed, this, [this](SidebarTreeNode* item) {
         if (!renderingSidebar) {
-            if (item->data(ItemKindRole).toInt() == ChannelItemKind) {
+            if (threadMode_ && item->data(ItemKindRole).toInt() == ChannelItemKind) {
                 setNodeExpanded(item, true);
                 return;
             }
@@ -336,13 +285,6 @@ ChannelTree::ChannelTree (QWidget* parent)
     _channelDelegate = new ChannelItemDelegate(this);
     _channelDelegate->threadTitle = [this](const QModelIndex& index) {
         auto* account = accountForId(index.data(ItemAccountIdRole).toString());
-#ifdef MATTERLEAST_HAS_DIRECTORY
-        if (account) {
-            if (auto* directory = ActiveDirectory::forSession(account->backend()))
-                connect(directory, &ActiveDirectory::changed, viewport(),
-                        qOverload<>(&QWidget::update), Qt::UniqueConnection);
-        }
-#endif
         const auto* user = account ? account->storage()->getUserById(
             index.data(SidebarItem::UserIdRole).toString()) : nullptr;
         const auto name = user ? user->getDisplayName(false) : tr("Thread");
@@ -640,6 +582,8 @@ QString ChannelTree::accountIdForBackend(const Backend* backend) const
 
 ChannelTree::~ChannelTree()
 {
+    // Retire branch observers before Qt tears down the delegate and model.
+    delete threadUpdate_;
     // A sidebar can be destroyed by a workspace/window change while a mouse
     // drag is active. The preview belongs to the top-level window, not to the
     // tree, and must not linger after the source view disappears.
@@ -847,7 +791,7 @@ void ChannelTree::toggleBranch(const QModelIndex& index)
     if (renderingSidebar || sidebarDragActive || index.model() != model() || !model()->hasChildren(index))
         return;
     auto* row = itemFromIndex(index);
-    if (row && row->data(ItemKindRole).toInt() == ChannelItemKind) return;
+    if (threadMode_ && row && row->data(ItemKindRole).toInt() == ChannelItemKind) return;
     if (categoryShowsUnread(row))
         toggleUnreadCategory(row);
     else
@@ -1178,7 +1122,7 @@ bool ChannelTree::viewportEvent(QEvent* event)
     if (event->type() == QEvent::ToolTip && !sidebarDragActive) {
         const auto* help = static_cast<QHelpEvent*>(event);
         const auto index = indexAt(help->pos());
-        if (index.data(ItemKindRole).toInt() == SidebarItem::Thread
+        if (threadMode_ && index.data(ItemKindRole).toInt() == SidebarItem::Thread
             && threadBranchAt(help->pos()).isValid()) {
             QToolTip::showText(help->globalPos(), tr("Collapse threads"), viewport(), visualRect(index));
             return true;
@@ -1607,7 +1551,7 @@ void ChannelTree::projectSelection(SidebarTreeNode* item)
 void ChannelTree::showContextMenu (const QPoint& pos)
 {
 	SidebarTreeNode* item = itemAt(pos);
-    if (item && item->data(ItemKindRole).toInt() == SidebarItem::ThreadBranch)
+    if (threadMode_ && item && item->data(ItemKindRole).toInt() == SidebarItem::ThreadBranch)
         item = item->parentNode();
     if (!item) {
         return;
@@ -1941,11 +1885,12 @@ bool ChannelTree::resolveChannelDropTarget(SidebarTreeNode* source,
         return false;
     }
 
-    if (target->data(ItemKindRole).toInt() == SidebarItem::Thread
-        || target->data(ItemKindRole).toInt() == SidebarItem::ThreadBranch)
+    int targetKind = target->data(ItemKindRole).toInt();
+    if (targetKind == SidebarItem::Thread || targetKind == SidebarItem::ThreadBranch) {
         target = target->parentNode();
-    if (!target || target == source) return false;
-    const int targetKind = target->data(ItemKindRole).toInt();
+        if (!target || target == source) return false;
+        targetKind = target->data(ItemKindRole).toInt();
+    }
     if (targetKind == ChannelItemKind) {
         targetCategoryItem = target->parentNode();
         targetChannelId = target->data(ItemIdRole).toString();

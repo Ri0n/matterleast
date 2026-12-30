@@ -133,8 +133,7 @@ void ChannelTree::mousePressEvent(QMouseEvent* event)
     const QPoint eventPos = event->pos();
 #endif
 
-    branchPress_ = QModelIndex();
-    if (event->button() == Qt::LeftButton && !renderingSidebar && !sidebarDragActive) {
+    if (threadMode_ && event->button() == Qt::LeftButton && !renderingSidebar && !sidebarDragActive) {
         branchPress_ = threadBranchAt(eventPos);
         if (branchPress_.isValid()) {
             event->accept();
@@ -143,7 +142,7 @@ void ChannelTree::mousePressEvent(QMouseEvent* event)
     }
     if (!renderingSidebar && event->button() == Qt::MiddleButton) {
         SidebarTreeNode* clickedItem = itemAt(eventPos);
-        if ((clickedItem && clickedItem->data(ItemKindRole).toInt() == SidebarItem::Thread
+        if ((threadMode_ && clickedItem && clickedItem->data(ItemKindRole).toInt() == SidebarItem::Thread
              && !ThreadNavigation::middleClick()) || openItemInTab(clickedItem)) {
             event->accept();
             return;
@@ -176,7 +175,7 @@ void ChannelTree::mousePressEvent(QMouseEvent* event)
         SidebarTreeNode* clickedItem = itemAt(eventPos);
         if (clickedItem == previousItem
             && (clickedItem->data(ItemKindRole).toInt() == ChannelItemKind
-                || clickedItem->data(ItemKindRole).toInt() == SidebarItem::Thread)) {
+                || (threadMode_ && clickedItem->data(ItemKindRole).toInt() == SidebarItem::Thread))) {
             activateChannelItem(clickedItem);
             refreshCurrentChannelReadState(clickedItem);
         }
@@ -191,13 +190,25 @@ void ChannelTree::mouseMoveEvent(QMouseEvent* event)
         return;
     }
 
-    if (threadBranchAt(event->pos()).isValid()) viewport()->setCursor(Qt::PointingHandCursor);
-    else viewport()->unsetCursor();
-    if (branchPress_.isValid()) {
-        event->accept();
-        return;
+    const auto row = indexAt(event->pos());
+    if (threadMode_) {
+        const int kind = row.data(ItemKindRole).toInt();
+        const bool folded = kind == SidebarItem::ThreadBranch;
+        QModelIndex branch;
+        if (folded || kind == SidebarItem::Thread) {
+            auto gutter = _channelDelegate->threadGutter(visualRect(row));
+            if (folded) gutter.adjust(0, 0, 16, 0);
+            if (gutter.contains(event->pos())) branch = row.parent();
+        }
+        _channelDelegate->setBranchHover(branch);
+        if (folded || branch.isValid()) viewport()->setCursor(Qt::PointingHandCursor);
+        else viewport()->unsetCursor();
+        if (branchPress_.isValid()) {
+            event->accept();
+            return;
+        }
     }
-    if (_channelDelegate->setCategoryHover(indexAt(event->pos()), event->pos()))
+    if (_channelDelegate->setCategoryHover(row, event->pos()))
         viewport()->update();
 
     // Qt's default Manhattan-distance threshold is appropriate for channel
@@ -224,7 +235,7 @@ void ChannelTree::mouseReleaseEvent(QMouseEvent* event)
         return;
     }
     if (event->button() == Qt::LeftButton) {
-        if (branchPress_.isValid()) {
+        if (threadMode_ && branchPress_.isValid()) {
             const QModelIndex target = branchPress_;
             branchPress_ = QModelIndex();
             event->accept();
@@ -259,7 +270,7 @@ void ChannelTree::keyPressEvent(QKeyEvent* event)
     const auto header = highlightedIndex();
     const bool onHeader = SidebarItem::isCategory(header.data(ItemKindRole).toInt());
     const int key = event->key();
-    auto* row = currentItem();
+    auto* row = threadMode_ ? currentItem() : nullptr;
     if (!onHeader && row && row->data(ItemKindRole).toInt() == ChannelItemKind && row->childCount()
         && event->modifiers() == Qt::NoModifier && (key == Qt::Key_Left || key == Qt::Key_Right)) {
         const bool folded = row->childNode(0)->data(ItemKindRole).toInt() == SidebarItem::ThreadBranch;
@@ -305,7 +316,7 @@ QModelIndex ChannelTree::moveCursor(CursorAction action, Qt::KeyboardModifiers m
     const bool backwards = action == MoveUp || action == MoveEnd
         || action == MovePageUp || action == MovePrevious;
     while (SidebarItem::isCategory(index.data(ItemKindRole).toInt())
-           || index.data(ItemKindRole).toInt() == SidebarItem::ThreadBranch) {
+           || (threadMode_ && index.data(ItemKindRole).toInt() == SidebarItem::ThreadBranch)) {
         if (action == MoveLeft || action == MoveRight)
             return currentIndex();
         index = backwards ? indexAbove(index) : indexBelow(index);
@@ -316,7 +327,7 @@ QModelIndex ChannelTree::moveCursor(CursorAction action, Qt::KeyboardModifiers m
 
 void ChannelTree::leaveEvent(QEvent* event)
 {
-    viewport()->unsetCursor();
+    if (threadMode_) viewport()->unsetCursor();
     if (_channelDelegate->setCategoryHover({}, {}))
         viewport()->update();
     SidebarTreeView::leaveEvent(event);

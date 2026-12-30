@@ -1,4 +1,5 @@
 #include <memory>
+#include <utility>
 #include <QtTest>
 #include <QJsonArray>
 #include <QFile>
@@ -268,6 +269,7 @@ public:
     }
     QList<QUrl> unreadPostRequests;
     bool threadSnapshotFixture = false;
+    QList<QUrl> observedRequests;
     bool cleanupFixture = false;
     int cleanupPages = 0;
     QStringList cleanupLookups;
@@ -332,6 +334,7 @@ public:
                         }
                     }
                     socket->setProperty("replied", true);
+                    if (threadSnapshotFixture) observedRequests.append(url);
                     const QStringList parts = url.path().split('/', Qt::SkipEmptyParts);
                     QByteArray body = "[]";
                     bool failed = false;
@@ -3863,9 +3866,6 @@ private slots:
         QVERIFY(storage.addTeam({{"id", "team-a"}, {"name", "team-a"}}));
         QVERIFY(storage.addGroupChannel({{"id", "channel"}, {"type", "G"}}));
         auto& model = account.following();
-        emit session.onAllTeamChannelsPopulated();
-        model.refreshThreads();
-        QTRY_VERIFY(model.findEntry("channel", rootId(125)));
         ChannelTree tree;
         QVERIFY(tree.registerAccount(account));
         auto* team = tree.appendNode();
@@ -3873,13 +3873,46 @@ private slots:
         team->setData(SidebarItem::AccountIdRole, account.id());
         team->setData(SidebarItem::IdRole, "team-a");
         tree.show();
+        // Let the normal catalog timer issue the initial Following + Unread
+        // pair. Calling refreshThreads() here would leave that timer armed.
+        emit session.onAllTeamChannelsPopulated();
+        QTRY_VERIFY(model.findEntry("channel", rootId(125)));
+        QList<QUrl> snapshot;
+        for (const auto& url : std::as_const(server.observedRequests))
+            if (url.path().contains("/threads")) snapshot.append(url);
+        QCOMPARE(snapshot.size(), 2);
+        QVERIFY(!QUrlQuery(snapshot.first()).hasQueryItem("unread"));
+        QCOMPARE(QUrlQuery(snapshot.last()).queryItemValue("unread"), QStringLiteral("true"));
+        const auto startupCount = server.observedRequests.size();
+        const auto checkHidden = [&](int number) {
+            const auto count = server.observedRequests.size();
+            const auto id = rootId(number);
+            const auto* entry = model.findEntry("channel", id);
+            QVERIFY(entry);
+            const QString message = entry->message;
+            auto edited = post(number);
+            edited.insert("message", "Edited root");
+            emit session.serverPostEdited("channel", edited);
+            emit session.serverRootDeleted(id);
+            tree.hide();
+            tree.show();
+            // Outlast both the 300 ms snapshot and 400 ms history timers.
+            QTest::qWait(500);
+            QCOMPARE(server.observedRequests.size(), count);
+            QVERIFY(model.findEntry("channel", id));
+            QCOMPARE(model.findEntry("channel", id)->message, message);
+            QVERIFY(model.threadIndexes("channel").isEmpty());
+            QVERIFY(model.historyIds("channel").isEmpty());
+            QVERIFY(model.treeHistory().isEmpty());
+        };
+        checkHidden(125);
         tree.setThreadFilter(1, false);
         tree.setThreadFilter(2, false);
         QTest::qWait(450);
         QVERIFY(server.olderRequests.isEmpty());
         tree.setThreadFilter(1, true);
         QTest::qWait(450);
-        QVERIFY(server.olderRequests.isEmpty());
+        QCOMPARE(server.observedRequests.size(), startupCount);
         tree.setThreadFilter(1, false);
         QTRY_VERIFY(model.treeHistory().contains(rootId(100)));
         QCOMPARE(server.olderRequests.size(), 1);
@@ -3893,7 +3926,25 @@ private slots:
         tree.show();
         QTest::qWait(450);
         QCOMPARE(server.olderRequests.size(), 1);
+        QCOMPARE(server.observedRequests.size(), startupCount + 1);
+
+        // Hide while an ordinary snapshot is in flight. Deletion must win
+        // against the stale response without arming a trailing refresh.
+        model.refreshThreads();
+        emit session.serverRootDeleted(rootId(123));
+        QVERIFY(!model.findEntry("channel", rootId(123)));
         tree.setThreadFilter(0, false);
+        QTRY_COMPARE(server.observedRequests.size(), startupCount + 3);
+        checkHidden(124);
+        QCOMPARE(server.observedRequests.mid(startupCount + 1), snapshot);
+        QVERIFY(!model.findEntry("channel", rootId(123)));
+
+        // A follow outside the recent page still refreshes Activity, but
+        // hidden Channels must not resolve the root or request more history.
+        ThreadFollowService::instance(session).applyServerFollowingState("team-a", rootId(99), true);
+        QTRY_COMPARE(server.observedRequests.size(), startupCount + 5);
+        QTest::qWait(500);
+        QCOMPARE(server.observedRequests.mid(startupCount + 3), snapshot);
         QVERIFY(model.treeHistory().isEmpty());
     }
 
@@ -3922,6 +3973,8 @@ private slots:
         QTRY_VERIFY(failedModel.findEntry("channel", rootId(125)));
         QTRY_VERIFY(workingModel.findEntry("channel", rootId(125)));
         const quint64 since = 1000000000000ULL;
+        failedModel.setThreadTreeEnabled(true);
+        workingModel.setThreadTreeEnabled(true);
         failedModel.requestTreeHistory({"team-a"}, since);
         QTRY_VERIFY(failedModel.treeHistoryFailed());
         workingModel.requestTreeHistory({"team-a"}, since);
@@ -3938,13 +3991,16 @@ private slots:
     void sharedThreadHistory_data()
     {
         QTest::addColumn<bool>("treeFirst");
-        QTest::newRow("activity-before-tree") << false;
-        QTest::newRow("concurrent-tree-and-activity") << true;
+        QTest::addColumn<bool>("hideDuringRead");
+        QTest::newRow("activity-before-tree") << false << false;
+        QTest::newRow("concurrent-tree-and-activity") << true << false;
+        QTest::newRow("hide-during-shared-read") << true << true;
     }
 
     void sharedThreadHistory()
     {
         QFETCH(bool, treeFirst);
+        QFETCH(bool, hideDuringRead);
         Server server;
         server.threadSnapshotFixture = server.pagedThreads = true;
         QVERIFY(server.listen(QHostAddress::LocalHost));
@@ -3959,9 +4015,16 @@ private slots:
         model.refreshThreads();
         QTRY_VERIFY(model.findEntry("channel", rootId(125)));
         const quint64 since = 1000000040000ULL;
+        model.setThreadTreeEnabled(true);
         if (treeFirst) model.requestTreeHistory({"team-a"}, since);
         model.loadOlderThreads();
+        if (hideDuringRead) model.setThreadTreeEnabled(false);
         QTRY_VERIFY(model.olderThreads().contains(rootId(100)));
+        if (hideDuringRead) {
+            QCOMPARE(server.olderRequests.size(), 1);
+            QVERIFY(model.treeHistory().isEmpty());
+            return;
+        }
         if (!treeFirst) model.requestTreeHistory({"team-a"}, since);
         QTRY_VERIFY(model.historyIds("channel").contains(rootId(100)));
         QCOMPARE(server.olderRequests.size(), 1);
@@ -4028,6 +4091,7 @@ private slots:
         QTRY_VERIFY(model.olderThreads().contains(rootId(100)));
         QCOMPARE(server.olderRequests.size(), 3);
         model.clearOlderThreads();
+        model.setThreadTreeEnabled(true);
         model.requestTreeHistory({"team"}, 1000000000000ULL);
         QTRY_VERIFY(model.treeHistory().contains(rootId(100)));
         const QUrlQuery query(server.lastOlderRequest);

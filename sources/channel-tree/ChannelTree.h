@@ -205,12 +205,14 @@ public:
     }
 
 
+    bool threadTreesEnabled() const { return threadMode_ != 0; }
     void setThreadFilter(int mode, bool unreadOnly);
     void setThreadArea(ChatArea* area, bool select = true);
     void pauseHistory();
     bool retainedThreadParent(const QString& account, const QString& channel) const;
     bool hasUnreadThread(const QString& account, const QString& channel) const;
 signals:
+    void threadTreesStarted();
     void threadRowsChanged(const QString& account, const QString& channel);
     void threadHistoryFailed(bool failed);
     void categoryPresentationChanged();
@@ -247,6 +249,7 @@ private:
     int threadMode_ = 0;
     bool threadSelected_ = false;
     bool historyPaused_ = true;
+    void startThreadTrees();
     void refreshHistoryError();
     bool threadUnreadOnly_ = false;
     QPointer<ChatArea> threadArea_;

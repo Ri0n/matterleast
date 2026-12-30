@@ -25,7 +25,17 @@ data. These rows never become read cursors or Attention entries. Activity
 keeps its own temporary scroll cursor and reset lifetime. A history page
 notifies the tree separately from the global Following snapshot.
 
-FollowingHistory shares continuation requests by account, team and boundary.
+Hidden is the default. Only the Channels tree activates the account's
+projection. Activation builds both indexes from the existing snapshot without
+a refresh. Hiding drops indexes, event observers, timers, branch rows and
+history, including pending tree callbacks. The toolbar switch remains visible.
+Activity uses its ordinary multi-team cursor directly when hidden. A request
+already shared with Activity may complete for Activity only. An edit or
+deletion cannot initiate a tree refresh. While active, a deletion also excludes
+the root from any older in-flight snapshot.
+
+With the tree active, FollowingHistory shares continuation requests by account,
+team and boundary.
 Both views join an in-flight request at the same boundary. Completed pages
 keep ordered IDs and continuation metadata while their rows are retained.
 A bounded short page can satisfy Activity, which resumes from the last
@@ -53,6 +63,18 @@ Cycle back to All to retry. No history polling or per-row lookups are needed.
 A newly followed old root missing from the recent snapshot can require one
 targeted summary request. The 60-day tree cap does not restrict Activity
 paging, unread synchronization or subscription maintenance.
+
+### Checking the hidden view
+
+Run `sidebar-right-click-test hiddenThreads -style fusion` with the offscreen
+Qt platform. The fixture compares row bounds and pixels before and after
+activation. It also reports frame hashes and median batch times for painting,
+pointer movement and Following updates on 1,000 channels and 5,000 roots.
+For a comparison with the revision before this feature, copy
+`tests/SidebarThreadFixture.h` into that checkout, include it in
+`SidebarRightClickTest.cpp` and run the same slot with only the seed and
+first checkHidden call. Use identical Qt, compiler flags, fonts and display
+settings. Timing is diagnostic, not a portable pass threshold.
 
 ## Purpose
 

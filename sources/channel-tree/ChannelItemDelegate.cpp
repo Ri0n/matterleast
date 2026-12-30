@@ -305,7 +305,7 @@ QString rowAlias(const QModelIndex& index)
     const auto target = rowTarget(index);
     if (target.channel.isEmpty()) return {};
     const auto alias = Aliases::resolve(target.account, target.channel, target.root);
-    if (index.parent().isValid() && !target.root.isEmpty() && !alias.threadSpecific) return {};
+    if (!target.root.isEmpty() && !alias.threadSpecific && index.parent().isValid()) return {};
     return alias.name;
 }
 
@@ -355,9 +355,6 @@ ChannelItemDelegate::ChannelItemDelegate(QObject* parent, const char* compactKey
     view_->viewport()->setMouseTracking(true);
     view_->viewport()->setAttribute(Qt::WA_Hover);
     view_->installEventFilter(this);
-    const auto clearBranch = [this] { setBranchHover({}); };
-    connect(view_->verticalScrollBar(), &QScrollBar::valueChanged, this, clearBranch);
-    connect(view_->horizontalScrollBar(), &QScrollBar::valueChanged, this, clearBranch);
     connect(view_->verticalScrollBar(), &QScrollBar::valueChanged, this, &ChannelItemDelegate::resetEmojiHover);
     connect(MLOptions::instance()->optionObject<int>(EMOJI_ANIMATION_MODE, EMOJI_ANIMATION_MODE_DEFAULT),
             &MLOptionObject::changed, this, [this] {
@@ -367,10 +364,6 @@ ChannelItemDelegate::ChannelItemDelegate(QObject* parent, const char* compactKey
     });
     connect(view_->horizontalScrollBar(), &QScrollBar::valueChanged, this, &ChannelItemDelegate::resetEmojiHover);
     if (auto* model = view_->model()) {
-        connect(model, &QAbstractItemModel::rowsAboutToBeInserted, this, clearBranch);
-        connect(model, &QAbstractItemModel::rowsAboutToBeRemoved, this, clearBranch);
-        connect(model, &QAbstractItemModel::rowsAboutToBeMoved, this, clearBranch);
-        connect(model, &QAbstractItemModel::layoutAboutToBeChanged, this, clearBranch);
         connect(model, &QAbstractItemModel::modelAboutToBeReset, this, &ChannelItemDelegate::resetEmojiHover);
         connect(model, &QAbstractItemModel::rowsAboutToBeRemoved, this, &ChannelItemDelegate::resetEmojiHover);
         connect(model, &QAbstractItemModel::rowsAboutToBeMoved, this, &ChannelItemDelegate::resetEmojiHover);
@@ -387,6 +380,19 @@ ChannelItemDelegate::ChannelItemDelegate(QObject* parent, const char* compactKey
                 && first.row() <= emojiHoverIndex_.row() && last.row() >= emojiHoverIndex_.row())
                 resetEmojiHover();
         });
+    }
+}
+
+void ChannelItemDelegate::watchThreadBranches(QObject* context)
+{
+    const auto clearBranch = [this] { setBranchHover({}); };
+    connect(view_->verticalScrollBar(), &QScrollBar::valueChanged, context, clearBranch);
+    connect(view_->horizontalScrollBar(), &QScrollBar::valueChanged, context, clearBranch);
+    if (auto* model = view_->model()) {
+        connect(model, &QAbstractItemModel::rowsAboutToBeInserted, context, clearBranch);
+        connect(model, &QAbstractItemModel::rowsAboutToBeRemoved, context, clearBranch);
+        connect(model, &QAbstractItemModel::rowsAboutToBeMoved, context, clearBranch);
+        connect(model, &QAbstractItemModel::layoutAboutToBeChanged, context, clearBranch);
     }
 }
 
@@ -469,19 +475,10 @@ bool ChannelItemDelegate::eventFilter(QObject* watched, QEvent* event)
         const auto pos = mouse->pos();
 #endif
         moveEmojiHover(pos);
-        const auto row = view->indexAt(pos);
-        const int kind = row.data(SidebarItem::KindRole).toInt();
-        QModelIndex branch;
-        if (kind == SidebarItem::Thread || kind == SidebarItem::ThreadBranch) {
-            auto gutter = threadGutter(view->visualRect(row));
-            if (kind == SidebarItem::ThreadBranch) gutter.adjust(0, 0, 16, 0);
-            if (gutter.contains(pos)) branch = row.parent();
-        }
-        setBranchHover(branch);
     } else if (event->type() == QEvent::Leave || event->type() == QEvent::Hide
                || event->type() == QEvent::Resize || event->type() == QEvent::WindowDeactivate
                || event->type() == QEvent::DragEnter) {
-        setBranchHover({});
+        if (branchHover_.isValid()) setBranchHover({});
         resetEmojiHover();
     }
     // The viewport is not a delegate-created editor. Do not send its events

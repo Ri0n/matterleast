@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 #include "ChannelTree.h"
+#include "ChannelItemDelegate.h"
 #include "FollowingNavigation.h"
 #include "Settings.h"
 #include "backend/Account.h"
@@ -60,7 +61,7 @@ bool ChannelTree::threadTreeDisabled(const QString& account, const QString& chan
 void ChannelTree::setThreadTreeEnabled(const QString& account, const QString& channel, bool enabled)
 {
     auto* owner = accountForId(account);
-    if (!owner || !owner->storage()->getChannelById(channel) || owner->inlineThreads(channel)) return;
+    if (!threadMode_ || !owner || !owner->storage()->getChannelById(channel) || owner->inlineThreads(channel)) return;
     auto disabled = disabledChannels(account);
     if (enabled) disabled.remove(channel);
     else disabled.insert(channel);
@@ -86,6 +87,7 @@ void ChannelTree::toggleThreadBranch(const QString& account, const QString& chan
 
 void ChannelTree::pauseHistory()
 {
+    if (!threadMode_ || historyPaused_) return;
     historyPaused_ = true;
     historyDelay_->stop();
     for (const auto& id : _sources.ids())
@@ -133,6 +135,68 @@ void ChannelTree::requestHistory()
             owner->following().requestTreeHistory(teams.value(id), cutoff());
 }
 
+void ChannelTree::startThreadTrees()
+{
+    // All observers and timers below share the lifetime of this activation.
+    threadUpdate_ = new QTimer(this);
+    historyDelay_ = new QTimer(threadUpdate_);
+    threadExpiry_ = new QTimer(threadUpdate_);
+    _channelDelegate->watchThreadBranches(threadUpdate_);
+    for (auto* timer : {historyDelay_, threadUpdate_, threadExpiry_})
+        timer->setSingleShot(true);
+    connect(historyDelay_, &QTimer::timeout, this, &ChannelTree::requestHistory);
+    connect(threadExpiry_, &QTimer::timeout, threadUpdate_, [this] {
+        changedThreadChannels_.clear();
+        updateThreadRows();
+    });
+    connect(threadUpdate_, &QTimer::timeout, this, &ChannelTree::updateThreadRows);
+    const auto schedule = [this] {
+        changedThreadChannels_.clear();
+        if (!threadUpdate_->isActive()) threadUpdate_->start(0);
+    };
+    connect(&_sources, &SidebarChannelSources::threadAuthorNamesChanged, threadUpdate_, [this] {
+        if (!_channelDelegate->compact) viewport()->update();
+    });
+    connect(&_sources, &SidebarChannelSources::threadSnapshotReady, threadUpdate_, [this](const QString& id) {
+        if (!accountVisible(id)) return;
+        refreshHistoryError();
+        if (!historyPaused_ && !historyDelay_->isActive()) historyDelay_->start(400);
+    });
+    connect(&_sources, &SidebarChannelSources::threadProjectionChanged, threadUpdate_,
+            [this](const QString& account, const QSet<QString>& channels, bool history, bool failed) {
+        if (!accountVisible(account)) return;
+        if (history) {
+            refreshHistoryError();
+            if (failed && channels.isEmpty()) return;
+        } else if (channels.isEmpty() && !historyPaused_ && !historyDelay_->isActive()) {
+            historyDelay_->start(400);
+        }
+        if (channels.isEmpty()) changedThreadChannels_.clear();
+        else if (!threadUpdate_->isActive() || !changedThreadChannels_.isEmpty())
+            for (const auto& channel : channels) changedThreadChannels_.insert({account, channel});
+        if (!threadUpdate_->isActive()) threadUpdate_->start(history ? 32 : 0);
+    });
+    connect(this, &ChannelTree::teamSelectionChanged, threadUpdate_, [this, schedule] {
+        schedule();
+        if (!historyPaused_) historyDelay_->start(400);
+    });
+    connect(this, &ChannelTree::categoryPresentationChanged, threadUpdate_, schedule);
+    connect(this, &SidebarTreeView::itemExpanded, threadUpdate_, schedule);
+    connect(this, &SidebarTreeView::itemCollapsed, threadUpdate_, schedule);
+    connect(&_sources, &SidebarChannelSources::conversationSearchChanged, threadUpdate_, schedule);
+    connect(&_sources, &SidebarChannelSources::catalogReady, threadUpdate_, schedule);
+    connect(model(), &QAbstractItemModel::rowsInserted, threadUpdate_, [this, schedule](const QModelIndex& index) {
+        if (index.data(ItemKindRole).toInt() != ChannelItemKind) schedule();
+    });
+    connect(MLOptions::instance()->optionObject<int>(CHANNEL_TREE_DAYS, 7),
+            &MLOptionObject::changed, threadUpdate_, [this, schedule] {
+        schedule();
+        if (!historyPaused_) historyDelay_->start(400);
+    });
+    _sources.setThreadTreesEnabled(true);
+    emit threadTreesStarted();
+}
+
 void ChannelTree::setThreadFilter(int mode, bool unreadOnly)
 {
     if (!threadMode_ && !mode) return;
@@ -143,15 +207,29 @@ void ChannelTree::setThreadFilter(int mode, bool unreadOnly)
         }
         return;
     }
-    changedThreadChannels_.clear();
+    const bool starting = !threadMode_;
     threadMode_ = mode;
     threadUnreadOnly_ = unreadOnly;
-    pauseHistory();
-    refreshHistoryError();
     if (!mode) {
-        for (const auto& id : _sources.ids())
-            if (auto* owner = accountForId(id)) owner->following().releaseTreeHistory();
-    } else if (mode == 1 && !unreadOnly) {
+        changedThreadChannels_.clear();
+        delete threadUpdate_;
+        threadUpdate_ = historyDelay_ = threadExpiry_ = nullptr;
+        historyPaused_ = true;
+        _sources.setThreadTreesEnabled(false);
+        _channelDelegate->setBranchHover({});
+        branchPress_ = QModelIndex();
+        viewport()->unsetCursor();
+        updateThreadRows();
+        threadArea_.clear();
+        threadSelected_ = false;
+        activeThreadChannel_ = {};
+        return;
+    }
+    if (starting) startThreadTrees();
+    else pauseHistory();
+    changedThreadChannels_.clear();
+    refreshHistoryError();
+    if (mode == 1 && !unreadOnly) {
         historyPaused_ = false;
         historyDelay_->start(400);
     }
@@ -160,7 +238,7 @@ void ChannelTree::setThreadFilter(int mode, bool unreadOnly)
 
 void ChannelTree::setThreadArea(ChatArea* area, bool select)
 {
-    if (!threadArea_ && !area && !threadSelected_) return;
+    if (!threadMode_ || (!threadArea_ && !area && !threadSelected_)) return;
     const ScopedId next = area && area->account()
         ? ScopedId{area->account()->id(), area->getChannel().id} : ScopedId{};
     if (!threadUpdate_->isActive() || !changedThreadChannels_.isEmpty()) {
@@ -170,7 +248,7 @@ void ChannelTree::setThreadArea(ChatArea* area, bool select)
     activeThreadChannel_ = next;
     threadArea_ = area;
     threadSelected_ = area && select;
-    if (threadMode_) threadUpdate_->start(0);
+    threadUpdate_->start(0);
 }
 
 bool ChannelTree::hasUnreadThread(const QString& account, const QString& channel) const
@@ -203,12 +281,15 @@ bool ChannelTree::activateThread(SidebarTreeNode* row)
 void ChannelTree::updateThreadRows()
 {
     if (sidebarDragActive || renderingSidebar) {
-        threadUpdate_->start(60);
+        if (threadMode_) threadUpdate_->start(60);
+        else QTimer::singleShot(60, this, [this] {
+            if (!threadMode_) updateThreadRows();
+        });
         return;
     }
     auto dirty = std::exchange(changedThreadChannels_, {});
-    if (dirty.isEmpty()) threadExpiry_->stop();
-    const auto since = cutoff();
+    if (dirty.isEmpty() && threadMode_) threadExpiry_->stop();
+    const auto since = threadMode_ ? cutoff() : 0;
     quint64 next = 0;
     const bool includeRead = threadMode_ == 1 && !threadUnreadOnly_;
     QHash<QString, QSet<QString>> requested;
@@ -260,9 +341,11 @@ void ChannelTree::updateThreadRows()
     if (_sources.threadParents != directs) {
         const auto old = _sources.threadParents;
         _sources.threadParents = directs;
-        for (const auto& id : _sources.ids())
-            if (old.value(id) != directs.value(id))
-                _sources.reconcileDirectCategories(id, *sidebarModel(), nullptr);
+        for (const auto& id : _sources.ids()) {
+            if (old.value(id) == directs.value(id)) continue;
+            if (auto* account = accountForId(id))
+                _sources.reconcileDirectCategories(id, *sidebarModel(), currentChannelFor(*account->storage()));
+        }
         refreshMergedConversations();
     }
     SidebarTreeNode* selected = nullptr;
@@ -279,7 +362,13 @@ void ChannelTree::updateThreadRows()
             return a.time == b.time ? a.id < b.id : a.time > b.time;
         });
         for (auto* parent : it.value()) {
-            if (rows.isEmpty() && !parent->childCount()) continue;
+            if (rows.isEmpty()) {
+                if (!parent->childCount()) continue;
+                if (currentItem() && currentItem()->parentNode() == parent) projectSelection(parent);
+                if (isNodeExpanded(parent)) setNodeExpanded(parent, false);
+                parent->truncateChildren(0);
+                continue;
+            }
             const auto* category = parent->parentNode();
             auto* owner = accountForId(key.first);
             const bool collapsed = owner && categoryShowsUnread(category) && categoryIsCollapsed(category)
@@ -293,7 +382,7 @@ void ChannelTree::updateThreadRows()
             const bool wasBranch = parent->childCount()
                 && parent->childNode(0)->data(ItemKindRole).toInt() == SidebarItem::ThreadBranch;
             const bool wasSelected = currentItem() && currentItem()->parentNode() == parent;
-            if (fold && admitted && !rows.isEmpty()) {
+            if (fold && admitted) {
                 int count = 0, unread = 0;
                 bool active = false;
                 for (const auto& entry : std::as_const(rows)) {
@@ -321,7 +410,6 @@ void ChannelTree::updateThreadRows()
                     continue;
                 }
             }
-            if (wasSelected && rows.isEmpty()) projectSelection(parent);
             if (wasBranch) parent->truncateChildren(0);
             QHash<QString, SidebarTreeNode*> existing;
             for (int i = 0; i < parent->childCount(); ++i) {
@@ -376,7 +464,8 @@ void ChannelTree::updateThreadRows()
     else if (!threadMode_ && threadArea_ && threadSelected_ && threadArea_->account())
         selectChannelForAccount(threadArea_->getChannel().id, threadArea_->account()->id());
     verticalScrollBar()->setValue(scroll);
-    QMetaObject::invokeMethod(this, [this, dirty] {
+    if (!threadMode_) return;
+    QMetaObject::invokeMethod(threadUpdate_, [this, dirty] {
         if (dirty.isEmpty()) emit threadRowsChanged({}, {});
         else for (const auto& key : dirty) emit threadRowsChanged(key.first, key.second);
     }, Qt::QueuedConnection);

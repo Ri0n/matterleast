@@ -20,6 +20,8 @@ class ChannelItemDelegate : public QStyledItemDelegate
 public:
     explicit ChannelItemDelegate(QObject* parent = nullptr, const char* compactKey = nullptr);
 
+    void watchThreadBranches(QObject* context);
+    void setBranchHover(const QModelIndex& parent);
     QRect threadGutter(const QRect& row) const;
     bool compact = true;
     std::function<bool(const QModelIndex&)> branchOpen;
@@ -66,7 +68,6 @@ private:
     bool showAliases_ = false;
     void updateDragGeometry(const QModelIndex& index, const DragGeometry& geometry);
     void resetEmojiHover();
-    void setBranchHover(const QModelIndex& parent);
     QPersistentModelIndex branchHover_;
     void moveEmojiHover(const QPoint& position);
     QPointer<QAbstractItemView> view_;

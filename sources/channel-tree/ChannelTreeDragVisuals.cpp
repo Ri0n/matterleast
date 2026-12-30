@@ -34,7 +34,7 @@ void visitBlock(const ChannelTree& tree, SidebarTreeNode* row, const Visit& visi
 {
     if (!row || tree.isNodeHidden(row)) return;
     visit(row);
-    if (tree.isNodeExpanded(row))
+    if (row->childCount() && tree.isNodeExpanded(row))
         for (int i = 0; i < row->childCount(); ++i)
             visitBlock(tree, row->childNode(i), visit);
 }
@@ -82,7 +82,7 @@ void ChannelTree::startDrag(Qt::DropActions supportedActions)
     // takes over mouse input, swallowing wheel events on several platforms and
     // turning the cursor into "no drop" when it enters the header above us.
     // Keep the drag in the ordinary Qt mouse event loop instead.
-    QRect blockRect = visualItemRect(source);
+    QRect blockRect;
     visitBlock(*this, source, [&](SidebarTreeNode* row) {
         blockRect = blockRect.united(visualItemRect(row));
     });
@@ -323,9 +323,6 @@ void ChannelTree::ensureDragSourceVisuals(SidebarTreeNode* source)
     draggedRowExtent = 0;
 
     auto append = [this](SidebarTreeNode* row) {
-        if (!row || isNodeHidden(row)) {
-            return;
-        }
         const QModelIndex index = indexFromItem(row, 0);
         const QRect rect = visualItemRect(row);
         if (!index.isValid() || !rect.isValid() || rect.height() <= 0) {
@@ -420,7 +417,7 @@ SidebarTreeNode* ChannelTree::sourceDropGapAnchor(SidebarTreeNode* source,
         SidebarTreeNode* sibling = parent->childNode(i);
         if (sibling && !isNodeHidden(sibling)) {
             gapAfter = true;
-            return blockEnd(*this, sibling);
+            return threadMode_ ? blockEnd(*this, sibling) : sibling;
         }
     }
 

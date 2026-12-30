@@ -810,6 +810,7 @@ void MainWindow::setupChannelTabs()
     });
     connect(modeOption, &MLOptionObject::changed, this, [this] {
         refreshThreadMode();
+        if (!threadModeButton->isChecked()) ui->channelList->setThreadFilter(0, false);
         refreshChannelUnreadFilter();
     });
     connect(ui->channelList, &ChannelTree::threadRowsChanged, this, &MainWindow::applyChannelUnreadFilter);
@@ -1141,7 +1142,8 @@ void MainWindow::setupChannelTabs()
 
 	connect(channelTabs, &QTabWidget::currentChanged, this, [this](int index) {
 		QWidget* currentPage = channelTabs->widget(index);
-        if (currentPage != channelsPage) ui->channelList->pauseHistory();
+        if (currentPage != channelsPage && ui->channelList->threadTreesEnabled())
+            ui->channelList->pauseHistory();
         if (recentChannels && currentPage != _unreadPage) {
             recentChannels->resetHistory();
             recentChannels->releaseSelectionRetention();
@@ -1308,7 +1310,7 @@ void MainWindow::applyChannelUnreadFilter(const QString& changedAccount, const Q
         UNREAD_MODE_IGNORE_WHILE_FILTERING, UNREAD_MODE_IGNORE_WHILE_FILTERING_DEFAULT);
     const bool unreadGateActive = SidebarUnreadPolicy::unreadGateActive(
         unreadOnly, textFilterActive, ignoreWhileFiltering);
-    if (changedChannel.isEmpty())
+    if (changedChannel.isEmpty() && threadModeButton && threadModeButton->isChecked())
         ui->channelList->setThreadFilter(options->value<int>(CHANNEL_TREE_MODE, 0), unreadGateActive);
     const bool anyFilterActive = SidebarUnreadPolicy::anyFilterActive(
         unreadOnly, textFilterActive, ignoreWhileFiltering);
@@ -1329,6 +1331,7 @@ void MainWindow::applyChannelUnreadFilter(const QString& changedAccount, const Q
             return {account->storage(), &account->conversations()};
         return {};
     };
+    const bool showThreads = tree->threadTreesEnabled();
     const auto filterChannel = [&](SidebarTreeNode* row, const FilterContext& context,
                                    bool directMessages) {
         const QString channelId = row->data(SidebarItem::IdRole).toString();
@@ -1347,8 +1350,8 @@ void MainWindow::applyChannelUnreadFilter(const QString& changedAccount, const Q
         }
         const bool retained = channelsTabVisible && channelId == retainedUnreadFilterChannelId
             && accountId == retainedUnreadFilterAccountId;
-        const bool threadParent = tree->hasUnreadThread(accountId, channelId)
-            || tree->retainedThreadParent(accountId, channelId);
+        const bool threadParent = showThreads && (tree->hasUnreadThread(accountId, channelId)
+            || tree->retainedThreadParent(accountId, channelId));
         const bool matchesUnread = !unreadGateActive || threadParent || (channel
             && !sidebar.isChannelMuted(*channel)
             && (sidebar.isChannelUnread(*channel) || retained));

@@ -22,6 +22,7 @@
 #include <QObject>
 #include <QCache>
 #include <QHash>
+#include <QJsonObject>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -40,8 +41,7 @@ public:
     // Per-user ThreadResponse state. lastViewedAt is the canonical Mattermost
     // read boundary used by thread navigation.
     struct ThreadState {
-        QString channelId, authorId, message;
-        bool hasAttachment = false;
+        QJsonObject post;
         bool available = false;
         bool notFound = false;
         uint64_t verifiedActivity = 0;

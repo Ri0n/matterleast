@@ -118,11 +118,7 @@ void ThreadFollowService::queryThread(const QString& teamId,
             state.notFound = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 404;
             if (state.available) {
                 const QJsonObject object = doc.object();
-                const auto post = object.value("post").toObject();
-                state.channelId = post.value("channel_id").toString();
-                state.authorId = post.value("user_id").toString();
-                state.hasAttachment = hasAttachment(post);
-                state.message = post.value("message").toString();
+                state.post = object.value(QStringLiteral("post")).toObject();
                 state.verifiedActivity = verifiedActivity(object, threadId);
                 state.lastViewedAt = object.value(QStringLiteral("last_viewed_at"))
                     .toVariant().toULongLong();
@@ -441,6 +437,7 @@ void ThreadFollowService::queryTeamPage(
             int missingChannelId = 0;
             int pageUnreadEntries = 0;
             QString lastThreadId;
+            quint64 oldest = 0;
             for (const QJsonValue& value : threads) {
                 const QJsonObject object = value.toObject();
                 if (!object.value(QStringLiteral("post")).isObject()) {
@@ -467,8 +464,8 @@ void ThreadFollowService::queryTeamPage(
                     continue;
                 }
                 entry.authorId = post.value(QStringLiteral("user_id")).toString();
-                entry.hasAttachment = hasAttachment(post);
                 entry.message = post.value(QStringLiteral("message")).toString();
+                entry.hasAttachment = entry.message.trimmed().isEmpty() && hasAttachment(post);
                 entry.lastViewedAt = object.value(QStringLiteral("last_viewed_at"))
                     .toVariant().toULongLong();
                 entry.lastReplyAt = object.value(QStringLiteral("last_reply_at"))
@@ -481,8 +478,7 @@ void ThreadFollowService::queryTeamPage(
                 entry.unreadMentions = object.value(QStringLiteral("unread_mentions")).toInt();
                 entry.urgent = object.value(QStringLiteral("is_urgent")).toBool();
 
-                if (cursor && entry.lastReplyAt)
-                    cursor->oldest.insert(teamId, entry.lastReplyAt);
+                if (entry.lastReplyAt) oldest = entry.lastReplyAt;
                 if (entry.channelId.isEmpty()) {
                     ++missingChannelId;
                 }
@@ -509,6 +505,7 @@ void ThreadFollowService::queryTeamPage(
             // requested by the view on demand instead of being exhausted here.
             if (mode == Listing::Following) {
                 if (cursor) {
+                    if (oldest) cursor->oldest.insert(teamId, oldest);
                     if (cursor->since && threads.size() == perPage
                         && (lastThreadId.isEmpty() || lastThreadId == before)) {
                         if (callback) callback(false, {});

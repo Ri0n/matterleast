@@ -14,6 +14,7 @@
 
 #include "backend/Backend.h"
 #include "AccountTestSession.h"
+#include "SidebarThreadFixture.h"
 #include "backend/FollowingModel.h"
 #include "channel-tree/AttentionList.h"
 #include "channel-tree/ChannelQuickList.h"
@@ -382,6 +383,20 @@ private slots:
         QVERIFY(account.following().manuallyUnread("group-a", "root-a"));
     }
 
+    void hiddenThreads()
+    {
+        SidebarThreadFixture fixture;
+        fixture.seed(1000);
+        if (QTest::currentTestFailed()) return;
+        fixture.checkHidden("startup");
+        if (QTest::currentTestFailed()) return;
+        fixture.tree.setThreadFilter(2, false);
+        QTRY_COMPARE(fixture.category->childNode(999)->childCount(), 5);
+        fixture.tree.setThreadFilter(0, false);
+        QTRY_COMPARE(fixture.category->childNode(999)->childCount(), 0);
+        fixture.checkHidden("disabled");
+    }
+
     void largeThreadTrees_data()
     {
         QTest::addColumn<int>("channels");
@@ -392,28 +407,13 @@ private slots:
     void largeThreadTrees()
     {
         QFETCH(int, channels);
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("account-a"));
-        auto session = AccountTestSession::create(account);
-        account.storage()->addUser(QJsonObject{{"id", "user-a"}, {"username", "user-a"}}, true);
-        ChannelTree tree;
-        QVERIFY(tree.registerAccount(account));
-        auto* category = tree.appendNode();
-        category->setData(SidebarItem::KindRole, SidebarItem::Category);
-        const quint64 now = QDateTime::currentMSecsSinceEpoch();
-        for (int i = 0; i < channels; ++i) {
-            const auto id = QString("group-%1").arg(i);
-            QVERIFY(account.storage()->addGroupChannel(QJsonObject{
-                {"id", id}, {"type", "G"}, {"display_name", id}}));
-            auto* parent = category->appendChild();
-            parent->setData(SidebarItem::KindRole, SidebarItem::Channel);
-            parent->setData(SidebarItem::AccountIdRole, account.id());
-            parent->setData(SidebarItem::IdRole, id);
-            for (int j = i; j < 5000; j += channels)
-                account.following().markPostUnread(id, QString("root-%1").arg(j), "reply", now - j);
-        }
-        tree.setNodeExpanded(category, true);
-        tree.show();
+        SidebarThreadFixture fixture;
+        fixture.seed(channels);
+        if (QTest::currentTestFailed()) return;
+        auto& tree = fixture.tree;
+        auto& account = fixture.session.account;
+        auto* category = fixture.category;
+        const auto now = fixture.now;
         QElapsedTimer timer;
         timer.start();
         tree.setThreadFilter(2, false);

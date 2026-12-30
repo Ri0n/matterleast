@@ -7,6 +7,7 @@
 
 #include "backend/Account.h"
 #include "backend/AccountManager.h"
+#include "backend/ActiveDirectory.h"
 #include <QCoreApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -147,6 +148,55 @@ QString SidebarChannelSources::accountId(const Backend* session) const
     return {};
 }
 
+void SidebarChannelSources::setThreadTreesEnabled(bool enabled)
+{
+    if (threadTreesEnabled_ == enabled) return;
+    threadTreesEnabled_ = enabled;
+    for (auto& source : _sources)
+        observeThreads(source, enabled);
+}
+
+void SidebarChannelSources::observeThreads(Source& source, bool enabled)
+{
+    if (!source.account || enabled == bool(source.threadContext)) return;
+    auto& account = *source.account;
+    if (!enabled) {
+        delete source.threadContext;
+        source.threadContext = nullptr;
+        account.following().setThreadTreeEnabled(false);
+        return;
+    }
+    const auto id = account.id();
+    auto* context = source.threadContext = new QObject(source.context);
+    account.following().setThreadTreeEnabled(true);
+#ifdef MATTERLEAST_HAS_DIRECTORY
+    const auto watchNames = [this, id, context](Backend* session) {
+        if (auto* directory = ActiveDirectory::forSession(session))
+            connect(directory, &ActiveDirectory::changed, context, [this, id, session] {
+                if (backend(id) == session) emit threadAuthorNamesChanged();
+            });
+    };
+    watchNames(account.backend());
+    connect(&account, &Account::sessionChanged, context, watchNames);
+#endif
+    connect(&account, &Account::threadModeChanged, context, [this, id](const QString&) {
+        emit threadProjectionChanged(id, {}, false, false);
+    });
+    connect(&account.following(), &FollowingModel::changed, context,
+            [this, id](const QString& channel) {
+        if (!channel.isEmpty()) emit threadProjectionChanged(id, {channel}, false, false);
+    });
+    connect(&account.following(), &FollowingModel::threadSnapshotReady, context,
+            [this, id](const QSet<QString>& channels) {
+        if (!channels.isEmpty()) emit threadProjectionChanged(id, channels, false, false);
+        emit threadSnapshotReady(id);
+    });
+    connect(&account.following(), &FollowingModel::treeHistoryChanged, context,
+            [this, id](const QSet<QString>& channels, bool failed) {
+        emit threadProjectionChanged(id, channels, true, failed);
+    });
+}
+
 bool SidebarChannelSources::admitAccount(Account& account)
 {
     const QString id = account.id();
@@ -179,22 +229,7 @@ bool SidebarChannelSources::admitAccount(Account& account)
             emit categoriesChanged(id, teamId);
     });
     auto& sidebar = account.conversations();
-    connect(&account, &Account::threadModeChanged, context, [this, id](const QString&) {
-        emit threadProjectionChanged(id, {}, false, false);
-    });
-    connect(&account.following(), &FollowingModel::changed, context,
-            [this, id](const QString& channel) {
-        if (!channel.isEmpty()) emit threadProjectionChanged(id, {channel}, false, false);
-    });
-    connect(&account.following(), &FollowingModel::threadSnapshotReady, context,
-            [this, id](const QSet<QString>& channels) {
-        if (!channels.isEmpty()) emit threadProjectionChanged(id, channels, false, false);
-        emit threadSnapshotReady(id);
-    });
-    connect(&account.following(), &FollowingModel::treeHistoryChanged, context,
-            [this, id](const QSet<QString>& channels, bool failed) {
-        emit threadProjectionChanged(id, channels, true, failed);
-    });
+    if (threadTreesEnabled_) observeThreads(*it, true);
     connect(&account.drafts(), &DraftService::draftsChanged, context,
         [this, id] {
             if (auto* owner = this->account(id))
@@ -349,6 +384,7 @@ void SidebarChannelSources::detach(const QString& id, bool retainAccount)
         it->backend.clear();
         return;
     }
+    if (it->threadContext) observeThreads(*it, false);
     auto* context = it->context;
     _sources.erase(it);
     delete context;
@@ -676,7 +712,8 @@ static SidebarTeamProjection projectTeamChannels(Account& account, const Sidebar
         personal ? personal->id : QString(),
         [&](const SidebarCategory& category, bool applySearch) {
             auto ids = sidebar.visibleChannelIds(category, applySearch, current);
-            if (category.type == "direct_messages" && !(applySearch && sidebar.conversationSearchActive())) {
+            if (!extra.isEmpty() && category.type == "direct_messages"
+                && !(applySearch && sidebar.conversationSearchActive())) {
                 for (const auto& id : extra)
                     if (category.channelIds.contains(id) && !ids.contains(id))
                         ids.append(id);
@@ -787,7 +824,7 @@ SidebarTeamReconcileResult SidebarChannelSources::reconcileMerged(
         auto& sidebar = owner->conversations();
         const auto* retained = current && &current->storage == &storage ? current : nullptr;
         auto ids = sidebar.visibleDirectConversationIds(retained);
-        if (!sidebar.conversationSearchActive()) {
+        if (!threadParents.isEmpty() && !sidebar.conversationSearchActive()) {
             for (const auto& extra : threadParents.value(id))
                 if (!ids.contains(extra)) ids.append(extra);
         }
