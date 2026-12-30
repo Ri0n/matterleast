@@ -8394,7 +8394,7 @@ Channel: %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Remove this unverified server from all profiles and views?</source>
+        <source>Remove this server from all profiles and views?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

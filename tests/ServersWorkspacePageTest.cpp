@@ -112,7 +112,7 @@ private slots:
         QCOMPARE(accounts.allAccounts().size(), 1);
         auto* item = accounts.allAccounts().first();
         QVERIFY(!item->backend() && !item->loginInProgress());
-        QVERIFY(item->record()->hasPendingConfiguration());
+        QVERIFY(item->record()->isConfigured() && !item->record()->hasConnectionIdentity());
         const auto id = item->id();
 
         AccountManager restored;
@@ -153,7 +153,7 @@ private slots:
             auto* menu = page.findChild<QMenu*>();
             QVERIFY(menu);
             menu->close();
-            auto* remove = menu->findChild<QAction*>("removeConfiguredAccount");
+            auto* remove = menu->findChild<QAction*>("removeAccount");
             QVERIFY(remove && remove->isEnabled());
             QTimer::singleShot(0, &page, [&page] {
                 auto* question = page.findChild<QMessageBox*>();
@@ -175,22 +175,30 @@ private slots:
         QTcpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         const auto endpoint = QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort());
-        auto* dialog = new LoginDialog(nullptr, endpoint, QString());
-        QSignalSpy accepted(dialog, &QDialog::accepted);
-        auto* login = dialog->findChild<QLineEdit*>(
+        AccountManager accounts;
+        LoginDialog dialog(nullptr, endpoint);
+        dialog.setAttribute(Qt::WA_DeleteOnClose, false);
+        dialog.configureNewAccount(accounts);
+        QSignalSpy accepted(&dialog, &QDialog::accepted);
+        auto* login = dialog.findChild<QLineEdit*>(
             QStringLiteral("username_lineEdit"));
-        auto* password = dialog->findChild<QLineEdit*>(
+        auto* password = dialog.findChild<QLineEdit*>(
             QStringLiteral("password_lineEdit"));
         QVERIFY(login);
         QVERIFY(password);
         login->setText(QStringLiteral("tester"));
         password->setText(QStringLiteral("nonsecret-test-password"));
-        auto* button = dialog->findChild<QPushButton*>(
+        auto* button = dialog.findChild<QPushButton*>(
             QStringLiteral("login_pushButton"));
         QVERIFY(button);
         button->click();
         QCOMPARE(accepted.count(), 1);
-        // QDialog deletes itself after accepted because it is a modal editor.
+        QVERIFY(password->text().isEmpty());
+        QCOMPARE(accounts.allAccounts().size(), 1);
+        auto* added = accounts.allAccounts().first();
+        QCOMPARE(added->record()->serverBaseUrl, endpoint);
+        QVERIFY(added->loginInProgress());
+        added->cancelLogin();
     }
 };
 

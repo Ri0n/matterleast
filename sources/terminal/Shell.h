@@ -32,7 +32,7 @@ private:
         bool active;
     };
     struct Retirement { QPointer<Account> owner; QPointer<Backend> backend; };
-    enum class Page { Servers, Channels, Layout, Login, Rename, Help, ConfirmHttp, ConfirmLogout, ConfirmLocal };
+    enum class Page { Servers, Channels, Layout, Login, Rename, Help, ConfirmHttp, ConfirmLogout, ConfirmRemove, ConfirmLocal };
     void paint();
     void openChannels();
     void openLayout();

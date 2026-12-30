@@ -23,6 +23,8 @@
 #include "mobile/MobileVideoFrameSource.h"
 #include "mobile/MobileAttachmentImage.h"
 #include "PreviewHttpServer.h"
+#include "FakeMattermostServer.h"
+#include "backend/SessionTokenStore.h"
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QInputMethod>
@@ -1247,39 +1249,22 @@ ListModel {
     secret->setProperty("passwordVisible", true);
     tokenMode->setProperty("checked", true);
     if (!secret->property("text").toString().isEmpty()
-        || secret->property("passwordVisible").toBool()
+        || secret->property("passwordVisible").toBool() || secret->property("canUndo").toBool()
         || !secret->property("personalAccessToken").toBool())
         return 1;
     {
-        QTcpServer loginServer;
+        Mattermost::SessionTokenStore::useInMemoryBackendForTests();
+        Mattermost::Test::FakeMattermostServer loginServer("user-a");
+        loginServer.rejectIdentity = true;
         if (!loginServer.listen(QHostAddress::LocalHost))
             return 1;
-        bool received = false, tokenRequest = false;
-        QObject::connect(&loginServer, &QTcpServer::newConnection, &loginServer, [&] {
-            while (auto* socket = loginServer.nextPendingConnection()) {
-                auto bytes = std::make_shared<QByteArray>();
-                QObject::connect(socket, &QTcpSocket::readyRead, socket, [&, socket, bytes] {
-                    bytes->append(socket->readAll());
-                    if (!bytes->contains("\r\n\r\n")) return;
-                    const auto header = bytes->left(bytes->indexOf("\r\n\r\n"));
-                    const auto line = header.left(header.indexOf("\r\n"));
-                    received = true;
-                    tokenRequest = line.startsWith("GET /api/v4/users/me ")
-                        && header.contains("not-a-real-token");
-                    const QByteArray body = "{\"message\":\"Unauthorized\",\"status_code\":401}";
-                    socket->write("HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\n"
-                                  "Connection: close\r\nContent-Length: "
-                                  + QByteArray::number(body.size()) + "\r\n\r\n" + body);
-                    socket->disconnectFromHost();
-                });
-            }
-        });
-        server->setProperty("text", QStringLiteral("http://127.0.0.1:%1/").arg(loginServer.serverPort()));
+        server->setProperty("text", loginServer.origin());
         user->setProperty("text", QStringLiteral("smoke-user"));
         secret->setProperty("text", QStringLiteral("not-a-real-token"));
         if (!signIn->isEnabled() || !QMetaObject::invokeMethod(signIn, "clicked")
-            || !waitFor([&] { return received && !controller.busy(); })
-            || !tokenRequest || !controller.hasAccounts() || controller.status().isEmpty()
+            || !waitFor([&] { return loginServer.identityRequests == 1 && !controller.busy(); })
+            || !loginServer.identityCookies.value(0).contains("MMAUTHTOKEN=not-a-real-token")
+            || !controller.hasAccounts() || controller.status().isEmpty()
             || !controller.statusDetails().contains(QStringLiteral("401"))
             || !window->property("loginVisible").toBool() || runtime.accounts().layout().accounts.size() != 1
             || secret->property("text").toString() != QStringLiteral("not-a-real-token")
@@ -1288,22 +1273,40 @@ ListModel {
             return 1;
         }
         const auto id = runtime.accounts().layout().accounts.first().id;
-        received = false;
         user->setProperty("text", QStringLiteral("retry-user"));
+        if (!secret->property("text").toString().isEmpty())
+            return 1;
+        secret->setProperty("text", QStringLiteral("not-a-real-token"));
         if (!controller.requiresLogin(id) || !QMetaObject::invokeMethod(signIn, "clicked")
-            || !waitFor([&] { return received && !controller.busy(); })
+            || !waitFor([&] { return loginServer.identityRequests == 2 && !controller.busy(); })
             || runtime.accounts().layout().accounts.size() != 1
             || runtime.accounts().layout().accounts.first().id != id
-            || runtime.accounts().layout().accounts.first().connectionLogin() != QStringLiteral("retry-user")
+            || runtime.accounts().layout().accounts.first().loginName != QStringLiteral("retry-user")
             || runtime.accounts().account(id)->backend()) {
             qWarning("Retry must update the submitted account without binding a session");
             return 1;
         }
+
+        // A settings login must switch exclusive profiles like the main form.
+        loginServer.rejectIdentity = false;
+        Mattermost::Test::FakeMattermostServer secondServer("user-b");
+        Mattermost::AccountManager profiles;
+        Mattermost::MobileController editor(profiles);
+        editor.login(loginServer.origin(), "user-a", "token-a", true, {}, {}, false);
+        if (!secondServer.listen(QHostAddress::LocalHost)
+            || !waitFor([&] { return profiles.activeBackend() && !editor.busy(); })) return 1;
+        auto* first = profiles.account(editor.accountId());
+        auto* second = profiles.createAccount();
+        if (!first || !second || !second->saveConfiguration(secondServer.origin(), "user-b", "B", {})
+            || editor.beginServerEdit(second->id()).isEmpty() || !first->backend()) return 1;
+        editor.saveServerEdit("B", secondServer.origin(), "user-b", "token-b", true, {});
+        if (!waitFor([&] { return !editor.serverEditBusy() && !first->backend() && second->backend(); })
+            || editor.accountId() != second->id() || profiles.activeBackend() != second->backend()) {
+            qWarning("Settings sign-in must retire the outgoing profile and activate the edited account");
+            return 1;
+        }
     }
-    tokenMode->setProperty("checked", false);
-    if (!secret->property("text").toString().isEmpty()
-        || secret->property("personalAccessToken").toBool())
-        return 1;
+    // Close without clearing the failed token or changing modes first.
     window->setProperty("showLogin", false);
     {
         auto& manager = runtime.accounts();
@@ -1318,16 +1321,19 @@ ListModel {
         auto* endpoint = editor->findChild<QQuickItem*>(QStringLiteral("serverEditUrl"));
         auto* retry = editor->findChild<QQuickItem*>(QStringLiteral("serverEditSecret"));
         if (!remove || !remove->isVisible() || !endpoint || !retry
-            || retry->property("text").toString() != QStringLiteral("not-a-real-token")
+            || !retry->property("text").toString().isEmpty()
             || retry->property("passwordVisible").toBool() || editor->property("error").toString().isEmpty()
             || !editor->property("errorDetails").toString().contains(QStringLiteral("401"))
+            || !retry->setProperty("text", QStringLiteral("temporary-secret"))
+            || !retry->setProperty("passwordVisible", true)
+            || !QMetaObject::invokeMethod(retry, "clear")
             || !endpoint->setProperty("text", QStringLiteral("https://other.invalid/"))
-            || !retry->property("text").toString().isEmpty()
+            || !retry->property("text").toString().isEmpty() || retry->property("canUndo").toBool()
             || !QMetaObject::invokeMethod(remove, "clicked")
             || !waitFor([&] { return confirm->property("opened").toBool(); })
             || !manager.account(id) || !QMetaObject::invokeMethod(confirm, "accept")
             || !waitFor([&] { return !editor->property("visible").toBool() && !controller.hasAccounts(); })) {
-            qWarning("Servers must restore scoped diagnostics and secrets and confirm removal");
+            qWarning("Servers must restore only diagnostics, discard secrets and confirm removal");
             return 1;
         }
 
@@ -1348,14 +1354,14 @@ ListModel {
             return 1;
         const auto saved = manager.layout().accounts.first();
         const auto catalog = manager.layout().toJson();
-        if (!saved.hasPendingConfiguration() || saved.hasConnectionIdentity()
+        if (!saved.isConfigured() || saved.hasConnectionIdentity()
             || saved.name != QStringLiteral("Server A") || manager.account(saved.id)->loginInProgress()
-            || !manager.removeConfiguredAccount(saved.id) || !manager.load(catalog))
+            || !manager.removeAccount(saved.id) || !manager.load(catalog))
             return 1;
         controller.restoreWorkspaceSelection();
         if (!controller.accountId().isEmpty() || !controller.requiresLogin(saved.id)
-            || !manager.account(saved.id)->retryCredentials().token.isEmpty()
-            || !manager.removeConfiguredAccount(saved.id))
+            || controller.beginLogin(saved.id).contains(QStringLiteral("secret"))
+            || !manager.removeAccount(saved.id))
             return 1;
         form = loader->property("item").value<QObject*>();
         if (!form) return 1;
@@ -4345,12 +4351,11 @@ ListModel {
                     || !pressBack()
                     || !waitFor([&] { return !dialog->property("visible").toBool(); })
                     || controller.serverEditBusy() || owner->loginInProgress() || owner->backend()
-                    || !owner->record()->hasPendingConfiguration()
-                    || owner->record()->connectionLogin() != QStringLiteral("changed-login")
-                    || owner->record()->serverBaseUrl != QStringLiteral("http://127.0.0.1:1/")
-                    || owner->record()->serverUserId != QStringLiteral("smoke-account-a")
+                    || owner->record()->loginName != QStringLiteral("changed-login")
+                    || owner->record()->serverBaseUrl != QStringLiteral("http://127.0.0.1:%1/").arg(pendingLogin.serverPort())
+                    || !owner->record()->serverUserId.isEmpty()
                     || runtime.accounts().layout().toJson().contains("synthetic-token")
-                    || !secretField->property("text").toString().isEmpty()) {
+                    || !secretField->property("text").toString().isEmpty() || secretField->property("canUndo").toBool()) {
                     qWarning("Server editor smoke: credential submission or cancellation targeted the wrong account");
                     app.exit(1);
                     return;
@@ -4405,7 +4410,7 @@ ListModel {
                 credentials.domain = QStringLiteral("http://127.0.0.1:%1/").arg(slowLogin.serverPort());
                 credentials.username = QStringLiteral("smoke-login");
                 credentials.token = QStringLiteral("pending-token");
-                other->login(credentials, {}, {}, Mattermost::Account::TokenPersistence::AlreadyStored, true);
+                other->login(credentials, {});
                 controller.openWorkspace(QStringLiteral("vab"), QStringLiteral("a"));
                 if (!other->loginInProgress() || controller.accountId() != QStringLiteral("a")
                     || !controller.sidebarTeamTitle().isEmpty() || controller.sidebar()->rowCount() != 0) {

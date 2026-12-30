@@ -40,16 +40,11 @@ class AccountManager;
 class LoginDialog: public QDialog {
 	Q_OBJECT
 public:
-    // New-server forms collect credentials; existing accounts authenticate
-    // directly through Account without exposing their network session.
     LoginDialog(QWidget* parent, const QString& server = {},
                 const QString& login = {}, Account* account = nullptr);
-    BackendLoginData submittedCredentials() const { return _submittedCredentials; }
     void configureNewAccount(AccountManager& manager);
     Account* editingAccount() const;
     void configureExistingAccount(const QString& name, const QString& userId);
-    QStringList mirrors() const { return _mirrors; }
-    QString displayName() const;
     bool submittedNewCredentials() const { return _credentialsSubmitted; }
 	~LoginDialog ();
     void embed();
@@ -58,6 +53,8 @@ private slots:
 	void on_login_pushButton_clicked();
 
 private:
+    QString displayName() const;
+    bool matchesVerifiedAccount() const;
     bool readMirrors();
     void saveWithoutLogin();
     void signIn(const BackendLoginData& credentials);
@@ -76,7 +73,6 @@ private:
     QPushButton* _save = nullptr;
     QPointer<AccountManager> _manager;
     QPointer<Account> _account;
-    BackendLoginData _submittedCredentials;
 	Ui::LoginDialog*	ui;
     bool _editingExisting = false;
     bool _credentialsSubmitted = false;

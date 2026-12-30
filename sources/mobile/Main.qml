@@ -780,25 +780,26 @@ ApplicationWindow {
         property BackLayer backLayer: BackLayer { surface: serverSettings; dismiss: function() { serverSettings.reject() } }
         property string error: ""
         property string errorDetails: ""
-        property bool removable: false
         readonly property bool saving: window.controller.serverEditBusy
         readonly property bool credentialsEditable: window.controller.serverCredentialsEditable
+        function identityChanged() {
+            if (editSecretField) editSecretField.discardSecret()
+            if (editUserId) editUserId.text = ""
+        }
         function edit(id) {
             const details = window.controller.beginServerEdit(id)
             if (!details || !Object.keys(details).length)
                 return
             error = String(details.error || "")
             errorDetails = String(details.details || "")
-            removable = !!details.removable
             editScroll.contentItem.contentY = 0
             aliasField.text = String(details.alias || "")
             editMirrors.text = String(details.mirrors || "")
             editServerField.text = String(details.server || "")
             editLoginField.text = String(details.login || "")
             editUserId.text = String(details.userId || "")
-            editTokenMode.checked = !!details.tokenMode
-            editSecretField.text = String(details.secret || "")
-            editSecretField.passwordVisible = false
+            editTokenMode.checked = false
+            editSecretField.discardSecret()
             window.controller.requestLoginHint(editServerField.text)
             open()
         }
@@ -811,7 +812,7 @@ ApplicationWindow {
         onAboutToHide: {
             window.controller.cancelServerEdit()
             window.controller.clearLoginHint()
-            editSecretField.clear()
+            editSecretField.discardSecret()
         }
         Connections {
             target: window.controller
@@ -860,7 +861,7 @@ ApplicationWindow {
                     height: 48
                     readOnly: !serverSettings.credentialsEditable
                     inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
-                    onTextChanged: if (editSecretField) editSecretField.clear()
+                    onTextChanged: serverSettings.identityChanged()
                     onTextEdited: window.controller.clearLoginHint()
                     onEditingFinished: if (serverSettings.visible && serverSettings.credentialsEditable)
                         window.controller.requestLoginHint(text)
@@ -882,6 +883,7 @@ ApplicationWindow {
                 TextField {
                     id: editLoginField
                     objectName: "serverEditLogin"
+                    onTextChanged: serverSettings.identityChanged()
                     width: parent.width
                     height: 48
                     readOnly: !serverSettings.credentialsEditable
@@ -894,7 +896,7 @@ ApplicationWindow {
                     width: parent.width
                     text: qsTr("Use personal access token")
                     enabled: serverSettings.credentialsEditable
-                    onCheckedChanged: if (editSecretField) editSecretField.clear()
+                    onCheckedChanged: if (editSecretField) editSecretField.discardSecret()
                 }
                 Label { text: editTokenMode.checked ? qsTr("Personal access token") : qsTr("Password") }
                 PasswordField {
@@ -933,8 +935,7 @@ ApplicationWindow {
                 Button {
                     objectName: "serverEditRemove"
                     width: parent.width
-                    visible: serverSettings.removable
-                    enabled: serverSettings.credentialsEditable
+                    visible: serverSettings.credentialsEditable
                     text: qsTr("Remove account")
                     onClicked: removeAccount.open()
                 }
@@ -1066,7 +1067,6 @@ ApplicationWindow {
     }
     Connections {
         target: window.controller
-        function onLoginSucceeded() { window.showLogin = false }
         function onConfigurationSaved() { window.showLogin = false }
         function onScopedSearchInputRequested() {
             window.pendingScopedSearchFocus = true
@@ -2192,8 +2192,6 @@ ApplicationWindow {
                 userField.text = String(fields.login || "")
                 loginAlias.text = String(fields.alias || "")
                 loginMirrors.text = String(fields.mirrors || "")
-                tokenMode.checked = !!fields.tokenMode
-                passwordField.text = String(fields.secret || "")
                 window.controller.requestSignInOptions(serverField.text)
             }
             Component.onDestruction: {
@@ -2248,7 +2246,7 @@ ApplicationWindow {
                     width: loginForm.width - 2 * loginForm.padding
                     height: 52
                     font.pixelSize: 17
-                    onTextChanged: if (passwordField) passwordField.clear()
+                    onTextChanged: if (passwordField) passwordField.discardSecret()
                     onTextEdited: {
                         loginScroll.suggestSso = true
                         window.controller.clearLoginHint()
@@ -2326,6 +2324,7 @@ ApplicationWindow {
                 TextField {
                     id: userField
                     objectName: "loginUserField"
+                    onTextChanged: if (passwordField) passwordField.discardSecret()
                     onTextEdited: {
                         loginScroll.suggestSso = false
                         window.controller.cancelSso()
@@ -2346,7 +2345,7 @@ ApplicationWindow {
                     onCheckedChanged: {
                         loginScroll.suggestSso = false
                         window.controller.cancelSso()
-                        if (passwordField) passwordField.clear()
+                        if (passwordField) passwordField.discardSecret()
                     }
                 }
                 Label {

@@ -257,7 +257,7 @@ QVariant WorkspaceTreeModel::data(const QModelIndex& idx, int role) const
         const int row = _accounts.rowForId(node->accountId);
         QStringList lines;
         lines << account->name << _accounts.index(row, 0).data(Qt::ToolTipRole).toString()
-              << account->connectionServer() << account->connectionLogin();
+              << account->serverBaseUrl << account->loginName;
         const QString version = _accounts.data(_accounts.index(row, 0),
             AccountListModel::ServerVersionRole).toString();
         if (!version.isEmpty())

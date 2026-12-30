@@ -8693,8 +8693,8 @@ Channel: %3</source>
         <translation>Удалить сервер</translation>
     </message>
     <message>
-        <source>Remove this unverified server from all profiles and views?</source>
-        <translation>Удалить этот неподтверждённый сервер из всех профилей и представлений?</translation>
+        <source>Remove this server from all profiles and views?</source>
+        <translation>Удалить этот сервер из всех профилей и представлений?</translation>
     </message>
     <message>
         <source>Could not remove server.</source>

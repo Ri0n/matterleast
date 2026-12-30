@@ -242,20 +242,23 @@ a page from the bar and verifies the code text, copy control and channel link.
 
 ## Unverified account retries
 
-Quick previously discarded failed additions and guessed the retry target from
-the visible workspace and typed login. The same form must keep its local account
-ID until success or dismissal. On failure keep the input, summary and details
-visible. Servers must reopen that specific account even after a process restart.
-Show sign-in state separately from the display name. Allow confirmed removal
-of unverified additions only.
+Failed sign-in used to discard new accounts. Reopening an editor could also
+restore a password or token after the form was dismissed. Account now stores
+only one configuration per local ID. Save and Sign in commit edits, even if the
+request fails or is cancelled. AccountManager owns identity checks and storage
+invalidation. Both Quick sign-in paths select the account through AccountManager
+on success so exclusive profiles switch together.
 
-Account and AccountManager own configuration persistence, identity checks and
-promotion. The editor reads the pending endpoint and mirrors from that record.
-A failed edit must preserve the verified identity, session token and cache.
-A password or PAT may be filled from the same account's in-memory attempt only,
-and changing the destination clears the input. Never persist it through QML.
-The Quick smoke test covers loopback rejection, retry with changed input,
-failure details, secret clearing, confirmed removal, offline save, catalog
-reload and cancellation of a verified endpoint edit. Qt 6.8.2 host C++ syntax
-checks for the controller and smoke test and QML bytecode generation passed.
-Full smoke execution and Android keyboard, Back and restart checks remain pending.
+Keep the local ID for retries. Only the active form keeps the entered secret.
+Discard the field and its undo history on dismissal and on changes to the
+server, login or credential type. Plain TextInput.clear() can be undone after
+reopening the dialog, even if the text was already blank. Servers reopens
+with non-secret settings and the most recent in-memory diagnostic.
+Ask for confirmation before removing a disconnected account from all views.
+
+Quick smoke covers loopback rejection, retry on the same ID, discarding secrets
+on dismissal, confirmed removal, offline save, catalog reload, exclusive
+profile switching and cancellation after a server change. An offscreen host
+check with a mock controller verified credential reset, including undo, and
+confirmation using the actual forms. Device checks for the keyboard, Back
+and restart remain pending.

@@ -122,6 +122,7 @@ def exercise_client(home, mode):
         return stream.stdout.readline().strip()
 
     def wait(marker):
+        repaint = mode == "login" and marker
         offset = len(transcript)
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
@@ -132,6 +133,11 @@ def exercise_client(home, mode):
                     os.write(master, b"\x1b[0n")
                 if marker and marker in transcript[offset:]:
                     return
+            elif repaint and len(transcript) > offset:
+                # Termpaint can skip unchanged cells inside login prompts.
+                # Ask for a full frame once before timing out on a split marker.
+                repaint = False
+                os.write(master, b"\x0c")
             elif child.poll() is not None:
                 if not marker:
                     return
@@ -688,9 +694,35 @@ def exercise_client(home, mode):
                     wait(b"Enter Open  F3 Channels")
                     os.write(master, b"e")
                     wait(b"Password")
+                    os.write(master, b"\x1b")
+                    wait(b"Enter Open")
+                    # A PAT identifies the same user regardless of the typed login.
+                    # The new record stays selected and can be repaired or removed.
+                    os.write(master, b"a")
+                    wait(b"Password")
+                    os.write(master, url + b"\rduplicate-user\r\x1b[Cprivate-test-value\r")
+                    wait(b"unencrypted")
+                    os.write(master, b"y")
+                    wait(b"already configured")
+                    os.write(master, b"\x1b")
+                    wait(b"x Remove")
+                    offset = len(transcript)
+                    os.write(master, b"e")
+                    wait(b"Esc Back")
+                    assert b"Password" in transcript[offset:] and b"********" not in transcript[offset:]
+                    os.write(master, b"\x1b")
+                    wait(b"x Remove")
+                    os.write(master, b"x")
+                    wait(b"Remove this account?")
+                    os.write(master, b"y")
+                    wait(b"Enter Open")
+                    offset = len(transcript)
+                    os.write(master, b"\x0c")
+                    wait(b"Enter Open")
+                    assert b"rdlLab" in transcript[offset:] and b"duplicate-user" not in transcript[offset:]
             elif mode == "cancel":
                 os.write(master, b"\x1b")
-                wait(b"F3 Channels")
+                wait(b"Sign-in required")
                 server.release.set()
             os.write(master, b"\x1b[21~")
         elif mode in ("invalid", "russian"):
@@ -725,7 +757,7 @@ def exercise_client(home, mode):
             os.write(master, b"\x0c")
             wait(b"F3 Channels")
             os.write(master, b"\x1bOP")
-            wait(b"shortcuts")
+            wait(b"Remove account")
             os.write(master, b"\x1b[21~")
         else:
             child.send_signal(mode)

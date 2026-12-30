@@ -77,7 +77,7 @@ public:
     // Runtime registration is immediate; explicit configuration can precede sign-in.
     Account* createAccount();
     void discardUnconfiguredAccount(Account* account);
-    bool removeConfiguredAccount(const QString& id);
+    bool removeAccount(const QString& id);
 
     // Opening the editor is observational: preserve connection state and
     // any pending restoration until the user explicitly signs in.
@@ -136,8 +136,8 @@ private:
     Account* ensureAccount(const QString& id);
     Account* findIdentity(const QString& server, const QString& userId) const;
     bool confirmIdentity(Account* account, const QString& server, const QString& userId,
-                         const QString& loginName, const QString& displayName,
-                         bool allowServerChange, const std::optional<QStringList>& mirrors);
+                         const QString& loginName, const QString& displayName);
+    void forgetIdentity(Account* item);
     void sessionStarted(Account* account, const QString& previousViewId);
     void rebuildModel();
     void commitLayout(WorkspaceLayout updated);

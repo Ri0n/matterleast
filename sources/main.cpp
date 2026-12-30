@@ -557,9 +557,7 @@ void MattermostApplication::openLoginWindow(const QString& recoveryAccountId,
             trayWindow.showWindow();
             return;
         }
-        // Additional server: the dialog only collects credentials. No
-        // network operation or artificial Backend belongs to the modal form.
-        // Once accepted it disappears and the Servers tree shows progress.
+        // AccountManager continues the login after the modal form closes.
         auto* dialog = new LoginDialog(mainWindow.get(),
                                        suggestedServer, suggestedLogin);
         dialog->configureNewAccount(runtime.accounts());
@@ -570,8 +568,6 @@ void MattermostApplication::openLoginWindow(const QString& recoveryAccountId,
         });
         connect(dialog, &QDialog::accepted, this, [this, dialog] {
             if (loginDialog == dialog) loginDialog = nullptr;
-            if (dialog->submittedNewCredentials())
-                runtime.accounts().beginNewServerLogin(dialog->submittedCredentials(), dialog->displayName(), dialog->mirrors());
             if (mainWindow) mainWindow->showServersSidebar();
         });
         dialog->open();
@@ -590,8 +586,8 @@ void MattermostApplication::openLoginWindow(const QString& recoveryAccountId,
     }
     const auto record = *item->record();
     auto* dialog = new LoginDialog(mainWindow.get(),
-        record.connectionServer().isEmpty() ? suggestedServer : record.connectionServer(),
-        record.connectionLogin().isEmpty() ? suggestedLogin : record.connectionLogin(), item);
+        record.serverBaseUrl.isEmpty() ? suggestedServer : record.serverBaseUrl,
+        record.loginName.isEmpty() ? suggestedLogin : record.loginName, item);
     loginDialog = dialog;
     dialog->configureExistingAccount(record.name, record.serverUserId);
     if (!mainWindow)

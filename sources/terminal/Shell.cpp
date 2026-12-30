@@ -206,8 +206,8 @@ void Shell::edit(const QString& id)
         return notice(tr("Disconnect before signing in again"));
     awaitingStorage.clear();
     editingId = id;
-    fields[0] = item ? item->record()->connectionServer() : QString();
-    fields[1] = item ? item->record()->connectionLogin() : QString();
+    fields[0] = item ? item->record()->serverBaseUrl : QString();
+    fields[1] = item ? item->record()->loginName : QString();
     fields[2].clear();
     field = fields[0].isEmpty() ? 0 : 2;
     token = false;
@@ -268,20 +268,24 @@ void Shell::submit(bool allowHttp)
     const auto serial = ++generation;
     const QPointer<Shell> self(this);
     const QPointer<Account> owner(item);
-    const bool pendingEdit = item->record() && item->record()->hasPendingConfiguration();
-    item->login(data, {}, [self, owner, serial](bool ok, const QString& duplicate) {
+    item->login(data, {}, [self, owner, serial](bool ok, const QString&) {
         if (!self || !owner || serial != self->generation || self->attempt != owner) return;
         self->attempt.clear();
         self->busy = false;
         auto& accounts = self->runtime.accounts();
-        const auto id = ok ? owner->id() : duplicate;
-        // The terminal keeps the secret only in its open, masked form.
-        owner->clearRetryCredentials();
-        if (!ok && !owner->record()) accounts.discardUnconfiguredAccount(owner);
-        if (id.isEmpty()) {
-            if (owner->record()) self->editingId = owner->id();
+        const auto id = owner->id();
+        if (!ok) {
+            const auto message = owner->lastLoginFailure().summary;
+            if (!owner->record()) {
+                accounts.discardUnconfiguredAccount(owner);
+            } else if (self->editingId.isEmpty()) {
+                // Esc should return to the new record, even on a duplicate.
+                self->editingId = id;
+                for (int i = 0; i < self->rows.size(); ++i)
+                    if (self->rows[i].account == id) self->selected = i;
+            }
             self->field = 2;
-            return self->notice(owner->lastLoginFailure().summary);
+            return self->notice(message.isEmpty() ? tr("Sign-in failed. Check server and login") : message);
         }
         self->cancel();
         if (!accounts.selectAccount(id)) return self->notice(tr("Cannot select account"));
@@ -289,9 +293,9 @@ void Shell::submit(bool allowHttp)
         for (int i = 0; i < self->rows.size(); ++i)
             if (self->rows[i].account == id && self->rows[i].view == accounts.activeViewId())
                 self->selected = i;
-        if (ok) self->awaitingStorage = id;
-        self->notice(ok ? tr("Signed in. Keyring save not verified") : tr("Existing account selected"));
-    }, Account::TokenPersistence::BestEffort, pendingEdit);
+        self->awaitingStorage = id;
+        self->notice(tr("Signed in. Keyring save not verified"));
+    });
 }
 
 void Shell::openChannels()
@@ -393,6 +397,15 @@ void Shell::text(const QString& value, bool paste)
         return;
     }
     if (page == Page::ConfirmHttp && value == "y") return submit(true);
+    if (page == Page::ConfirmRemove) {
+        if (value == "n") return cancel();
+        if (value != "y" || queued) return;
+        const auto id = editingId;
+        cancel();
+        if (!runtime.accounts().removeAccount(id)) return notice(tr("Cannot remove account"));
+        unsavedSessions.remove(id);
+        return;
+    }
     if (page == Page::ConfirmLocal) {
         if (value == "n") return cancel();
         if (value != "y" || queued) return;
@@ -429,15 +442,22 @@ void Shell::text(const QString& value, bool paste)
     if (id.isEmpty()) return notice(tr("Choose a server first"));
     auto* item = manager.account(id);
     if (!item) return;
+    if (value == "x") {
+        if (item->backend() || item->loginInProgress())
+            return notice(tr("Disconnect before removing this account"));
+        editingId = id;
+        page = Page::ConfirmRemove;
+        return notice({});
+    }
     if (value == "e") {
-        if (!manager.layout().activeProfileAccountIds().contains(id))
+        if (item->record() && item->record()->hasConnectionIdentity()
+            && !manager.layout().activeProfileAccountIds().contains(id))
             return notice(tr("Activate this view first"));
         return edit(id);
     }
     if (value == "c") {
         if (item->backend() || item->loginInProgress()) return notice(tr("Already connected or connecting"));
-        if (!item->record() || !item->record()->hasConnectionIdentity()
-            || item->record()->hasPendingConfiguration()) return edit(id);
+        if (!item->record() || !item->record()->hasConnectionIdentity()) return edit(id);
         if (!manager.layout().activeProfileAccountIds().contains(id))
             return notice(tr("Activate this view first"));
         manager.restoreAccount(id);
@@ -493,7 +513,7 @@ void Shell::key(Key input)
         return QCoreApplication::quit();
     }
     if (!valid) return;
-    if (page == Page::ConfirmLocal && input == Key::Enter) return cancel();
+    if ((page == Page::ConfirmLocal || page == Page::ConfirmRemove) && input == Key::Enter) return cancel();
     awaitingStorage.clear();
     if (page == Page::Layout) {
         if ((small() || busy || !retirements.isEmpty()) && input != Key::Escape) return;
@@ -550,17 +570,15 @@ void Shell::key(Key input)
         return refresh();
     }
     if (page == Page::Login) {
-        const auto* account = runtime.accounts().account(editingId);
-        const int first = account && account->record() && account->record()->hasConnectionIdentity() ? 1 : 0;
         if (input == Key::Submit || (input == Key::Enter && field == 2)) return submit();
         if (input == Key::Tab || input == Key::Down || input == Key::Enter)
-            field = field == 2 ? first : field + 1;
-        if (input == Key::Up) field = field == first ? 2 : field - 1;
+            field = (field + 1) % 3;
+        if (input == Key::Up) field = (field + 2) % 3;
         if (input == Key::Left || input == Key::Right) {
             token = !token;
             fields[2].clear();
         }
-        if (input == Key::Backspace && field >= first) {
+        if (input == Key::Backspace) {
             QTextBoundaryFinder finder(QTextBoundaryFinder::Grapheme, fields[field]);
             finder.toEnd();
             const auto pos = finder.toPreviousBoundary();

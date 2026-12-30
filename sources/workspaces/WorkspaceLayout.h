@@ -37,29 +37,11 @@ public:
 
         QStringList mirrors = {};
 
-        // Explicit edits await authentication. Only the verified fields above
-        // may identify a token, local cache or live account.
-        QString configuredServerBaseUrl = {};
-        QString configuredLoginName = {};
-        QStringList configuredMirrors = {};
-
-        bool hasPendingConfiguration() const { return !configuredServerBaseUrl.isEmpty(); }
-        QString connectionServer() const { return hasPendingConfiguration() ? configuredServerBaseUrl : serverBaseUrl; }
-        QString connectionLogin() const { return hasPendingConfiguration() ? configuredLoginName : loginName; }
-        QStringList connectionMirrors() const { return hasPendingConfiguration() ? configuredMirrors : mirrors; }
-        void clearPendingConfiguration()
-        {
-            configuredServerBaseUrl.clear();
-            configuredLoginName.clear();
-            configuredMirrors.clear();
-        }
-
-        // Imported v1 accounts have no connection metadata yet.
-        bool hasConnectionIdentity() const
-        {
-            return !serverBaseUrl.isEmpty() && !serverUserId.isEmpty()
-                && !loginName.isEmpty();
-        }
+        // Imported v1 records have no endpoint. A configured account can
+        // be saved before the server identifies its user.
+        bool isConfigured() const { return !serverBaseUrl.isEmpty(); }
+        bool hasConnectionIdentity() const { return isConfigured() && !serverUserId.isEmpty() && !loginName.isEmpty(); }
+        bool matchesConfiguration(const QString& server, const QString& login) const;
     };
     static std::optional<QStringList> parseMirrors(const QString& text);
     struct Profile {
@@ -114,7 +96,7 @@ public:
     const Account* uniqueAccountForServer(const QString& serverBaseUrl) const;
     bool configureAccount(const QString& id, const QString& server, const QString& login,
                           const QString& displayName, const QStringList& mirrors);
-    bool removeConfiguredAccount(const QString& id);
+    bool removeAccount(const QString& id);
     QString upsertAuthenticatedAccount(const QString& serverBaseUrl,
                                        const QString& serverUserId,
                                        const QString& loginName,

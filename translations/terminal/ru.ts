@@ -25,8 +25,8 @@
     <message><source>Already disconnected</source><translation>Уже отключено</translation></message>
     <message><source>d Disconnect   l Logout</source><translation>d Отключить   l Выйти</translation></message>
     <message><source>d Cancel connection</source><translation>d Отменить подключение</translation></message>
-    <message><source>c Connect   e Sign in again</source><translation>c Подключить   e Войти заново</translation></message>
-    <message><source> e Sign in again   F3 Channels   L Layout   F10 Quit</source><translation> e Войти снова   F3 Каналы   L Раскладка   F10 Выход</translation></message>
+    <message><source>c Connect   e Sign in again   x Remove</source><translation>c Подключить   e Войти заново   x Удалить</translation></message>
+    <message><source> e Sign in again   x Remove   F3 Channels   L Layout   F10 Quit</source><translation> e Войти снова   x Удалить   F3 Каналы   L Раскладка   F10 Выход</translation></message>
     <message><source>Paste cancelled: input changed</source><translation>Ввод изменился, вставка отменена</translation></message>
     <message><source>Paste too large</source><translation>Слишком большой текст</translation></message>
     <message><source>Signed in. Credentials saved</source><translation>Вход выполнен, данные сохранены</translation></message>
@@ -42,7 +42,10 @@
     <message><source>Sign-in failed. Check server and login</source><translation>Ошибка входа. Проверьте сервер и логин</translation></message>
     <message><source>Cannot select account</source><translation>Не удалось выбрать аккаунт</translation></message>
     <message><source>Signed in. Keyring save not verified</source><translation>Вход выполнен. Сохранение ключа не подтверждено</translation></message>
-    <message><source>Existing account selected</source><translation>Выбран существующий аккаунт</translation></message>
+    <message><source>Cannot remove account</source><translation>Не удалось удалить аккаунт</translation></message>
+    <message><source>Disconnect before removing this account</source><translation>Перед удалением аккаунта отключитесь от сервера</translation></message>
+    <message><source>Remove this account?</source><translation>Удалить этот аккаунт?</translation></message>
+    <message><source> y Remove   Enter/Esc No</source><translation> y Удалить   Enter/Esc Нет</translation></message>
     <message><source>Use a single line, up to 8192 characters</source><translation>Одна строка до 8192 символов</translation></message>
     <message><source>Session unavailable</source><translation>Сеанс недоступен</translation></message>
     <message><source>Activate this view first</source><translation>Сначала выберите это представление</translation></message>
@@ -242,6 +245,7 @@
 </context>
 <context>
     <name>Mattermost::ShortcutHelp</name>
+    <message><source>Remove account</source><translation>Удалить аккаунт</translation></message>
     <message><source>Remember session without keyring</source><translation>Запомнить сеанс без хранилища</translation></message>
     <message><source>Server layout</source><translation>Раскладка серверов</translation></message>
     <message><source>Rename</source><translation>Переименовать</translation></message>

@@ -16,6 +16,7 @@
 #include "backend/AccountIdentity.h"
 #include "backend/Backend.h"
 #include "backend/SessionTokenStore.h"
+#include "backend/Storage.h"
 #include "backend/types/BackendLoginData.h"
 #include "backend/types/BackendUser.h"
 #include "navigation/ViewNavigationSession.h"
@@ -99,7 +100,7 @@ bool AccountManager::load(const QByteArray& json, QString* error)
     _layout = std::move(parsed);
     for (const auto& record : _layout.accounts) {
         auto* item = ensureAccount(record.id);
-        if (record.hasPendingConfiguration())
+        if (record.isConfigured() && !record.hasConnectionIdentity())
             item->_state = AccountConnectionState::AuthenticationRequired;
     }
 
@@ -240,6 +241,7 @@ void AccountManager::commitLayout(WorkspaceLayout updated)
             if (view.id == it.key()) { found = true; break; }
         if (found) ++it;
         else {
+            MLOptions::instance()->setValue<QByteArray>(QStringLiteral("navigation/views/") + it.key(), {});
             it.value()->deleteLater();
             it = _viewSessions.erase(it);
         }
@@ -466,7 +468,7 @@ void AccountManager::reconcileActiveProfile()
     for (Account* item : allAccounts()) {
         if (admitted.contains(item->id())) continue;
         item->cancelRetry();
-        if (!item->backend() && !item->pendingBackend() && !item->record()->hasPendingConfiguration()
+        if (!item->backend() && !item->pendingBackend() && item->record()->hasConnectionIdentity()
             && item->state() == AccountConnectionState::Unavailable)
             item->setState(AccountConnectionState::Disconnected);
     }
@@ -523,7 +525,7 @@ void AccountManager::reconcileActiveProfile()
 
     for (const QString& id : admittedIds) {
         Account* item = account(id);
-        if (item && !item->_manuallyDisconnected && !item->record()->hasPendingConfiguration()
+        if (item && !item->_manuallyDisconnected && item->record()->hasConnectionIdentity()
             && item->state() == AccountConnectionState::Disconnected
             && !item->backend() && !item->pendingBackend())
             restoreAccount(id);
@@ -693,17 +695,45 @@ void AccountManager::discardUnconfiguredAccount(Account* item)
     item->deleteLater();
 }
 
-bool AccountManager::removeConfiguredAccount(const QString& id)
+void AccountManager::forgetIdentity(Account* item)
+{
+    const auto* record = item->record();
+    if (!record || !record->hasConnectionIdentity())
+        return;
+    // Suspension retains account data. Rebinding or removal must release
+    // destinations and services before destroying their users and channels.
+    _retirements.insert(item->id(), RetirementPhase::Finishing);
+    SessionTokenStore::remove(this, record->serverBaseUrl, record->loginName);
+    item->forgetLocalSession();
+    item->clearSidebarCache();
+    for (const auto& view : _layout.views) {
+        auto members = view.accountIds;
+        if (members.removeAll(item->id()))
+            viewSession(view.id)->setAllowedAccounts(members);
+    }
+    persistViewSessions();
+    item->clearSessionServices();
+    item->storage()->reset();
+    _retirements.remove(item->id());
+}
+
+bool AccountManager::removeAccount(const QString& id)
 {
     auto* item = beginAccountEdit(id);
-    if (_invalidCatalog || !item || item->_session || item->loginInProgress())
+    if (_invalidCatalog || !item || item->_session)
         return false;
     auto updated = _layout;
-    if (!updated.removeConfiguredAccount(id))
+    if (!updated.removeAccount(id))
         return false;
-    _byId.remove(id);
+    // Removing the last profile can create a view for a previously unassigned
+    // account. Making it selectable is not an instruction to connect it.
+    if (!updated.activeViewId.isEmpty() && !viewSession(updated.activeViewId)) {
+        for (const auto& member : updated.activeProfileAccountIds())
+            account(member)->_manuallyDisconnected = true;
+    }
     item->cancelRetry();
-    item->clearRetryCredentials();
+    forgetIdentity(item);
+    _byId.remove(id);
     item->deleteLater();
     commitLayout(std::move(updated));
     return true;
@@ -725,9 +755,6 @@ bool AccountManager::saveServerSettings(const QString& accountId, const QString&
     for (auto& record : _layout.accounts) {
         if (record.id != accountId)
             continue;
-        if (record.hasPendingConfiguration())
-            return account(accountId)->saveConfiguration(record.connectionServer(), record.connectionLogin(),
-                                                         displayName, mirrors);
         if (!displayName.isEmpty())
             record.name = displayName;
         record.mirrors = mirrors;
@@ -751,13 +778,12 @@ void AccountManager::beginNewServerLogin(const BackendLoginData& credentials,
             selectAccount(item->id());
         else if (!item->record())
             discardUnconfiguredAccount(item);
-    }, Account::TokenPersistence::BestEffort, false, mirrors);
+    }, Account::TokenPersistence::BestEffort, mirrors);
 }
 
 bool AccountManager::confirmIdentity(Account* item, const QString& server,
                                       const QString& userId, const QString& loginName,
-                                      const QString& displayName, bool allowServerChange,
-                                      const std::optional<QStringList>& mirrors)
+                                      const QString& displayName)
 {
     if (!item || account(item->id()) != item)
         return false;
@@ -773,19 +799,7 @@ bool AccountManager::confirmIdentity(Account* item, const QString& server,
         if (!updated.resolveUnconfiguredAccount(item->id(), server, userId, loginName))
             return false;
     } else if (previous && accountIdentityKey(previous->serverBaseUrl, previous->serverUserId) != key) {
-        // Explicit reauthentication at a new endpoint may move the same
-        // remote user, never replace the account with a different user.
-        if (!allowServerChange || previous->serverUserId != userId)
-            return false;
-        for (auto& record : updated.accounts) {
-            if (record.id == item->id()) {
-                record.serverBaseUrl = server;
-                record.loginName = loginName;
-                break;
-            }
-        }
-        if (!updated.validate())
-            return false;
+        return false;
     } else if (updated.upsertAuthenticatedAccount(server, userId, loginName, displayName,
                                                    item->id()) != item->id()) {
         return false;
@@ -794,9 +808,6 @@ bool AccountManager::confirmIdentity(Account* item, const QString& server,
         if (record.id == item->id()) {
             if (!displayName.isEmpty())
                 record.name = displayName;
-            if (mirrors)
-                record.mirrors = *mirrors;
-            record.clearPendingConfiguration();
         }
     _layout = std::move(updated);
     return true;
@@ -829,10 +840,10 @@ void AccountManager::rebuildModel()
         const Account* item = account(record.id);
         AccountConnectionState state = item
             ? item->state() : AccountConnectionState::Disconnected;
-        if (!record.hasConnectionIdentity() && !record.hasPendingConfiguration())
+        if (!record.isConfigured())
             state = AccountConnectionState::SetupRequired;
         const auto failure = item ? item->lastLoginFailure() : LoginFailure{};
-        entries.append({record.id, record.name, QUrl(record.connectionServer()).host(), state,
+        entries.append({record.id, record.name, QUrl(record.serverBaseUrl).host(), state,
                         item && item->backend() ? item->backend()->serverVersion() : QString(),
                         failure.summary, failure.details});
     }
@@ -877,7 +888,7 @@ void AccountManager::restoreAccount(const QString& id)
     const auto* record = item ? item->record() : nullptr;
     // A direct Retry action must not bypass exclusive profile policy.
     // The caller first activates a view admitting the requested account.
-    if (_invalidCatalog || !record || !record->hasConnectionIdentity() || record->hasPendingConfiguration()
+    if (_invalidCatalog || !record || !record->hasConnectionIdentity()
         || !_layout.activeProfileAccountIds().contains(id)
         || !_suspendingProfileAccounts.isEmpty()
         || item->backend() || item->pendingBackend()) {

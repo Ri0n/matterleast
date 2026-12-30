@@ -155,25 +155,13 @@ bool hasString(const QJsonObject& object, const char* key)
     return object.value(QLatin1String(key)).isString();
 }
 
-QString remoteIdentityKey(const WorkspaceLayout::Account& account)
-{
-    if (!account.hasConnectionIdentity())
-        return {};
-    const QUrl url(account.serverBaseUrl);
-    // Configuration is a plain server base URL, not a navigable link.
-    if (!url.isValid() || url.hasQuery() || url.hasFragment())
-        return {};
-    return accountIdentityKey(account.serverBaseUrl, account.serverUserId);
-}
-
-QString accountIdentity(const WorkspaceLayout::Account& record)
-{
-    return record.hasConnectionIdentity()
-        ? accountIdentityKey(record.serverBaseUrl, record.serverUserId)
-        : QString();
-}
-
 } // namespace
+
+bool WorkspaceLayout::Account::matchesConfiguration(const QString& server, const QString& login) const
+{
+    return login == loginName && isConfigured() && validBaseUrl(QUrl(server, QUrl::StrictMode))
+        && accountIdentityKey(serverBaseUrl, QStringLiteral("origin")) == accountIdentityKey(server, QStringLiteral("origin"));
+}
 
 const WorkspaceLayout::Account* WorkspaceLayout::account(const QString& accountId) const
 {
@@ -309,10 +297,13 @@ bool WorkspaceLayout::configureAccount(const QString& id, const QString& server,
         next.appendIndependentAccount({id, displayName});
     for (auto& record : next.accounts) {
         if (record.id != id) continue;
+        if (!record.matchesConfiguration(server, login)) {
+            // A new endpoint or login must not inherit the previous user's
+            // remote identity, searches or pending preference writes.
+            record = {id, displayName, server, {}, login};
+        }
         record.name = displayName;
-        record.configuredServerBaseUrl = server;
-        record.configuredLoginName = login;
-        record.configuredMirrors = mirrors;
+        record.mirrors = mirrors;
         break;
     }
     if (!next.validate()) return false;
@@ -320,12 +311,12 @@ bool WorkspaceLayout::configureAccount(const QString& id, const QString& server,
     return true;
 }
 
-bool WorkspaceLayout::removeConfiguredAccount(const QString& id)
+bool WorkspaceLayout::removeAccount(const QString& id)
 {
     WorkspaceLayout next = *this;
     const auto record = std::find_if(next.accounts.begin(), next.accounts.end(),
                                      [&](const Account& item) { return item.id == id; });
-    if (record == next.accounts.end() || record->hasConnectionIdentity() || !record->hasPendingConfiguration())
+    if (record == next.accounts.end())
         return false;
     next.accounts.erase(record);
     if (next.accounts.isEmpty()) {
@@ -335,9 +326,15 @@ bool WorkspaceLayout::removeConfiguredAccount(const QString& id)
 
     for (int p = next.profiles.size() - 1; p >= 0; --p) {
         auto& profile = next.profiles[p];
-        if (profile.accountIds.removeAll(id) && profile.accountIds.isEmpty()
-            && !next.removeProfile(profile.id))
-            return false;
+        if (!profile.accountIds.removeAll(id) || !profile.accountIds.isEmpty()) continue;
+        // Layout edits may leave accounts outside every profile. Recreate
+        // one independent view if removing the last occupied profile.
+        const QString profileId = profile.id;
+        if (next.profiles.size() == 1) {
+            const auto& first = next.accounts.constFirst();
+            next.addProfile(first.name, first.id);
+        }
+        if (!next.removeProfile(profileId)) return false;
     }
     for (int i = next.views.size() - 1; i >= 0; --i) {
         auto& view = next.views[i];
@@ -369,7 +366,7 @@ QString WorkspaceLayout::upsertAuthenticatedAccount(
 
     WorkspaceLayout next = *this;
     for (Account& record : next.accounts) {
-        if (accountIdentity(record) != key)
+        if (accountIdentityKey(record.serverBaseUrl, record.serverUserId) != key)
             continue;
         record.loginName = loginName;
         if (!next.validate())
@@ -396,7 +393,7 @@ bool WorkspaceLayout::resolveUnconfiguredAccount(
     const QString& accountId, const QString& serverBaseUrl,
     const QString& serverUserId, const QString& loginName)
 {
-    if (loginName.trimmed().isEmpty())
+    if (loginName.trimmed().isEmpty() || serverUserId.isEmpty())
         return false;
     WorkspaceLayout next = *this;
     for (Account& record : next.accounts) {
@@ -404,14 +401,8 @@ bool WorkspaceLayout::resolveUnconfiguredAccount(
             continue;
         if (record.hasConnectionIdentity())
             return false;
-        if (record.hasPendingConfiguration()) {
-            if (record.configuredLoginName != loginName
-                || accountIdentityKey(record.configuredServerBaseUrl, serverUserId)
-                    != accountIdentityKey(serverBaseUrl, serverUserId))
-                return false;
-            record.mirrors = record.configuredMirrors;
-            record.clearPendingConfiguration();
-        }
+        if (record.isConfigured() && !record.matchesConfiguration(serverBaseUrl, loginName))
+            return false;
         record.serverBaseUrl = serverBaseUrl;
         record.serverUserId = serverUserId;
         record.loginName = loginName;
@@ -603,28 +594,22 @@ bool WorkspaceLayout::validate(QString* error) const
     QSet<QString> accountIds;
     QSet<QString> identities;
     for (const Account& account : accounts) {
-        if (account.id.isEmpty() || account.name.isEmpty()
+        if (!validConfigurationText(account.id) || !validConfigurationText(account.name)
             || accountIds.contains(account.id))
             return reject(error, QStringLiteral("Invalid or duplicate account"));
-        const bool anyIdentity = !account.serverBaseUrl.isEmpty()
-            || !account.serverUserId.isEmpty() || !account.loginName.isEmpty();
-        if (anyIdentity) {
-            if (!account.hasConnectionIdentity() || account.loginName.trimmed().isEmpty())
-                return reject(error, QStringLiteral("Incomplete account identity"));
-            const QString key = remoteIdentityKey(account);
+        if (account.isConfigured() || !account.loginName.isEmpty() || !account.serverUserId.isEmpty()) {
+            if (!validConfigurationText(account.loginName)
+                || !validBaseUrl(QUrl(account.serverBaseUrl, QUrl::StrictMode)))
+                return reject(error, QStringLiteral("Invalid account configuration"));
+        }
+        for (const auto& mirror : account.mirrors)
+            if (!validBaseUrl(QUrl(mirror, QUrl::StrictMode)))
+                return reject(error, QStringLiteral("Invalid server mirror"));
+        if (account.hasConnectionIdentity()) {
+            const QString key = accountIdentityKey(account.serverBaseUrl, account.serverUserId);
             if (key.isEmpty() || identities.contains(key))
                 return reject(error, QStringLiteral("Invalid or duplicate remote account"));
             identities.insert(key);
-        }
-        if (account.hasPendingConfiguration() || !account.configuredLoginName.isEmpty()
-            || !account.configuredMirrors.isEmpty()) {
-            if (!validConfigurationText(account.id) || !validConfigurationText(account.name)
-                || !validConfigurationText(account.configuredLoginName)
-                || !validBaseUrl(QUrl(account.configuredServerBaseUrl, QUrl::StrictMode)))
-                return reject(error, QStringLiteral("Invalid pending account configuration"));
-            for (const auto& mirror : account.configuredMirrors)
-                if (!validBaseUrl(QUrl(mirror, QUrl::StrictMode)))
-                    return reject(error, QStringLiteral("Invalid pending server mirror"));
         }
         accountIds.insert(account.id);
     }
@@ -713,7 +698,7 @@ QByteArray WorkspaceLayout::toJson() const
         QJsonArray searches;
         for (const auto& search : account.savedSearches)
             searches.append(QJsonObject{{"id", search.id}, {"value", encodeSavedSearch(search)}});
-        QJsonObject item{
+        accountArray.append(QJsonObject{
             {QStringLiteral("id"), account.id},
             {QStringLiteral("name"), account.name},
             {QStringLiteral("mirrors"), QJsonArray::fromStringList(account.mirrors)},
@@ -721,13 +706,7 @@ QByteArray WorkspaceLayout::toJson() const
             {QStringLiteral("serverUserId"), account.serverUserId},
             {QStringLiteral("loginName"), account.loginName},
             {QStringLiteral("savedSearchCache"), searches},
-            {QStringLiteral("pendingSavedSearches"), account.pendingSavedSearches}};
-        if (account.hasPendingConfiguration()) {
-            item.insert(QStringLiteral("configuredServerBaseUrl"), account.configuredServerBaseUrl);
-            item.insert(QStringLiteral("configuredLoginName"), account.configuredLoginName);
-            item.insert(QStringLiteral("configuredMirrors"), jsonIds(account.configuredMirrors));
-        }
-        accountArray.append(item);
+            {QStringLiteral("pendingSavedSearches"), account.pendingSavedSearches}});
     }
 
     QJsonArray profileArray;
@@ -808,17 +787,6 @@ WorkspaceLayout::fromJson(const QByteArray& json, QString* error)
             }
             account.serverUserId = object.value(QStringLiteral("serverUserId")).toString();
             account.loginName = object.value(QStringLiteral("loginName")).toString();
-            if (object.contains("configuredServerBaseUrl") || object.contains("configuredLoginName")
-                || object.contains("configuredMirrors")) {
-                account.configuredServerBaseUrl = object.value("configuredServerBaseUrl").toString();
-                account.configuredLoginName = object.value("configuredLoginName").toString();
-                if (!account.hasPendingConfiguration()
-                    || (object.contains("configuredMirrors")
-                        && !parseIds(object.value("configuredMirrors"), account.configuredMirrors))) {
-                    reject(error, QStringLiteral("Malformed pending account configuration"));
-                    return std::nullopt;
-                }
-            }
         }
         // No import of the earlier local-only bookmark format.
         const auto cache = object.value(QStringLiteral("savedSearchCache")).toArray();

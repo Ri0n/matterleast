@@ -238,7 +238,7 @@ void LayoutEditor::paint(Terminal::Frame& frame, QSize size, const QString& warn
     }
     const QString note = warning.isEmpty() ? error : warning;
     if (note.isEmpty() && column == Servers && mode == Browse)
-        frame.append({1, h - 2, w - 1, tr("r Rename") + "   " + layout.account(serverId)->connectionServer(), Style::Muted});
+        frame.append({1, h - 2, w - 1, tr("r Rename") + "   " + layout.account(serverId)->serverBaseUrl, Style::Muted});
     else frame.append({1, h - 2, w - 1, note, Style::Warning});
     frame.append({0, h - 1, w, hints, Style::Title});
 }

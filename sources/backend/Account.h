@@ -88,8 +88,6 @@ public:
     // Login is a transition of an existing Account, not a registration.
     enum class CredentialError { None, InvalidServer, MissingCredentials };
     static CredentialError validateCredentials(const BackendLoginData& credentials);
-    BackendLoginData retryCredentials() const;
-    void clearRetryCredentials() { _retryCredentials = {}; }
     bool saveConfiguration(const QString& server, const QString& login,
                            const QString& name, const QStringList& mirrors);
     void cancelLogin();
@@ -97,7 +95,7 @@ public:
     void login(BackendLoginData credentials, QString displayName,
                std::function<void(bool, QString)> done = {},
                TokenPersistence persistence = TokenPersistence::BestEffort,
-                bool allowServerChange = false, std::optional<QStringList> mirrors = std::nullopt);
+               std::optional<QStringList> mirrors = std::nullopt);
     AccountConnectionState state() const { return _state; }
     int connectionStateInt() const { return static_cast<int>(_state); }
     bool rememberSessionLocally();
@@ -126,9 +124,8 @@ private:
     Account(const QString& id, AccountManager& manager);
     void setState(AccountConnectionState state);
     Backend* pendingBackend() const;
-    Backend* createPendingBackend(const QString& explicitServer = {}, bool restoreSaved = false);
-    bool finishLogin(QString loginName, QString displayName, bool persistToken,
-                     bool allowServerChange = false, std::optional<QStringList> mirrors = std::nullopt);
+    Backend* createPendingBackend(bool restoreSaved = false);
+    bool finishLogin(QString loginName, QString displayName, bool persistToken);
     void forgetLocalSession();
     void restoreSavedSession();
     void restoreFailed(bool retryable);
@@ -183,7 +180,6 @@ private:
     int _retryFailures = 0;
     bool _manuallyDisconnected = false;
     LoginFailure _lastLoginFailure;
-    BackendLoginData _retryCredentials;
     // Only the optional graphics library constructs this service. Keep its
     // destruction ahead of Storage without exposing GUI methods in core.
     mutable std::unique_ptr<QObject> _avatars;

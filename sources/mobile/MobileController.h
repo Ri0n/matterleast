@@ -431,7 +431,6 @@ signals:
     void pollActionFinished(const QString& key, const QString& context, const QString& request,
                             bool success, bool management, const QString& error);
     void notificationChanged();
-    void loginSucceeded();
     void configurationSaved();
     void draftChanged();
     void schedulingChanged();
@@ -554,7 +553,6 @@ private:
     QMetaObject::Connection _serverEditStateConnection;
     quint64 _serverEditGeneration = 0;
     bool _serverEditBusy = false;
-    bool _serverEditOwnsAttempt = false;
     SidebarTreeModel _sidebarModel;
     MobileSidebarProxy _sidebarProxy;
     QTimer _initialTeamWait;

@@ -475,7 +475,7 @@ private:
         for (const auto& account : _draft.accounts) {
             auto* item = new QListWidgetItem(account.name, _profileMembers);
             item->setData(Qt::UserRole, account.id);
-            item->setToolTip(account.connectionServer());
+            item->setToolTip(account.serverBaseUrl);
             item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
             item->setCheckState(profile->accountIds.contains(account.id)
                 ? Qt::Checked : Qt::Unchecked);
@@ -514,7 +514,7 @@ private:
             if (!account) continue;
             auto* item = new QListWidgetItem(account->name, _members);
             item->setData(Qt::UserRole, id);
-            item->setToolTip(account->connectionServer());
+            item->setToolTip(account->serverBaseUrl);
             item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
             item->setCheckState(view->accountIds.contains(id)
                 ? Qt::Checked : Qt::Unchecked);
@@ -654,7 +654,7 @@ ServersSidebarPage::ServersSidebarPage(AccountManager& accounts, QWidget* parent
             if (state == AccountConnectionState::Connected)
                 emit disconnectRequested(id);
             else if (state == AccountConnectionState::AuthenticationRequired
-                     || (record && record->hasPendingConfiguration()))
+                     || (record && !record->hasConnectionIdentity()))
                 emit serverSettingsRequested(id);
             else
                 emit retryRequested(id);
@@ -680,18 +680,17 @@ ServersSidebarPage::ServersSidebarPage(AccountManager& accounts, QWidget* parent
             menu.addAction(tr("Edit server…"), this, [this, id] {
                 if (_accounts.account(id)) emit serverSettingsRequested(id);
             });
-            const auto* record = owner ? owner->record() : nullptr;
-            if (record && record->hasPendingConfiguration() && !record->hasConnectionIdentity()) {
+            if (owner && !owner->backend()) {
                 auto* remove = menu.addAction(tr("Remove server…"), this, [this, id] {
                     if (!_accounts.account(id)) return;
                     if (QMessageBox::question(this, tr("Remove server"),
-                            tr("Remove this unverified server from all profiles and views?"),
+                            tr("Remove this server from all profiles and views?"),
                             QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
                         return;
-                    if (!_accounts.removeConfiguredAccount(id))
+                    if (!_accounts.removeAccount(id))
                         QMessageBox::warning(this, tr("Remove server"), tr("Could not remove server."));
                 });
-                remove->setObjectName(QStringLiteral("removeConfiguredAccount"));
+                remove->setObjectName(QStringLiteral("removeAccount"));
                 remove->setEnabled(!owner->loginInProgress());
             }
 #ifdef MATTERLEAST_HAS_DIRECTORY
