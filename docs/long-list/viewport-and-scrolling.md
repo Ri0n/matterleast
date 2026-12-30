@@ -387,7 +387,9 @@ The shared synchronization plan carries its desired logical window, preferred ce
 Accelerated logs apply phase-less wheel detents over 126 ms with quadratic ease-out.
 The Widgets adapter uses the Qt animation clock for these steps. Touch flicks use QScroller
 with vertical overshoot disabled. Apply its relative motion so history prepends preserve the
-current anchor. Consecutive detents carry forward unconsumed distance. A reversal discards that remainder. Post lists use angular steps for phase-less mouse events even when Wayland also reports pixels. Fractional steps accumulate until a whole pixel is available. Pixel-only events, phased gestures and identified Qt 6 touchpads keep platform momentum. Explicit navigation cancels wheel motion.
+current anchor. Consecutive detents carry forward unconsumed distance. A reversal discards that remainder. Post lists use angular steps for phase-less mouse events even when Wayland also reports pixels. The native vertical bar resolves system wheel lines, modifiers, fractional steps and the page limit.
+Its tentative value is sampled with signals blocked and restored before applying user motion.
+An outward wheel gesture at a boundary still signals demand for more history. Pixel-only events, phased gestures and identified Qt 6 touchpads keep platform momentum. Explicit navigation cancels wheel motion.
 
 ### Directional reflow during reading
 

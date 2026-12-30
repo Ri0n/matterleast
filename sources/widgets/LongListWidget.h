@@ -346,9 +346,7 @@ protected:
     void wheelEvent(QWheelEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     ScrollMomentum::Plan scrollPlan() const;
-    virtual int wheelStepMultiplier() const { return 1; }
-    // Some platforms supply both a small pixel delta and a full wheel notch.
-    virtual bool normalizeWheelNotches() const { return false; }
+    virtual bool animateWheelSteps() const { return false; }
 
 private:
     using ViewAnchor = LongListCore::ViewAnchor;
@@ -457,7 +455,6 @@ private:
     QVariantAnimation scrollAnimation;
     bool smoothScrolling = false;
     int lastTouchPosition = 0;
-    qreal wheelRemainder = 0;
     QVariantAnimation momentumAnimation;
     bool steppingRows = false;
     ScrollMomentum momentum;
