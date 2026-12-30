@@ -4,6 +4,18 @@
 <context>
     <name>ApplicationSettings</name>
     <message>
+        <source>Hide threads older than this many days. Zero shows up to 60 days.</source>
+        <translation>Hide threads older than this many days. Zero shows up to 60 days.</translation>
+    </message>
+    <message>
+        <source>Thread history (days)</source>
+        <translation>Thread history (days)</translation>
+    </message>
+    <message>
+        <source>Channels</source>
+        <translation>Channels</translation>
+    </message>
+    <message>
         <source>Show a bell on followed threads</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4498,6 +4510,30 @@
 <context>
     <name>Mattermost::ChannelTree</name>
     <message>
+        <source>Attachment</source>
+        <translation>Attachment</translation>
+    </message>
+    <message>
+        <source>Expand threads (%1 total, %2 unread)</source>
+        <translation>Expand threads (%1 total, %2 unread)</translation>
+    </message>
+    <message>
+        <source>Collapse threads</source>
+        <translation>Collapse threads</translation>
+    </message>
+    <message>
+        <source>Disable thread tree</source>
+        <translation>Disable thread tree</translation>
+    </message>
+    <message>
+        <source>Enable thread tree</source>
+        <translation>Enable thread tree</translation>
+    </message>
+    <message>
+        <source>Thread</source>
+        <translation>Thread</translation>
+    </message>
+    <message>
         <location filename="../sources/channel-tree/ChannelTree.cpp" line="357"/>
         <source>Direct Messages</source>
         <translation type="unfinished"></translation>
@@ -5482,6 +5518,22 @@
 </context>
 <context>
     <name>Mattermost::MainWindow</name>
+    <message>
+        <source>Thread history incomplete. Switch back to all threads to retry.</source>
+        <translation>Thread history incomplete. Switch back to all threads to retry.</translation>
+    </message>
+    <message>
+        <source>Unread threads. Hide threads</source>
+        <translation>Unread threads. Hide threads</translation>
+    </message>
+    <message>
+        <source>All threads. Show unread threads</source>
+        <translation>All threads. Show unread threads</translation>
+    </message>
+    <message>
+        <source>Threads hidden. Show all threads</source>
+        <translation>Threads hidden. Show all threads</translation>
+    </message>
     <message>
         <location filename="../sources/MainWindowProfile.cpp" line="219"/>
         <source>Status update failed</source>
@@ -10667,6 +10719,14 @@ Option 3
 </context>
 <context>
     <name>QObject</name>
+    <message>
+        <source>Could not unfollow this thread.</source>
+        <translation>Could not unfollow this thread.</translation>
+    </message>
+    <message>
+        <source>Unfollow thread</source>
+        <translation>Unfollow thread</translation>
+    </message>
     <message>
         <source>Thread display mode</source>
         <translation>Thread display mode</translation>

@@ -129,6 +129,32 @@ bool SidebarTreeNode::insertChild(int row, SidebarTreeNode* node)
     return true;
 }
 
+void SidebarTreeNode::appendChildren(const QVector<SidebarTreeNode*>& nodes)
+{
+    if (nodes.isEmpty()) return;
+    if (_model)
+        _model->beginInsertRows(_model->indexForNode(this), childCount(), childCount() + int(nodes.size()) - 1);
+    for (auto* child : nodes) {
+        Q_ASSERT(child && !child->_parent && !child->_model && child != this);
+        _children.append(child);
+        child->_parent = this;
+        child->setModelRecursively(_model);
+    }
+    if (_model) _model->endInsertRows();
+}
+
+void SidebarTreeNode::truncateChildren(int count)
+{
+    if (count < 0 || count >= childCount()) return;
+    if (_model) _model->beginRemoveRows(_model->indexForNode(this), count, childCount() - 1);
+    while (childCount() > count) {
+        auto* child = _children.takeLast();
+        child->_parent = nullptr;
+        delete child;
+    }
+    if (_model) _model->endRemoveRows();
+}
+
 SidebarTreeNode* SidebarTreeNode::takeChild(int row)
 {
     if (row < 0 || row >= childCount())

@@ -205,7 +205,16 @@ public:
     }
 
 
+    bool threadTreesEnabled() const { return threadMode_ != 0; }
+    void setThreadFilter(int mode, bool unreadOnly);
+    void setThreadArea(ChatArea* area, bool select = true);
+    void pauseHistory();
+    bool retainedThreadParent(const QString& account, const QString& channel) const;
+    bool hasUnreadThread(const QString& account, const QString& channel) const;
 signals:
+    void threadTreesStarted();
+    void threadRowsChanged(const QString& account, const QString& channel);
+    void threadHistoryFailed(bool failed);
     void categoryPresentationChanged();
     void teamSelectionChanged();
     void channelActivated();
@@ -237,8 +246,29 @@ protected:
     void drawBranches(QPainter*, const QRect&, const QModelIndex&) const override {}
 
 private:
+    int threadMode_ = 0;
+    bool threadSelected_ = false;
+    bool historyPaused_ = true;
+    void startThreadTrees();
+    void refreshHistoryError();
+    bool threadUnreadOnly_ = false;
+    QPointer<ChatArea> threadArea_;
+    QTimer* historyDelay_ = nullptr;
+    QTimer* threadExpiry_ = nullptr;
+    QTimer* threadUpdate_ = nullptr;
+    QHash<QString, QSet<QString>> unreadParents_;
+    void updateThreadRows();
+    void requestHistory();
+    QPersistentModelIndex branchPress_;
+    QModelIndex threadBranchAt(const QPoint& point) const;
+    bool threadTreeDisabled(const QString& account, const QString& channel) const;
+    void setThreadTreeEnabled(const QString& account, const QString& channel, bool enabled);
+    void toggleThreadBranch(const QString& account, const QString& channel);
+    bool activateThread(SidebarTreeNode* row);
     void attachTeamToAccountRoot(SidebarTreeNode* team);
     using ScopedId = QPair<QString, QString>;
+    QSet<ScopedId> changedThreadChannels_;
+    ScopedId activeThreadChannel_;
     // Keep the remote identifier local to its owning account. The row role
     // takes priority for retained/moved items; before login it is unbound.
     ScopedId scopedId(const QString& remoteId) const

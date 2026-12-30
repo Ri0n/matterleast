@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 
 #include <QHash>
 #include <QObject>
@@ -64,6 +65,7 @@ public:
         bool mentioned = false;
         bool urgent = false;
         bool synthetic = false;
+        bool hasAttachment = false;
         bool muted = false;
 
         ResumeState resumeState = ResumeState::Unknown;
@@ -94,6 +96,15 @@ public:
     bool manuallyUnread(const QString& channelId, const QString& threadId) const;
     // Temporary Activity rows never own unread state or read checkpoints.
     void loadOlderThreads();
+    using Summary = ThreadFollowService::ThreadSummary;
+    void setThreadTreeEnabled(bool enabled);
+    const QHash<QString, Summary>& treeHistory() const;
+    QSet<QString> threadChannels(bool includeHistory) const;
+    QVector<int> threadIndexes(const QString& channel) const;
+    QSet<QString> historyIds(const QString& channel) const;
+    bool treeHistoryFailed() const { return tree_ && tree_->failed; }
+    void pruneTreeHistory(quint64 since);
+    void requestTreeHistory(QSet<QString> teams, quint64 since);
     void clearOlderThreads();
     const QHash<QString, Entry>& olderThreads() const { return olderThreads_; }
     const QVector<Entry>& entries() const { return entries_; }
@@ -160,12 +171,16 @@ public:
 signals:
     // Empty only when an account-wide snapshot or reset changed the projection.
     void changed(QString channelId);
+    void threadSnapshotReady(QSet<QString> channels);
+    void treeHistoryChanged(QSet<QString> channels, bool failed);
 
 private:
+    friend class AccountTestSession;
     void reconcileCatalog();
     void seedCachedMentions();
 
     Entry* findEntryMutable(const QString& channelId, const QString& threadId);
+    int threadIndex(const QString& threadId) const;
     Entry* findThreadMutable(const QString& threadId);
     const Entry* findThread(const QString& threadId) const;
 
@@ -183,7 +198,7 @@ private:
     void advanceSubscriptions(quint64 generation);
     void saveSubscriptionActivity();
     bool canUnfollow(const ThreadFollowService::ThreadSummary& thread) const;
-    void applyThreadSnapshot(QVector<ThreadFollowService::ThreadSummary> threads);
+    QSet<QString> applyThreadSnapshot(QVector<ThreadFollowService::ThreadSummary> threads);
 
     QString nextCachedPostId(const BackendChannel& channel,
                              const QString& threadId,
@@ -213,7 +228,49 @@ private:
     QHash<QString, ManualUnreadMarker> manualUnreadMarkers_;
     QSet<QString> manualAttentionKeys_;
     QVector<Entry> entries_;
-    ThreadFollowService::Cursor recentCursor_;
+    void indexLastThread();
+    void rebuildThreadIndex();
+    using Cursor = ThreadFollowService::Cursor;
+    Cursor recentCursor_;
+    struct ThreadTree {
+        QObject events;
+        QHash<QString, QVector<int>> byChannel;
+        QHash<QString, int> byId;
+        Cursor cursor, pending;
+        QHash<QString, Summary> history;
+        QHash<QString, QSet<QString>> historyByChannel;
+        QSet<QString> teams, resolving, stale;
+        QHash<QString, QString> newFollows;
+        QHash<QString, quint64> coveredSince;
+        quint64 lastPrunedSince = 0, since = 0;
+        bool failed = false;
+    };
+    std::unique_ptr<ThreadTree> tree_;
+    void connectThreadTree();
+    void rememberTreeRow(const Summary& row);
+    void forgetTreeRow(const QString& id);
+    QString takeTreeRow(const QString& id);
+    // Shared continuation metadata. Payloads live only in the consuming projections.
+    struct HistoryPage {
+        QStringList ids;
+        QString next;
+        quint64 oldest = 0, since = 0;
+    };
+    using PageKey = QPair<QString, QString>; // team and before (direct coverage fixed per snapshot)
+    QHash<PageKey, HistoryPage> pages_;
+    using PageCallback = ThreadFollowService::ThreadListCallback;
+    struct PendingRead {
+        Cursor cursor;
+        QVector<std::function<void(bool, const HistoryPage&, const QVector<Summary>&)>> waiters;
+    };
+    QHash<PageKey, PendingRead> reads_;
+    void readHistoryPage(const Cursor& cursor, const QString& team, PageCallback done);
+    void readActivityPage(Cursor cursor, int index, QVector<Summary> rows);
+    void trimPages();
+    void resetPages();
+    void finishActivityPage(const Cursor& page, QVector<Summary> threads);
+    void resolveNewFollows();
+    void continueTreeHistory();
     ThreadFollowService::Cursor olderCursor_;
     ThreadFollowService::Cursor pendingPage_;
     QHash<QString, Entry> olderThreads_;
@@ -226,7 +283,7 @@ private:
     QVariantMap subscriptionActivity_;
     uint64_t inactiveBefore_ = 0;
     QTimer threadRefreshTimer_;
-    bool threadRefreshInFlight_ = false;
+    Cursor threadRefreshInFlight_;
     bool threadRefreshRequested_ = false;
     bool threadSnapshotDirty_ = true;
 };

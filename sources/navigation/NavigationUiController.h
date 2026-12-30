@@ -141,6 +141,7 @@ private:
     Location captureCollection(PostCollectionView* page) const;
     void recordArea(ChatArea* area);
     void recordCollection(PostCollectionView* page);
+    void projectThreadArea(ChatArea* area);
     void recordLocation(const Location& location, ChatArea* area);
     void navigateTo(const Location& location);
     PostCollectionView* findCollection(const Location& location) const;

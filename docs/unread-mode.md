@@ -193,6 +193,49 @@ scroll offset across a toggle; a shorter final list can still clamp the
 scrollbar normally. With the option disabled, native expand/collapse
 behavior is unchanged.
 
+## Desktop Channels thread trees
+
+The balloon next to the Channels unread filter cycles through Off (default),
+All and Unread. The selected mode is saved in `sidebar/threadTrees`. Children
+are ordered by latest reply and start expanded. **Sidebar → Channels →
+Thread history (days)** defaults to seven days. Zero selects the maximum
+60-day window. The age limit applies to unread threads too.
+
+Include followed threads and explicitly marked unread threads, even in muted
+channels. A synthetic mention by itself does not qualify. The Channels unread
+gate hides read children and admits parents with eligible unread children,
+including hidden or older direct conversations. This does not increment
+channel counters, unmute a conversation or change the Activity directory.
+Search still matches conversations only. The collapsed-category unread
+option includes unread thread activity.
+
+Channels using inline threads (including the default when applicable) have
+no branch and gain no visibility from thread unreads. Child labels use only
+thread-specific aliases. A root with attachments and no text shows “Attachment”.
+
+The thread context menu offers Unfollow for known subscriptions, including
+history rows. Opening the menu performs no membership request. Unfollowing
+does not close an active thread or clear an explicit unread marker.
+
+Compact thread snippets resolve built-in and cached account emoji locally.
+Hovering the connector gutter highlights all connectors under that parent.
+While trees are on, the channel menu can disable or enable a tree even
+when no children are visible. Trees start enabled. Disabling is remembered
+per account and channel, hides the branch completely and removes thread-based
+unread eligibility. Re-enabling restores the previous collapse preference.
+Click a connector to collapse the branch.
+The half-height indicator shows unread activity and expands on click. Left
+and Right on the channel collapse and expand it. This preference is shared
+across views and saved per account and channel. Collapsing preserves parent
+eligibility and keeps even the active thread behind the indicator.
+
+In expanded branches, keep the active docked or tabbed thread under a visible parent even outside
+the window. Preserve the selected row and its parent when the last unread is
+consumed. Search, category collapse and account/team scope still apply.
+The fixed Personal destination has no children. Channel shortcuts keep
+stepping over channels. Arrow keys and hints can target individual threads.
+A drag moves the visible subtree as one block and persists only channel IDs.
+
 ## Expanded desktop rows
 
 With compact mode off, server and category expanders share a column inside
@@ -206,7 +249,7 @@ mask tinted once. Colors come from the row palette, including selection.
 Direct avatars and compact rows do not get a channel badge. In both modes,
 clip avatars to a circle from the first paint. Presence controls only the
 status indicator. The second
-line is always populated. Thread rows show the channel title on the first
+line is always populated. Channels tree children show the root author and activity time above the root snippet. Activity thread rows show the channel title on the first
 line and the root snippet below. In Activity, only synthetic root mentions
 and threads with unread mentions get an `@` prefix. The combined display label
 remains available for compact mode and filtering. Channels prefer the first

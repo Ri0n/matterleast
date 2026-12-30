@@ -317,11 +317,13 @@ private slots:
         option.state = QStyle::State_Enabled;
         option.palette.setColor(QPalette::Base, Qt::white);
         option.palette.setColor(QPalette::Text, Qt::black);
+        bool nested = false;
         const auto render = [&](int row) {
             QImage image(option.rect.size(), QImage::Format_RGB32);
             image.fill(Qt::white);
             QPainter painter(&image);
-            delegate.paint(&painter, option, model.index(row, 0));
+            const auto parent = model.index(row, 0);
+            delegate.paint(&painter, option, nested ? model.index(0, 0, parent) : parent);
             painter.end();
             return image;
         };
@@ -360,6 +362,18 @@ private slots:
         delegate.compact = true;
         render(0);
         QCOMPARE(requestedFirst.size(), 1);
+
+        nested = true;
+        for (int row = 0; row < 2; ++row) {
+            auto* child = new QStandardItem(shortcode + QStringLiteral(" :unknown_fixture:"));
+            child->setData(SidebarItem::Thread, SidebarItem::KindRole);
+            child->setData(model.item(row)->data(SidebarItem::AccountIdRole), SidebarItem::AccountIdRole);
+            model.item(row)->appendRow(child);
+        }
+        QVERIFY(colored(render(0), true) > 0);
+        QVERIFY(colored(render(1), false) > 0);
+        QCOMPARE(requestedFirst.size(), 1);
+        QCOMPARE(requestedSecond.size(), 0);
     }
 
     void expandedRowsReserveTwoLinesOnlyForConversations()

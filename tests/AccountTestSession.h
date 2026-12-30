@@ -31,6 +31,13 @@ public:
         return *manager.ensureAccount(id);
     }
 
+    static void seedFollowing(FollowingModel& model, const FollowingModel::Summary& thread)
+    {
+        const auto channels = model.applyThreadSnapshot({thread});
+        emit model.threadSnapshotReady(channels);
+        emit model.changed({});
+    }
+
     static bool present(MainWindow& window, Account& account)
     {
         return window.synchronizeAccountSession(account);

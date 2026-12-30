@@ -29,6 +29,20 @@ public:
     explicit SidebarChannelSources(QObject* parent = nullptr);
     ~SidebarChannelSources() override;
 
+    struct ThreadRow {
+        QString id, author, text;
+        quint64 time;
+        int mentions;
+        bool unread, active;
+    };
+    struct ThreadBranch {
+        QVector<ThreadRow> rows;
+        quint64 oldest = 0;
+        bool unread = false, direct = false;
+    };
+    static ThreadBranch threadBranch(Account& account, const QString& channelId, quint64 since,
+                                     bool includeRead, const QString& activeRoot, bool selected);
+    void setThreadTreesEnabled(bool enabled);
     bool attach(Account& account, Backend& backend);
     // Queues watch the account even when no transport is admitted.
     bool watchAccount(Account& account);
@@ -68,7 +82,11 @@ public:
     SidebarTreeNode* insertChannel(const QString& accountId, const QString& teamId,
                                    SidebarTreeNode& parent, BackendChannel& channel);
 
+    QHash<QString, QSet<QString>> threadParents;
 signals:
+    void threadAuthorNamesChanged();
+    void threadSnapshotReady(QString accountId);
+    void threadProjectionChanged(QString accountId, QSet<QString> channels, bool history, bool failed);
     void accountRemoved(const QString& accountId);
     void sessionChanged(const QString& accountId);
     void followingChanged(const QString& accountId);
@@ -98,11 +116,14 @@ private:
         QPointer<Backend> backend;
         QObject* context = nullptr;
         QObject* sessionContext = nullptr;
+        QObject* threadContext = nullptr;
         bool watched = false;
         QMap<QString, QPointer<BackendTeam>> teams;
         QSet<BackendChannel*> channels;
         QMap<QString, QPointer<BackendUser>> users;
     };
+    bool threadTreesEnabled_ = false;
+    void observeThreads(Source& source, bool enabled);
     void observeDirectUser(const QString& id, const BackendChannel& channel);
     void updateUserData(SidebarTreeModel& model, const QString& id, const QString& userId);
     QMap<QString, Source> _sources;

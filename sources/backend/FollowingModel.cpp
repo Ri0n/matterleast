@@ -7,6 +7,7 @@
 #include <QDateTime>
 #include <QLoggingCategory>
 #include <QPointer>
+#include <QStringView>
 
 #include "Backend.h"
 #include "Settings.h"
@@ -87,7 +88,20 @@ void FollowingModel::setBackend(Backend* backend)
     connect(backend, &Backend::onAllTeamChannelsPopulated, context,
             [this] { reconcileCatalog(); });
     connect(backend, &Backend::onRealtimeRecovered, context,
-            [this] { noteThreadUpdated(); });
+            [this] {
+                if (tree_) {
+                    resetPages();
+                    tree_->failed = false;
+                    tree_->newFollows.clear();
+                    tree_->resolving.clear();
+                    tree_->cursor.reset();
+                    tree_->coveredSince.clear();
+                    for (auto it = tree_->history.cbegin(); it != tree_->history.cend(); ++it)
+                        tree_->stale.insert(it.key());
+                    recentCursor_.reset();
+                }
+                noteThreadUpdated();
+            });
     connect(backend, &Backend::serverThreadStateChanged, context,
             [this] { noteThreadUpdated(); });
 
@@ -106,6 +120,12 @@ void FollowingModel::setBackend(Backend* backend)
     auto& followService = ThreadFollowService::instance(*backend_);
     connect(&followService, &ThreadFollowService::subscriptionChanged, context,
             [this](const QString& id, bool following) {
+        if (tree_ && !following) {
+            tree_->newFollows.remove(id);
+            tree_->resolving.remove(id);
+        } else if (tree_ && tree_->since && !tree_->history.contains(id)) {
+            tree_->newFollows.insert(id, QString());
+        }
         if (subscriptionKey_.isEmpty())
             return;
         if (scanning_)
@@ -133,18 +153,29 @@ void FollowingModel::setBackend(Backend* backend)
             saveSubscriptionActivity();
         }
     });
+    if (tree_) connectThreadTree();
     connect(&followService, &ThreadFollowService::followingChanged, context,
-            [this](const QString&, const QString& threadId, bool following) {
+            [this](const QString& team, const QString& threadId, bool following) {
+        if (tree_ && tree_->newFollows.contains(threadId)) tree_->newFollows[threadId] = team;
         if (scanning_ && !following)
             changedDuringScan_.insert(threadId);
         if (!following) {
-            pendingPage_.reset();
+            if (tree_) {
+                if (tree_->pending) tree_->pending->ignored.insert(threadId);
+                if (pendingPage_) pendingPage_->ignored.insert(threadId);
+                forgetTreeRow(threadId);
+            } else {
+                pendingPage_.reset();
+            }
             if (olderThreads_.remove(threadId))
                 emit changed({});
             for (auto it = entries_.begin(); it != entries_.end(); ++it) {
                 if (it->isThread() && it->threadId == threadId) {
                     const auto id = it->channelId;
-                    entries_.erase(it);
+                    if (!manualAttentionKeys_.contains(manualUnreadKey(id, threadId))) {
+                        entries_.erase(it);
+                        rebuildThreadIndex();
+                    }
                     emit changed(id);
                     break;
                 }
@@ -162,17 +193,81 @@ void FollowingModel::setBackend(Backend* backend)
         reconcileCatalog();
 }
 
+void FollowingModel::setThreadTreeEnabled(bool enabled)
+{
+    if (enabled == bool(tree_)) return;
+    if (!enabled) {
+        tree_.reset();
+        pages_.clear();
+        // A shared request may still have a live Activity waiter.
+        if (!pendingPage_) reads_.clear();
+        return;
+    }
+    tree_ = std::make_unique<ThreadTree>();
+    rebuildThreadIndex();
+    if (backend_) connectThreadTree();
+}
+
+void FollowingModel::connectThreadTree()
+{
+    auto* backend = backend_.data();
+    auto* context = &tree_->events;
+    connect(backend, &Backend::serverRootDeleted, context, [this](const QString& id) {
+        tree_->newFollows.remove(id);
+        tree_->resolving.remove(id);
+        if (tree_->pending) tree_->pending->ignored.insert(id);
+        if (pendingPage_) pendingPage_->ignored.insert(id);
+        // A snapshot started before the deletion must not resurrect the root.
+        // No new refresh is needed, even if the tree is hidden immediately.
+        if (threadRefreshInFlight_) threadRefreshInFlight_->ignored.insert(id);
+        const auto historyChannel = takeTreeRow(id);
+        const bool older = olderThreads_.remove(id);
+        const int index = tree_->byId.value(id, -1);
+        const auto channel = index < 0 ? QString() : entries_.at(index).channelId;
+        if (index >= 0) {
+            entries_.removeAt(index);
+            rebuildThreadIndex();
+        }
+        if (index >= 0 || older) emit changed(channel.isEmpty() ? historyChannel : channel);
+        else if (!historyChannel.isEmpty()) emit treeHistoryChanged({historyChannel}, false);
+    });
+    connect(backend, &Backend::serverPostEdited, context,
+            [this](const QString& channel, const QJsonObject& post) {
+        const auto id = post.value("id").toString();
+        auto* row = findThreadMutable(id);
+        auto older = olderThreads_.find(id);
+        auto history = tree_->history.find(id);
+        if (!row && older == olderThreads_.end() && history == tree_->history.end()) return;
+        const auto message = post.value("message").toString();
+        const bool attachment = message.trimmed().isEmpty() && ThreadFollowService::hasAttachment(post);
+        const auto update = [&](auto& entry) {
+            entry.message = message;
+            entry.hasAttachment = attachment;
+        };
+        if (row) update(*row);
+        if (older != olderThreads_.end()) update(*older);
+        if (history != tree_->history.end()) update(*history);
+        if (row || older != olderThreads_.end()) emit changed(channel);
+        else emit treeHistoryChanged({channel}, false);
+    });
+}
+
 void FollowingModel::detachBackend(Backend& backend)
 {
     if (backend_ != &backend)
         return;
     ++sessionGeneration_;
+    resetPages();
+    if (tree_) {
+        tree_ = std::make_unique<ThreadTree>();
+        rebuildThreadIndex();
+    }
     clearOlderThreads();
     recentCursor_.reset();
     backend_.clear();
     delete sessionConnections_.data();
     threadRefreshTimer_.stop();
-    threadRefreshInFlight_ = false;
+    threadRefreshInFlight_.reset();
     threadRefreshRequested_ = false;
     threadSnapshotDirty_ = true;
     catalogReady_ = false;
@@ -181,12 +276,15 @@ void FollowingModel::detachBackend(Backend& backend)
 
 void FollowingModel::clear()
 {
+    const auto removed = threadChannels(true);
     if (backend_)
         detachBackend(*backend_);
     manualUnreadMarkers_.clear();
     manualAttentionKeys_.clear();
     entries_.clear();
+    rebuildThreadIndex();
     initialized_ = false;
+    if (!removed.isEmpty()) emit treeHistoryChanged(removed, false);
     emit changed({});
 }
 
@@ -388,6 +486,10 @@ void FollowingModel::seedCachedMentions()
 const FollowingModel::Entry* FollowingModel::findEntry(const QString& channelId,
                                                         const QString& threadId) const
 {
+    if (tree_ && !threadId.isEmpty()) {
+        const auto* row = findThread(threadId);
+        return row && row->channelId == channelId ? row : nullptr;
+    }
     for (const Entry& entry : entries_) {
         if (entry.channelId == channelId && entry.threadId == threadId) {
             return &entry;
@@ -399,6 +501,10 @@ const FollowingModel::Entry* FollowingModel::findEntry(const QString& channelId,
 FollowingModel::Entry* FollowingModel::findEntryMutable(const QString& channelId,
                                                          const QString& threadId)
 {
+    if (tree_ && !threadId.isEmpty()) {
+        auto* row = findThreadMutable(threadId);
+        return row && row->channelId == channelId ? row : nullptr;
+    }
     for (Entry& entry : entries_) {
         if (entry.channelId == channelId && entry.threadId == threadId) {
             return &entry;
@@ -407,24 +513,49 @@ FollowingModel::Entry* FollowingModel::findEntryMutable(const QString& channelId
     return nullptr;
 }
 
+void FollowingModel::indexLastThread()
+{
+    if (!tree_) return;
+    const auto& row = entries_.last();
+    if (!row.isThread()) return;
+    const int index = int(entries_.size()) - 1;
+    tree_->byId.insert(row.threadId, index);
+    tree_->byChannel[row.channelId].append(index);
+}
+
+void FollowingModel::rebuildThreadIndex()
+{
+    if (!tree_) return;
+    tree_->byChannel.clear();
+    tree_->byId.clear();
+    for (int i = 0; i < entries_.size(); ++i) {
+        const auto& row = entries_.at(i);
+        if (!row.isThread()) continue;
+        tree_->byId.insert(row.threadId, i);
+        tree_->byChannel[row.channelId].append(i);
+    }
+}
+
+int FollowingModel::threadIndex(const QString& threadId) const
+{
+    if (tree_) return tree_->byId.value(threadId, -1);
+    const QStringView id(threadId);
+    const auto it = std::find_if(entries_.cbegin(), entries_.cend(), [id](const Entry& row) {
+        return row.isThread() && QStringView(row.threadId) == id;
+    });
+    return it == entries_.cend() ? -1 : int(it - entries_.cbegin());
+}
+
 const FollowingModel::Entry* FollowingModel::findThread(const QString& threadId) const
 {
-    for (const Entry& entry : entries_) {
-        if (entry.isThread() && entry.threadId == threadId) {
-            return &entry;
-        }
-    }
-    return nullptr;
+    const int index = threadIndex(threadId);
+    return index < 0 ? nullptr : &entries_.at(index);
 }
 
 FollowingModel::Entry* FollowingModel::findThreadMutable(const QString& threadId)
 {
-    for (Entry& entry : entries_) {
-        if (entry.isThread() && entry.threadId == threadId) {
-            return &entry;
-        }
-    }
-    return nullptr;
+    const int index = threadIndex(threadId);
+    return index < 0 ? nullptr : &entries_[index];
 }
 
 void FollowingModel::syncConversations()
@@ -450,6 +581,7 @@ void FollowingModel::syncConversations()
             next.push_back(std::move(entry));
     }
     entries_ = std::move(next);
+    rebuildThreadIndex();
 }
 
 bool FollowingModel::syncConversation(const QString& channelId)
@@ -465,6 +597,7 @@ bool FollowingModel::syncConversation(const QString& channelId)
         if (it == entries_.end())
             return false;
         entries_.erase(it);
+        rebuildThreadIndex();
     } else if (it == entries_.end()) {
         entries_.push_back(std::move(next));
     } else {
@@ -627,6 +760,7 @@ bool FollowingModel::noteSyntheticMention(BackendChannel& channel,
         entry.teamId = channel.team ? channel.team->id : QString();
         entry.synthetic = true;
         entries_.push_back(std::move(entry));
+        indexLastThread();
         existing = &entries_.last();
     }
 
@@ -655,6 +789,7 @@ void FollowingModel::acknowledgeVisibleSyntheticMention(
         if (it->synthetic && it->isThread()
             && it->channelId == channelId && it->threadId == postId) {
             entries_.erase(it);
+            rebuildThreadIndex();
             emit changed(channelId);
             return;
         }
@@ -675,6 +810,7 @@ void FollowingModel::channelViewed(const QString& channelId, quint64 viewedAt)
         return row.synthetic && row.channelId == channelId && row.lastReplyAt <= viewedAt;
     }), entries_.end());
     const bool removed = entries_.size() != before;
+    if (removed) rebuildThreadIndex();
     if (syncConversation(channelId) || removed)
         emit changed(channelId);
 }
@@ -714,6 +850,7 @@ void FollowingModel::markPostUnread(const QString& channelId,
             created.teamId = channel->team ? channel->team->id : QString();
         }
         entries_.push_back(std::move(created));
+        indexLastThread();
         entry = &entries_.last();
     }
 
@@ -761,24 +898,47 @@ void FollowingModel::refreshThreads()
         return;
     }
 
-    threadRefreshInFlight_ = true;
     threadRefreshRequested_ = false;
     threadSnapshotDirty_ = false;
 
     QPointer<FollowingModel> guard(this);
     auto cursor = std::make_shared<ThreadFollowService::FollowingCursor>();
+    threadRefreshInFlight_ = cursor;
     ThreadFollowService::instance(*backend_).queryFollowingThreads(
         [guard, cursor, generation = sessionGeneration_](bool success,
                                                  QVector<ThreadFollowService::ThreadSummary> threads) {
             if (!guard || guard->sessionGeneration_ != generation) {
                 return;
             }
-            guard->threadRefreshInFlight_ = false;
+            guard->threadRefreshInFlight_.reset();
             if (success && !guard->threadSnapshotDirty_) {
+                if (!cursor->ignored.isEmpty()) {
+                    threads.erase(std::remove_if(threads.begin(), threads.end(), [&](const Summary& row) {
+                        return cursor->ignored.contains(row.id);
+                    }), threads.end());
+                    cursor->ignored.clear();
+                }
                 ThreadFollowService::instance(*guard->backend_).acceptFollowingSnapshot(threads);
+                if (guard->tree_ && guard->recentCursor_ && guard->recentCursor_->teams != cursor->teams) {
+                    guard->resetPages();
+                    guard->tree_->cursor.reset();
+                    guard->tree_->coveredSince.clear();
+                }
                 guard->recentCursor_ = cursor;
-                guard->applyThreadSnapshot(std::move(threads));
+                if (guard->tree_ && guard->tree_->since) {
+                    for (const auto& thread : std::as_const(threads)) {
+                        guard->tree_->newFollows.remove(thread.id);
+                        guard->tree_->stale.remove(thread.id);
+                        if (thread.lastReplyAt >= guard->tree_->since)
+                            guard->rememberTreeRow(thread);
+                    }
+                    guard->resolveNewFollows();
+                }
+                const auto channels = guard->applyThreadSnapshot(std::move(threads));
+                if (guard->tree_) emit guard->threadSnapshotReady(channels);
+                if (!guard) return;
                 emit guard->changed({});
+                if (!guard) return;
             } else {
                 // Keep the previous authoritative snapshot if a realtime
                 // mutation occurred during the request or the request failed.
@@ -795,50 +955,7 @@ void FollowingModel::refreshThreads()
         }, cursor);
 }
 
-void FollowingModel::clearOlderThreads()
-{
-    pendingPage_.reset();
-    olderCursor_.reset();
-    olderThreads_.clear();
-}
-
-void FollowingModel::loadOlderThreads()
-{
-    const auto cursor = olderCursor_ ? olderCursor_ : recentCursor_;
-    if (!backend_ || pendingPage_ || !cursor || cursor->before.isEmpty())
-        return;
-
-    // Advance a copy so a failed multi-team page can be retried in full.
-    pendingPage_ = std::make_shared<ThreadFollowService::FollowingCursor>(*cursor);
-    ThreadFollowService::instance(*backend_).queryOlderThreads(pendingPage_,
-        [guard = QPointer<FollowingModel>(this), page = pendingPage_](
-            bool success, QVector<ThreadFollowService::ThreadSummary> threads) {
-            if (!guard || guard->pendingPage_ != page)
-                return;
-            guard->pendingPage_.reset();
-            if (!success)
-                return;
-            guard->olderCursor_ = page;
-            for (const auto& thread : std::as_const(threads)) {
-                if (thread.channelId.isEmpty() || thread.id.isEmpty())
-                    continue;
-                Entry entry;
-                entry.kind = Kind::Thread;
-                entry.threadId = thread.id;
-                entry.channelId = thread.channelId;
-                entry.teamId = thread.teamId;
-                entry.authorId = thread.authorId;
-                entry.message = thread.message;
-                entry.lastReplyAt = thread.lastReplyAt;
-                entry.lastViewedAt = thread.lastViewedAt;
-                entry.resumeState = ResumeState::AtEnd;
-                guard->olderThreads_.insert(thread.id, std::move(entry));
-            }
-            emit guard->changed({});
-        });
-}
-
-void FollowingModel::applyThreadSnapshot(
+QSet<QString> FollowingModel::applyThreadSnapshot(
     QVector<ThreadFollowService::ThreadSummary> threads)
 {
     QVector<Entry> next;
@@ -851,22 +968,15 @@ void FollowingModel::applyThreadSnapshot(
         }
     }
 
-    // Normalize pagination overlap without introducing an auxiliary identity map;
-    // the loaded Following page is deliberately small and a linear lookup keeps
-    // ownership in one structure.
+    // The unread overlay and retained manual roots can be much larger than one page.
+    QHash<QString, int> positions;
+    positions.reserve(threads.size());
     for (const ThreadFollowService::ThreadSummary& thread : std::as_const(threads)) {
         if (thread.id.isEmpty() || thread.channelId.isEmpty()) {
             continue;
         }
 
-        int existingNextIndex = -1;
-        for (int i = 0; i < next.size(); ++i) {
-            if (next.at(i).isThread() && next.at(i).threadId == thread.id) {
-                existingNextIndex = i;
-                break;
-            }
-        }
-
+        const int existingNextIndex = positions.value(thread.id, -1);
         Entry entry;
         if (const Entry* old = findThread(thread.id)) {
             entry = *old;
@@ -880,6 +990,7 @@ void FollowingModel::applyThreadSnapshot(
         entry.teamId = thread.teamId;
         entry.authorId = thread.authorId;
         entry.message = thread.message;
+        entry.hasAttachment = thread.hasAttachment;
         entry.lastViewedAt = thread.lastViewedAt;
         entry.lastReplyAt = thread.lastReplyAt;
         entry.unreadReplies = thread.unreadReplies;
@@ -927,6 +1038,7 @@ void FollowingModel::applyThreadSnapshot(
         if (existingNextIndex >= 0) {
             next[existingNextIndex] = std::move(entry);
         } else {
+            positions.insert(thread.id, int(next.size()));
             next.push_back(std::move(entry));
         }
     }
@@ -940,37 +1052,45 @@ void FollowingModel::applyThreadSnapshot(
             || !manualAttentionKeys_.contains(manualUnreadKey(old.channelId, old.threadId))) {
             continue;
         }
-        bool present = false;
-        for (const Entry& candidate : std::as_const(next)) {
-            if (candidate.isThread() && candidate.threadId == old.threadId) {
-                present = true;
-                break;
-            }
-        }
-        if (!present) {
+        if (!positions.contains(old.threadId)) {
+            positions.insert(old.threadId, int(next.size()));
             next.push_back(old);
         }
     }
 
-    // Keep only temporary root mentions that have not yet been replaced by a
-    // real server ThreadResponse. They are already part of the shared structure.
-    for (const Entry& old : std::as_const(entries_)) {
-        if (!old.isThread() || !old.synthetic) {
+    for (const auto& old : std::as_const(entries_)) {
+        if (old.isThread() && old.synthetic && !positions.contains(old.threadId)) {
+            positions.insert(old.threadId, int(next.size()));
+            next.push_back(old);
+        }
+    }
+
+    if (!tree_) {
+        entries_ = std::move(next);
+        return {};
+    }
+    QSet<QString> channels;
+    for (const auto& old : std::as_const(entries_)) {
+        if (!old.isThread()) continue;
+        const int index = positions.value(old.threadId, -1);
+        if (index < 0) {
+            channels.insert(old.channelId);
             continue;
         }
-        bool replaced = false;
-        for (const Entry& candidate : std::as_const(next)) {
-            if (candidate.isThread() && candidate.threadId == old.threadId) {
-                replaced = true;
-                break;
-            }
-        }
-        if (!replaced) {
-            next.push_back(old);
+        const auto& row = next.at(index);
+        if (row.channelId != old.channelId || row.lastReplyAt != old.lastReplyAt
+            || row.authorId != old.authorId || row.message != old.message
+            || row.hasAttachment != old.hasAttachment || row.synthetic != old.synthetic
+            || row.unreadMentions != old.unreadMentions || row.requiresAttention() != old.requiresAttention()) {
+            channels.insert(old.channelId);
+            channels.insert(row.channelId);
         }
     }
-
+    for (auto it = positions.cbegin(); it != positions.cend(); ++it)
+        if (!tree_->byId.contains(it.key())) channels.insert(next.at(it.value()).channelId);
     entries_ = std::move(next);
+    rebuildThreadIndex();
+    return channels;
 }
 
 bool FollowingModel::isAfter(uint64_t lhsCreateAt,

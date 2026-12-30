@@ -22,6 +22,7 @@
 #include <QObject>
 #include <QCache>
 #include <QHash>
+#include <QJsonObject>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -40,6 +41,7 @@ public:
     // Per-user ThreadResponse state. lastViewedAt is the canonical Mattermost
     // read boundary used by thread navigation.
     struct ThreadState {
+        QJsonObject post;
         bool available = false;
         bool notFound = false;
         uint64_t verifiedActivity = 0;
@@ -63,8 +65,10 @@ public:
         bool urgent = false;
         bool synthetic = false;
         uint64_t ownRootAt = 0;
+        bool hasAttachment = false;
     };
 
+    static bool hasAttachment(const QJsonObject& post);
     using ThreadStateCallback = std::function<void(const ThreadState&)>;
     using ThreadListCallback = std::function<void(bool success, QVector<ThreadSummary>)>;
 
@@ -83,9 +87,14 @@ public:
                                    const QString& threadId,
                                    bool following);
     void acceptFollowingSnapshot(const QVector<ThreadSummary>& threads);
+    // Activity consumes one normal page at a time, including cached results.
+    static constexpr int FollowingThreadsPerPage = 25;
     struct FollowingCursor {
         QStringList teams;
         QHash<QString, QString> before;
+        QHash<QString, quint64> oldest;
+        quint64 since = 0;
+        QSet<QString> ignored; // Deleted or unfollowed while this page was in flight.
     };
     using Cursor = std::shared_ptr<FollowingCursor>;
     void queryFollowingThreads(ThreadListCallback callback, Cursor cursor = {});

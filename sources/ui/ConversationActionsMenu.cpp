@@ -32,6 +32,9 @@
 
 #include "backend/Backend.h"
 #include "backend/Account.h"
+#include "application/ThreadFollowModel.h"
+#include "backend/FollowingModel.h"
+#include "backend/ThreadFollowService.h"
 #include "backend/ConversationsManager.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
@@ -390,7 +393,49 @@ void ConversationActionsMenu::populate(
             });
             dialog->open();
         });
-    if (!thread) {
+    if (thread) {
+        // History pages can contain followed roots outside the recent membership cache.
+        const auto followedTeam = [activeChannel, owner, backendPtr, channelId, teamId, rootId]() -> QString {
+            const auto* channel = activeChannel();
+            if (!channel || backendPtr->networkSession().retired()) return {};
+            const auto& model = owner->following();
+            const auto history = model.treeHistory().constFind(rootId);
+            const auto older = model.olderThreads().constFind(rootId);
+            QString context = teamId;
+            const bool inTree = history != model.treeHistory().cend() && history->channelId == channelId;
+            const bool inActivity = older != model.olderThreads().cend() && older->channelId == channelId;
+            if (!ThreadFollowService::instance(*backendPtr).cachedFollowing(rootId).value_or(inTree || inActivity))
+                return {};
+            if (inTree && !history->teamId.isEmpty()) context = history->teamId;
+            else if (inActivity && !older->teamId.isEmpty()) context = older->teamId;
+            return ThreadFollowModel::teamFor(*owner, *channel, rootId, context);
+        };
+        if (!followedTeam().isEmpty()) {
+            auto& service = ThreadFollowService::instance(backend);
+            auto* action = addAction(menu, QStringLiteral("unfollowThread"), QObject::tr("Unfollow thread"),
+                                    QStringLiteral(":/icons/bell"), {});
+            const auto refresh = [action, followedTeam, backendPtr, rootId](const QString& root) {
+                if (root == rootId)
+                    action->setEnabled(!followedTeam().isEmpty()
+                        && !ThreadFollowService::instance(*backendPtr).followUpdatePending(rootId));
+            };
+            refresh(rootId);
+            QObject::connect(&service, &ThreadFollowService::followUpdateChanged, action, refresh);
+            QObject::connect(&service, &ThreadFollowService::membershipResolved, action, refresh);
+            QObject::connect(action, &QAction::triggered, &menu,
+                [followedTeam, backendPtr, parentGuard, rootId, activeChannel] {
+                    const auto team = followedTeam();
+                    if (team.isEmpty()) return;
+                    auto& commands = ThreadFollowService::instance(*backendPtr);
+                    if (commands.followUpdatePending(rootId)) return;
+                    commands.setFollowing(team, rootId, false, [parentGuard, activeChannel](bool ok) {
+                        if (!ok && activeChannel())
+                            warnIfFailed(parentGuard, QObject::tr("Unfollow thread"),
+                                         QObject::tr("Could not unfollow this thread."), false);
+                    });
+                });
+        }
+    } else {
         auto* modes = menu.addMenu(QObject::tr("Thread display mode"));
         modes->menuAction()->setObjectName(QStringLiteral("threadMode"));
         auto* group = new QActionGroup(modes);

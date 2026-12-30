@@ -144,7 +144,8 @@ public:
     using QItemSelectionModel::QItemSelectionModel;
     void setCurrentIndex(const QModelIndex& index, SelectionFlags command) override
     {
-        if (!SidebarItem::isCategory(index.data(SidebarItem::KindRole).toInt()))
+        const int kind = index.data(SidebarItem::KindRole).toInt();
+        if (kind != SidebarItem::ThreadBranch && !SidebarItem::isCategory(kind))
             QItemSelectionModel::setCurrentIndex(index, command);
     }
 };
@@ -174,13 +175,17 @@ ChannelTree::ChannelTree (QWidget* parent)
     });
 
     connect(this, &SidebarTreeView::itemExpanded, this, [this](SidebarTreeNode* item) {
-        if (!renderingSidebar) {
+        if (!renderingSidebar && (!threadMode_ || item->data(ItemKindRole).toInt() != ChannelItemKind)) {
             setCategoryCollapsed(item, false);
             projectOpenConversation();
         }
     });
     connect(this, &SidebarTreeView::itemCollapsed, this, [this](SidebarTreeNode* item) {
         if (!renderingSidebar) {
+            if (threadMode_ && item->data(ItemKindRole).toInt() == ChannelItemKind) {
+                setNodeExpanded(item, true);
+                return;
+            }
             if (categoryShowsUnread(item)) {
                 toggleUnreadCategory(item);
             } else {
@@ -238,6 +243,7 @@ ChannelTree::ChannelTree (QWidget* parent)
 
     connect(&_sources, &SidebarChannelSources::profileResolved, this,
         [this](const QString& id, const QString& userId) {
+            if (threadMode_ && !_channelDelegate->compact) viewport()->update();
             auto* owner = backendForAccount(id);
             auto* user = owner ? owner->getStorage().getUserById(userId) : nullptr;
             const auto* channel = user ? owner->getStorage().getDirectChannelByUserId(userId) : nullptr;
@@ -277,6 +283,14 @@ ChannelTree::ChannelTree (QWidget* parent)
         });
 
     _channelDelegate = new ChannelItemDelegate(this);
+    _channelDelegate->threadTitle = [this](const QModelIndex& index) {
+        auto* account = accountForId(index.data(ItemAccountIdRole).toString());
+        const auto* user = account ? account->storage()->getUserById(
+            index.data(SidebarItem::UserIdRole).toString()) : nullptr;
+        const auto name = user ? user->getDisplayName(false) : tr("Thread");
+        const auto stamp = index.data(SidebarItem::ThreadTitleRole).toString();
+        return stamp.isEmpty() ? name : name + QStringLiteral(" · ") + stamp;
+    };
 #ifdef MATTERLEAST_HAS_DIRECTORY
     _channelDelegate->directoryName = [this](const QModelIndex& index, bool request) -> QString {
         auto* account = accountForId(index.data(ItemAccountIdRole).toString());
@@ -297,7 +311,7 @@ ChannelTree::ChannelTree (QWidget* parent)
         return account ? &account->emojiRegistry() : nullptr;
     };
     connect(&_sources, &SidebarChannelSources::customEmojiAdded, this, [this] {
-        if (!_channelDelegate->compact) viewport()->update();
+        if (threadMode_ || !_channelDelegate->compact) viewport()->update();
     });
     _channelDelegate->branchOpen = [this](const QModelIndex& index) {
         return isExpanded(index) && !categoryIsCollapsed(itemFromIndex(index));
@@ -370,6 +384,11 @@ bool ChannelTree::setVisibleAccountRoots(const QStringList& accountIds,
     const QScopedValueRollback<bool> renderGuard(renderingSidebar, true);
 
     _visibleAccountRootIds = accountIds;
+    if (threadMode_) {
+        changedThreadChannels_.clear();
+        threadUpdate_->start(0);
+        historyDelay_->start(400);
+    }
     const auto roots = reconcileSidebarAccountRoots(*sidebarModel(), accountIds, labels,
         tr("Direct Messages"));
     _sharedConversationsRoot = roots.sharedConversations;
@@ -420,8 +439,14 @@ bool ChannelTree::setSelectedTeamForAccount(const QString& accountId, const QStr
         return false;
     const bool changed = selectedTeamForAccount(accountId) != teamId;
     _selectedTeams.insert(accountId, teamId);
-    if (_visibleAccountRootIds.size() < 2)
+    if (_visibleAccountRootIds.size() < 2) {
+        if (changed && threadMode_) {
+            changedThreadChannels_.clear();
+            threadUpdate_->start(0);
+            historyDelay_->start(400);
+        }
         return true;
+    }
     {
         const QScopedValueRollback<bool> rendering(renderingSidebar, true);
         const QSignalBlocker blocker(this);
@@ -557,6 +582,8 @@ QString ChannelTree::accountIdForBackend(const Backend* backend) const
 
 ChannelTree::~ChannelTree()
 {
+    // Retire branch observers before Qt tears down the delegate and model.
+    delete threadUpdate_;
     // A sidebar can be destroyed by a workspace/window change while a mouse
     // drag is active. The preview belongs to the top-level window, not to the
     // tree, and must not linger after the source view disappears.
@@ -764,6 +791,7 @@ void ChannelTree::toggleBranch(const QModelIndex& index)
     if (renderingSidebar || sidebarDragActive || index.model() != model() || !model()->hasChildren(index))
         return;
     auto* row = itemFromIndex(index);
+    if (threadMode_ && row && row->data(ItemKindRole).toInt() == ChannelItemKind) return;
     if (categoryShowsUnread(row))
         toggleUnreadCategory(row);
     else
@@ -1081,9 +1109,24 @@ QString ChannelTree::customStatusToolTip(const QModelIndex& index) const
 
 bool ChannelTree::viewportEvent(QEvent* event)
 {
+    if (threadMode_ && event->type() == QEvent::Hide)
+        pauseHistory();
+    if (threadMode_ && event->type() == QEvent::Show) {
+        changedThreadChannels_.clear();
+        threadUpdate_->start(0);
+        if (threadMode_ == 1 && !threadUnreadOnly_) {
+            historyPaused_ = false;
+            historyDelay_->start(400);
+        }
+    }
     if (event->type() == QEvent::ToolTip && !sidebarDragActive) {
         const auto* help = static_cast<QHelpEvent*>(event);
         const auto index = indexAt(help->pos());
+        if (threadMode_ && index.data(ItemKindRole).toInt() == SidebarItem::Thread
+            && threadBranchAt(help->pos()).isValid()) {
+            QToolTip::showText(help->globalPos(), tr("Collapse threads"), viewport(), visualRect(index));
+            return true;
+        }
         const auto tip = customStatusToolTip(index);
         if (!tip.isEmpty()) {
             QToolTip::showText(help->globalPos(), tip, viewport(), visualRect(index));
@@ -1256,6 +1299,9 @@ bool ChannelTree::activateChannelItem(SidebarTreeNode* item)
     if (!item) return false;
 
     const int kind = item->data(ItemKindRole).toInt();
+    if (kind == SidebarItem::Thread) return activateThread(item);
+    if (threadMode_ && threadSelected_ && (kind == ChannelItemKind || kind == VirtualDestinationItemKind))
+        setThreadArea(threadArea_, false);
     if (kind == VirtualDestinationItemKind) {
         projectedChannelId_.clear();
         projectedAccountId_.clear();
@@ -1505,6 +1551,8 @@ void ChannelTree::projectSelection(SidebarTreeNode* item)
 void ChannelTree::showContextMenu (const QPoint& pos)
 {
 	SidebarTreeNode* item = itemAt(pos);
+    if (threadMode_ && item && item->data(ItemKindRole).toInt() == SidebarItem::ThreadBranch)
+        item = item->parentNode();
     if (!item) {
         return;
     }
@@ -1528,7 +1576,7 @@ void ChannelTree::showContextMenu (const QPoint& pos)
         menu.exec(viewport()->mapToGlobal(pos));
         return;
     }
-    if (kind != TeamItemKind && kind != ChannelItemKind) {
+    if (kind != TeamItemKind && kind != ChannelItemKind && kind != SidebarItem::Thread) {
         return;
     }
 
@@ -1837,7 +1885,12 @@ bool ChannelTree::resolveChannelDropTarget(SidebarTreeNode* source,
         return false;
     }
 
-    const int targetKind = target->data(ItemKindRole).toInt();
+    int targetKind = target->data(ItemKindRole).toInt();
+    if (targetKind == SidebarItem::Thread || targetKind == SidebarItem::ThreadBranch) {
+        target = target->parentNode();
+        if (!target || target == source) return false;
+        targetKind = target->data(ItemKindRole).toInt();
+    }
     if (targetKind == ChannelItemKind) {
         targetCategoryItem = target->parentNode();
         targetChannelId = target->data(ItemIdRole).toString();

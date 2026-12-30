@@ -37,11 +37,6 @@
 namespace Mattermost {
 namespace {
 
-// Match the web client's normal Followed threads page size. The full followed
-// history can contain thousands of entries, so it must not be exhausted during
-// an ordinary refresh. Unread-only queries are small and are intentionally
-// exhausted so Attention gets an authoritative snapshot.
-constexpr int FollowingThreadsPerPage = 25;
 constexpr int UnreadThreadsPerPage = 100;
 
 uint64_t verifiedActivity(const QJsonObject& object, const QString& id)
@@ -94,6 +89,13 @@ QString ThreadFollowService::threadPath(const QString& teamId, const QString& th
         + QStringLiteral("/threads/") + threadId;
 }
 
+bool ThreadFollowService::hasAttachment(const QJsonObject& post)
+{
+    return !post.value("file_ids").toArray().isEmpty()
+        || !post.value("metadata").toObject().value("files").toArray().isEmpty()
+        || !post.value("props").toObject().value("attachments").toArray().isEmpty();
+}
+
 void ThreadFollowService::queryThread(const QString& teamId,
                                       const QString& threadId,
                                       ThreadStateCallback callback)
@@ -116,6 +118,7 @@ void ThreadFollowService::queryThread(const QString& teamId,
             state.notFound = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 404;
             if (state.available) {
                 const QJsonObject object = doc.object();
+                state.post = object.value(QStringLiteral("post")).toObject();
                 state.verifiedActivity = verifiedActivity(object, threadId);
                 state.lastViewedAt = object.value(QStringLiteral("last_viewed_at"))
                     .toVariant().toULongLong();
@@ -361,7 +364,8 @@ void ThreadFollowService::queryTeamPage(
 
     const QString teamId = teamIds->at(teamIndex);
     const QString before = cursor ? cursor->before.value(teamId) : previous;
-    const int perPage = (unreadOnly || history) ? UnreadThreadsPerPage : FollowingThreadsPerPage;
+    const bool bounded = cursor && cursor->since;
+    const int perPage = (unreadOnly || history || bounded) ? UnreadThreadsPerPage : FollowingThreadsPerPage;
 
     // Mattermost stores DM/GM threads with an empty ThreadTeamId. A team-scoped
     // query includes them unless excludeDirect=true. Fetch them together with
@@ -371,11 +375,13 @@ void ThreadFollowService::queryTeamPage(
     QString path = QStringLiteral("users/") + _backend.getLoginUser().id
         + QStringLiteral("/teams/") + teamId
         + QStringLiteral("/threads?threadsOnly=true&extended=")
-        + (history ? QStringLiteral("false") : QStringLiteral("true"))
+        + ((history || bounded) ? QStringLiteral("false") : QStringLiteral("true"))
         + QStringLiteral("&excludeDirect=")
         + (excludeDirect ? QStringLiteral("true") : QStringLiteral("false"))
         + QStringLiteral("&per_page=")
         + QString::number(perPage);
+    if (bounded)
+        path += QStringLiteral("&since=") + QString::number(cursor->since);
     if (unreadOnly) {
         path += QStringLiteral("&unread=true");
     }
@@ -431,6 +437,7 @@ void ThreadFollowService::queryTeamPage(
             int missingChannelId = 0;
             int pageUnreadEntries = 0;
             QString lastThreadId;
+            quint64 oldest = 0;
             for (const QJsonValue& value : threads) {
                 const QJsonObject object = value.toObject();
                 if (!object.value(QStringLiteral("post")).isObject()) {
@@ -458,6 +465,7 @@ void ThreadFollowService::queryTeamPage(
                 }
                 entry.authorId = post.value(QStringLiteral("user_id")).toString();
                 entry.message = post.value(QStringLiteral("message")).toString();
+                entry.hasAttachment = entry.message.trimmed().isEmpty() && hasAttachment(post);
                 entry.lastViewedAt = object.value(QStringLiteral("last_viewed_at"))
                     .toVariant().toULongLong();
                 entry.lastReplyAt = object.value(QStringLiteral("last_reply_at"))
@@ -470,6 +478,7 @@ void ThreadFollowService::queryTeamPage(
                 entry.unreadMentions = object.value(QStringLiteral("unread_mentions")).toInt();
                 entry.urgent = object.value(QStringLiteral("is_urgent")).toBool();
 
+                if (entry.lastReplyAt) oldest = entry.lastReplyAt;
                 if (entry.channelId.isEmpty()) {
                     ++missingChannelId;
                 }
@@ -496,6 +505,12 @@ void ThreadFollowService::queryTeamPage(
             // requested by the view on demand instead of being exhausted here.
             if (mode == Listing::Following) {
                 if (cursor) {
+                    if (oldest) cursor->oldest.insert(teamId, oldest);
+                    if (cursor->since && threads.size() == perPage
+                        && (lastThreadId.isEmpty() || lastThreadId == before)) {
+                        if (callback) callback(false, {});
+                        return;
+                    }
                     if (threads.size() == perPage && !lastThreadId.isEmpty() && lastThreadId != before)
                         cursor->before.insert(teamId, lastThreadId);
                     else

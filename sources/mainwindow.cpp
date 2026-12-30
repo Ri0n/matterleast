@@ -798,6 +798,29 @@ void MainWindow::setupChannelTabs()
 	refreshUnreadFilterIcon();
 	QWidget* teamToolbar =
         ui->teamSelectorLabel->createTeamToolbar(channelsPage, unreadFilterButton);
+    threadModeButton = new ThemeIconButton(teamToolbar);
+    threadModeButton->setObjectName(QStringLiteral("channelsThreadModeButton"));
+    threadModeButton->setCheckable(true);
+    threadModeButton->setProperty(ThemeIconToolbarProperty, true);
+    sizeInterfaceAction(threadModeButton, 20, {28, 28});
+    static_cast<QHBoxLayout*>(teamToolbar->layout())->insertWidget(1, threadModeButton);
+    auto* modeOption = MLOptions::instance()->optionObject<int>(CHANNEL_TREE_MODE, 0);
+    connect(threadModeButton, &QPushButton::clicked, this, [modeOption] {
+        modeOption->setValue((modeOption->value().toInt() + 1) % 3);
+    });
+    connect(modeOption, &MLOptionObject::changed, this, [this] {
+        refreshThreadMode();
+        if (!threadModeButton->isChecked()) ui->channelList->setThreadFilter(0, false);
+        refreshChannelUnreadFilter();
+    });
+    connect(ui->channelList, &ChannelTree::threadRowsChanged, this, &MainWindow::applyChannelUnreadFilter);
+    connect(ui->channelList, &ChannelTree::threadHistoryFailed, this, [this](bool failed) {
+        if (failed)
+            threadModeButton->setToolTip(tr("Thread history incomplete. Switch back to all threads to retry."));
+        else
+            refreshThreadMode();
+    });
+    refreshThreadMode();
     // The toolbar itself receives palette updates even when a button's
     // stylesheet prevents it from inheriting the new palette correctly.
     teamToolbar->setAutoFillBackground(true);
@@ -1119,6 +1142,8 @@ void MainWindow::setupChannelTabs()
 
 	connect(channelTabs, &QTabWidget::currentChanged, this, [this](int index) {
 		QWidget* currentPage = channelTabs->widget(index);
+        if (currentPage != channelsPage && ui->channelList->threadTreesEnabled())
+            ui->channelList->pauseHistory();
         if (recentChannels && currentPage != _unreadPage) {
             recentChannels->resetHistory();
             recentChannels->releaseSelectionRetention();
@@ -1253,6 +1278,19 @@ void MainWindow::applySidebarTextFilter(SidebarTreeView* tree) const
 	tree->setFlatTextFilter(term);
 }
 
+void MainWindow::refreshThreadMode()
+{
+    const int mode = MLOptions::instance()->value<int>(CHANNEL_TREE_MODE, 0);
+    threadModeButton->setChecked(mode != 0);
+    threadModeButton->setProperty(ThemeIconResourceProperty, mode == 2
+        ? QStringLiteral(":/icons/message-balloon-unread") : QStringLiteral(":/icons/message-balloon"));
+    const auto label = mode == 0 ? tr("Threads hidden. Show all threads")
+        : mode == 1 ? tr("All threads. Show unread threads") : tr("Unread threads. Hide threads");
+    threadModeButton->setToolTip(label);
+    threadModeButton->setAccessibleName(label);
+    threadModeButton->update();
+}
+
 void MainWindow::refreshChannelUnreadFilter()
 {
     applyChannelUnreadFilter({}, {});
@@ -1272,6 +1310,8 @@ void MainWindow::applyChannelUnreadFilter(const QString& changedAccount, const Q
         UNREAD_MODE_IGNORE_WHILE_FILTERING, UNREAD_MODE_IGNORE_WHILE_FILTERING_DEFAULT);
     const bool unreadGateActive = SidebarUnreadPolicy::unreadGateActive(
         unreadOnly, textFilterActive, ignoreWhileFiltering);
+    if (changedChannel.isEmpty() && threadModeButton && threadModeButton->isChecked())
+        ui->channelList->setThreadFilter(options->value<int>(CHANNEL_TREE_MODE, 0), unreadGateActive);
     const bool anyFilterActive = SidebarUnreadPolicy::anyFilterActive(
         unreadOnly, textFilterActive, ignoreWhileFiltering);
 
@@ -1291,6 +1331,7 @@ void MainWindow::applyChannelUnreadFilter(const QString& changedAccount, const Q
             return {account->storage(), &account->conversations()};
         return {};
     };
+    const bool showThreads = tree->threadTreesEnabled();
     const auto filterChannel = [&](SidebarTreeNode* row, const FilterContext& context,
                                    bool directMessages) {
         const QString channelId = row->data(SidebarItem::IdRole).toString();
@@ -1309,7 +1350,9 @@ void MainWindow::applyChannelUnreadFilter(const QString& changedAccount, const Q
         }
         const bool retained = channelsTabVisible && channelId == retainedUnreadFilterChannelId
             && accountId == retainedUnreadFilterAccountId;
-        const bool matchesUnread = !unreadGateActive || (channel
+        const bool threadParent = showThreads && (tree->hasUnreadThread(accountId, channelId)
+            || tree->retainedThreadParent(accountId, channelId));
+        const bool matchesUnread = !unreadGateActive || threadParent || (channel
             && !sidebar.isChannelMuted(*channel)
             && (sidebar.isChannelUnread(*channel) || retained));
         const bool excluded = directMessages && textFilterActive
@@ -1318,7 +1361,7 @@ void MainWindow::applyChannelUnreadFilter(const QString& changedAccount, const Q
         const bool collapsedGate = !textFilterActive && tree->categoryShowsUnread(category)
             && tree->categoryIsCollapsed(category);
         const bool visible = matchesText && matchesUnread && !excluded
-            && (!collapsedGate || (channel && sidebar.isChannelUnread(*channel)));
+            && (!collapsedGate || threadParent || (channel && sidebar.isChannelUnread(*channel)));
         tree->setNodeHidden(row, !visible);
         return visible;
     };

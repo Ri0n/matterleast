@@ -45,6 +45,9 @@ public:
     }
     // Transfers ownership of the detached subtree to the caller.
     SidebarTreeNode* takeChild(int row);
+    // Takes ownership of detached children, publishing one contiguous change.
+    void appendChildren(const QVector<SidebarTreeNode*>& nodes);
+    void truncateChildren(int count);
 
 private:
     friend class SidebarTreeModel;

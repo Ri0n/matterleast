@@ -157,7 +157,7 @@ QPixmap previewEmojiPixmap(const QString& source, int extent)
 }
 
 void drawConversationPreview(QPainter& painter, const QRect& rect, const QString& text,
-                             EmojiRegistry* registry)
+                             EmojiRegistry* registry, bool localOnly = false)
 {
     const QFontMetrics metrics(painter.font());
     const auto plain = [&] {
@@ -194,8 +194,9 @@ void drawConversationPreview(QPainter& painter, const QRect& rect, const QString
         const int tokenStart = text.lastIndexOf(QLatin1Char(' '), start) + 1;
         if (text.mid(tokenStart, end - tokenStart).contains(QStringLiteral("://")))
             continue;
-        const auto emoji = registry ? registry->resolveByName(match.captured(1))
-                                    : EmojiInfo::resolveBuiltInByName(match.captured(1));
+        const auto name = match.captured(1);
+        const auto emoji = !registry ? EmojiInfo::resolveBuiltInByName(name)
+            : localOnly ? registry->lookupByName(name) : registry->resolveByName(name);
         if (!emoji)
             continue;
         const auto source = EmojiRegistry::presentationImagePath(*emoji);
@@ -302,8 +303,10 @@ Aliases::Target rowTarget(const QModelIndex& index)
 QString rowAlias(const QModelIndex& index)
 {
     const auto target = rowTarget(index);
-    return target.channel.isEmpty() ? QString()
-        : Aliases::resolve(target.account, target.channel, target.root).name;
+    if (target.channel.isEmpty()) return {};
+    const auto alias = Aliases::resolve(target.account, target.channel, target.root);
+    if (!target.root.isEmpty() && !alias.threadSpecific && index.parent().isValid()) return {};
+    return alias.name;
 }
 
 } // namespace
@@ -380,6 +383,37 @@ ChannelItemDelegate::ChannelItemDelegate(QObject* parent, const char* compactKey
     }
 }
 
+void ChannelItemDelegate::watchThreadBranches(QObject* context)
+{
+    const auto clearBranch = [this] { setBranchHover({}); };
+    connect(view_->verticalScrollBar(), &QScrollBar::valueChanged, context, clearBranch);
+    connect(view_->horizontalScrollBar(), &QScrollBar::valueChanged, context, clearBranch);
+    if (auto* model = view_->model()) {
+        connect(model, &QAbstractItemModel::rowsAboutToBeInserted, context, clearBranch);
+        connect(model, &QAbstractItemModel::rowsAboutToBeRemoved, context, clearBranch);
+        connect(model, &QAbstractItemModel::rowsAboutToBeMoved, context, clearBranch);
+        connect(model, &QAbstractItemModel::layoutAboutToBeChanged, context, clearBranch);
+    }
+}
+
+void ChannelItemDelegate::setBranchHover(const QModelIndex& parent)
+{
+    if (branchHover_ == parent) return;
+    const auto repaint = [this](const QModelIndex& branch) {
+        if (!view_ || !branch.isValid()) return;
+        const auto* model = branch.model();
+        const int count = model->rowCount(branch);
+        if (!count) return;
+        auto bounds = view_->visualRect(model->index(0, 0, branch))
+            .united(view_->visualRect(model->index(count - 1, 0, branch)));
+        bounds.setWidth(threadGutter(bounds).width() + 16);
+        view_->viewport()->update(bounds.intersected(view_->viewport()->rect()));
+    };
+    repaint(branchHover_);
+    branchHover_ = parent;
+    repaint(parent);
+}
+
 void ChannelItemDelegate::resetEmojiHover()
 {
     emojiPlayback_.stop();
@@ -422,7 +456,7 @@ bool ChannelItemDelegate::eventFilter(QObject* watched, QEvent* event)
             QString original = row.data().toString();
             const auto message = row.data(Qt::ToolTipRole).toString();
             if (row.data(SidebarItem::KindRole).toInt() == SidebarItem::Thread && !message.isEmpty())
-                original = row.data(SidebarItem::ThreadTitleRole).toString() + QStringLiteral(" — ") + message;
+                original = (threadTitle ? threadTitle(row) : row.data(SidebarItem::ThreadTitleRole).toString()) + QStringLiteral(" — ") + message;
             else if (directoryName && (channelType(row) == BackendChannel::directChannel
                                        || channelType(row) == BackendChannel::groupChannel)) {
                 const auto local = directoryName(row, false);
@@ -436,13 +470,15 @@ bool ChannelItemDelegate::eventFilter(QObject* watched, QEvent* event)
     if (watched == view->viewport() && event->type() == QEvent::MouseMove) {
         auto* mouse = static_cast<QMouseEvent*>(event);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-        moveEmojiHover(mouse->position().toPoint());
+        const auto pos = mouse->position().toPoint();
 #else
-        moveEmojiHover(mouse->pos());
+        const auto pos = mouse->pos();
 #endif
+        moveEmojiHover(pos);
     } else if (event->type() == QEvent::Leave || event->type() == QEvent::Hide
                || event->type() == QEvent::Resize || event->type() == QEvent::WindowDeactivate
                || event->type() == QEvent::DragEnter) {
+        if (branchHover_.isValid()) setBranchHover({});
         resetEmojiHover();
     }
     // The viewport is not a delegate-created editor. Do not send its events
@@ -530,6 +566,11 @@ void ChannelItemDelegate::initStyleOption(QStyleOptionViewItem* option,
         || (isDraftsDestination(index) && index.data(SidebarItem::DraftCountRole).toInt() > 0));
 }
 
+QRect ChannelItemDelegate::threadGutter(const QRect& row) const
+{
+    return QRect(row.left(), row.top(), SidebarEdgeInset + (compact ? 18 : 28), row.height());
+}
+
 QSize ChannelItemDelegate::sizeHint(const QStyleOptionViewItem& option,
                                     const QModelIndex& index) const
 {
@@ -546,7 +587,8 @@ QSize ChannelItemDelegate::sizeHint(const QStyleOptionViewItem& option,
     // The presence badge extends past the avatar and its one-pixel halo
     // needs another pixel of clearance at the row edge.
     const int kind = index.data(SidebarItem::KindRole).toInt();
-    const bool expanded = !compact && (kind == SidebarItem::Channel || kind == SidebarItem::Thread);
+    const bool expanded = !compact && (kind == SidebarItem::Channel || kind == SidebarItem::Thread
+        || kind == SidebarItem::ThreadBranch);
     const int avatarHeight = (expanded ? ExpandedAvatarSize : AvatarSize)
         + 2 * qMax(RowVerticalPadding, StatusBadgeOutset + 2);
     const int actionHeight = qMax(CategoryActionExtent, MuteIconSize)
@@ -560,6 +602,7 @@ QSize ChannelItemDelegate::sizeHint(const QStyleOptionViewItem& option,
         + 2 * RowVerticalPadding;
     hint.setHeight(qMax(qMax(avatarHeight, actionHeight), expanded ? 2 * textHeight : textHeight));
 
+    if (kind == SidebarItem::ThreadBranch) hint.setHeight(qMax(12, hint.height() / 2));
     const auto geometry = dragGeometry(index);
     const int contentHeight = qMax(0, qRound(hint.height() * (1.0 - geometry.collapse)));
     hint.setHeight(contentHeight + geometry.before + geometry.after);
@@ -649,6 +692,33 @@ void ChannelItemDelegate::paint(QPainter* painter,
     else if (hovered && !category)
         painter->fillRect(rowBackground, hoverColor);
 
+    if (kind == SidebarItem::ThreadBranch || (kind == SidebarItem::Thread && index.parent().isValid())) {
+        const bool folded = kind == SidebarItem::ThreadBranch;
+        const bool last = folded || index.row() + 1 == index.model()->rowCount(index.parent());
+        const int x = threadGutter(option.rect).right() - 9;
+        const int y = content.rect.center().y();
+        auto line = content.palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
+        if (folded && index.data(SidebarItem::UnreadRole).toBool()) {
+            const auto unread = qApp->property(UnreadChannelProperty).value<QColor>();
+            line = unread.isValid() ? unread : content.palette.color(QPalette::Highlight);
+            if (branchHover_ != index.parent()) line.setAlpha(205);
+        } else if (branchHover_ != index.parent()) line.setAlpha(selected ? 175 : 110);
+        painter->save();
+        painter->setPen(line);
+        painter->drawLine(x, content.rect.top(), x, last ? y : content.rect.bottom());
+        painter->drawLine(x, y, x + (folded ? 7 : 9), y);
+        if (folded) {
+            painter->setRenderHint(QPainter::Antialiasing);
+            painter->setBrush(line);
+            for (int offset : {12, 17, 22}) painter->drawEllipse(QPoint(x + offset, y), 1, 1);
+        }
+        painter->restore();
+        if (folded) {
+            painter->restore();
+            return;
+        }
+        content.rect.setLeft(x + 10);
+    }
     if (!isConversationRow(index)) {
         const bool showAdd = index.data(SidebarItem::CategoryActionRole).toBool();
         const bool showMenu = index.data(SidebarItem::CategoryMenuRole).toBool();
@@ -893,7 +963,7 @@ void ChannelItemDelegate::paint(QPainter* painter,
         const QRect second(textRect.left(), textRect.bottom() + 3, textRect.width(), detailMetrics.height());
         QString preview;
         if (thread) {
-            const auto title = index.data(SidebarItem::ThreadTitleRole).toString();
+            const auto title = threadTitle ? threadTitle(index) : index.data(SidebarItem::ThreadTitleRole).toString();
             if (!title.isEmpty()) text = title;
             preview = index.data(SidebarItem::ThreadSnippetRole).toString();
         }
@@ -965,9 +1035,12 @@ void ChannelItemDelegate::paint(QPainter* painter,
                       option.state.testFlag(QStyle::State_MouseOver));
         painter->restore();
     }
-    painter->drawText(QRect(textRect.left(), textRect.top(), nameWidth,
-                            textRect.height()),
-                      Qt::AlignLeft | Qt::AlignVCenter, elided);
+    const QRect nameRect(textRect.left(), textRect.top(), nameWidth, textRect.height());
+    if (thread && !expanded && index.parent().isValid() && text.contains(QLatin1Char(':')))
+        drawConversationPreview(*painter, nameRect, text,
+                                previewEmojiRegistry ? previewEmojiRegistry(index) : nullptr, true);
+    else
+        painter->drawText(nameRect, Qt::AlignLeft | Qt::AlignVCenter, elided);
     if (!showEmoji && index == emojiHoverIndex_) {
         emojiHoverRect_ = QRect();
         emojiPlayback_.stop();
