@@ -180,6 +180,7 @@ private:
     void seedCachedMentions();
 
     Entry* findEntryMutable(const QString& channelId, const QString& threadId);
+    int threadIndex(const QString& threadId) const;
     Entry* findThreadMutable(const QString& threadId);
     const Entry* findThread(const QString& threadId) const;
 

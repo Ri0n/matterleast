@@ -7,6 +7,7 @@
 #include <QDateTime>
 #include <QLoggingCategory>
 #include <QPointer>
+#include <QStringView>
 
 #include "Backend.h"
 #include "Settings.h"
@@ -535,26 +536,26 @@ void FollowingModel::rebuildThreadIndex()
     }
 }
 
+int FollowingModel::threadIndex(const QString& threadId) const
+{
+    if (tree_) return tree_->byId.value(threadId, -1);
+    const QStringView id(threadId);
+    const auto it = std::find_if(entries_.cbegin(), entries_.cend(), [id](const Entry& row) {
+        return row.isThread() && QStringView(row.threadId) == id;
+    });
+    return it == entries_.cend() ? -1 : int(it - entries_.cbegin());
+}
+
 const FollowingModel::Entry* FollowingModel::findThread(const QString& threadId) const
 {
-    if (tree_) {
-        const int index = tree_->byId.value(threadId, -1);
-        return index < 0 ? nullptr : &entries_.at(index);
-    }
-    for (const auto& entry : entries_)
-        if (entry.isThread() && entry.threadId == threadId) return &entry;
-    return nullptr;
+    const int index = threadIndex(threadId);
+    return index < 0 ? nullptr : &entries_.at(index);
 }
 
 FollowingModel::Entry* FollowingModel::findThreadMutable(const QString& threadId)
 {
-    if (tree_) {
-        const int index = tree_->byId.value(threadId, -1);
-        return index < 0 ? nullptr : &entries_[index];
-    }
-    for (auto& entry : entries_)
-        if (entry.isThread() && entry.threadId == threadId) return &entry;
-    return nullptr;
+    const int index = threadIndex(threadId);
+    return index < 0 ? nullptr : &entries_[index];
 }
 
 void FollowingModel::syncConversations()
