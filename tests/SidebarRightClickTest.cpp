@@ -8,8 +8,7 @@
 #include <QJsonObject>
 #include <QList>
 #include <QSignalSpy>
-#include <QSettings>
-#include <QTemporaryDir>
+#include <QStandardPaths>
 #include <QScrollBar>
 #include <QScopeGuard>
 
@@ -30,15 +29,13 @@ class SidebarRightClickTest : public QObject
 {
     Q_OBJECT
 
-    QTemporaryDir settingsDir;
 
 private slots:
     void initTestCase()
     {
-        QVERIFY(settingsDir.isValid());
         QCoreApplication::setOrganizationName(QStringLiteral("MatterLeastTest"));
-        QSettings::setDefaultFormat(QSettings::IniFormat);
-        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settingsDir.path());
+        QCoreApplication::setApplicationName(QStringLiteral("sidebar-right-click-test"));
+        QStandardPaths::setTestModeEnabled(true);
     }
 
     void flatSearchRemainsAppliedDuringIncrementalChanges()
