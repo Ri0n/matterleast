@@ -24,7 +24,9 @@ sleep 5.5
 xdotool key a
 sleep 4
 xdotool mousemove 220 170
+sleep 66
+xdotool key b
 wait $task
 cat sample.out
 grep -E 'ext_idle_notification_v1.*(idled|resumed)|presence:|get_.*idle_notification' trace
-awk '$1>=6 && $1<=8 && $2>=0 && $2<2500{k=1} $1>=10 && $1<=12 && $2>=0 && $2<2500{m=1} $1>=14 && $2>=3000{idle=1} END{exit !(k&&m&&idle)}' sample.out
+awk '$1>=6 && $1<=8 && $2>=0 && $2<2500{k=1} $1>=10 && $1<=12 && $2>=0 && $2<2500{m=1} $1>=72 && $1<=75 && $2>60000 && !$3{idle=1} $1>=76 && $1<=79 && $2>=0 && $2<2500 && $3{back=1} END{exit !(k&&m&&idle&&back)}' sample.out

@@ -40,8 +40,16 @@ jobs:
         run: |
           cd /tmp
           rc=0
+          display=97
+          jobs=""
+          for wm in kwin sway mutter; do
+            timeout 115 runuser -u tester -- xvfb-run -n "$display" dbus-run-session -- bash /tmp/idlecheck.sh "$wm" >"$wm.log" 2>&1 &
+            jobs="$jobs $!"
+            display=$((display + 1))
+          done
+          for task in $jobs; do wait "$task" || rc=1; done
           for wm in kwin sway mutter; do
             echo "Checking $wm"
-            timeout 55 runuser -u tester -- xvfb-run -a dbus-run-session -- bash /tmp/idlecheck.sh "$wm" || rc=1
+            cat "$wm.log"
           done
           exit "$rc"
