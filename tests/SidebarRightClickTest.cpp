@@ -8,6 +8,8 @@
 #include <QJsonObject>
 #include <QList>
 #include <QSignalSpy>
+#include <QSettings>
+#include <QTemporaryDir>
 #include <QScrollBar>
 #include <QScopeGuard>
 
@@ -28,7 +30,17 @@ class SidebarRightClickTest : public QObject
 {
     Q_OBJECT
 
+    QTemporaryDir settingsDir;
+
 private slots:
+    void initTestCase()
+    {
+        QVERIFY(settingsDir.isValid());
+        QCoreApplication::setOrganizationName(QStringLiteral("MatterLeastTest"));
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settingsDir.path());
+    }
+
     void flatSearchRemainsAppliedDuringIncrementalChanges()
     {
         SidebarTreeView view;
@@ -309,6 +321,7 @@ private slots:
         QCOMPARE(parent->childNode(0)->data(SidebarItem::KindRole).toInt(), int(SidebarItem::Thread));
         QTest::mouseClick(tree.viewport(), Qt::LeftButton, {}, gutter);
         QTRY_COMPARE(parent->childNode(0)->data(SidebarItem::KindRole).toInt(), int(SidebarItem::ThreadBranch));
+        QVERIFY(MLOptions::instance()->persistenceHealthy());
         const auto folded = tree.visualItemRect(parent->childNode(0));
         QVERIFY(folded.height() >= 12 && folded.height() < rect.height());
         QVERIFY(parent->childNode(0)->data(SidebarItem::UnreadRole).toBool());

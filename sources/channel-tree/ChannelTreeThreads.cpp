@@ -25,19 +25,21 @@
 
 namespace Mattermost {
 namespace {
-QString collapsedKey(const QString& account)
+MLOptionObject* collapsedOption(const QString& account)
 {
-    return QStringLiteral("sidebar/collapsedThreads/") + QString::fromLatin1(account.toUtf8().toHex());
+    return MLOptions::instance()->optionObject<QStringList>(
+        QStringLiteral("sidebar/collapsedThreads/") + QString::fromLatin1(account.toUtf8().toHex()));
 }
 
-QString disabledKey(const QString& account)
+MLOptionObject* disabledOption(const QString& account)
 {
-    return QStringLiteral("sidebar/disabledThreadTrees/") + QString::fromLatin1(account.toUtf8().toHex());
+    return MLOptions::instance()->optionObject<QStringList>(
+        QStringLiteral("sidebar/disabledThreadTrees/") + QString::fromLatin1(account.toUtf8().toHex()));
 }
 
 QSet<QString> disabledChannels(const QString& account)
 {
-    const auto ids = MLOptions::instance()->value<QStringList>(disabledKey(account), {});
+    const auto ids = disabledOption(account)->value().toStringList();
     return QSet<QString>(ids.cbegin(), ids.cend());
 }
 
@@ -52,7 +54,7 @@ using TreeEntry = SidebarChannelSources::ThreadRow;
 
 bool ChannelTree::threadTreeDisabled(const QString& account, const QString& channel) const
 {
-    return MLOptions::instance()->value<QStringList>(disabledKey(account), {}).contains(channel);
+    return disabledOption(account)->value().toStringList().contains(channel);
 }
 
 void ChannelTree::setThreadTreeEnabled(const QString& account, const QString& channel, bool enabled)
@@ -62,7 +64,7 @@ void ChannelTree::setThreadTreeEnabled(const QString& account, const QString& ch
     auto disabled = disabledChannels(account);
     if (enabled) disabled.remove(channel);
     else disabled.insert(channel);
-    MLOptions::instance()->setValue(disabledKey(account), QStringList(disabled.values()));
+    disabledOption(account)->setValue(QStringList(disabled.values()));
     if (!threadUpdate_->isActive() || !changedThreadChannels_.isEmpty())
         changedThreadChannels_.insert({account, channel});
     threadUpdate_->start(0);
@@ -73,11 +75,10 @@ void ChannelTree::toggleThreadBranch(const QString& account, const QString& chan
 {
     auto* owner = accountForId(account);
     if (!threadMode_ || !owner || owner->inlineThreads(channel) || sidebarDragActive) return;
-    auto* options = MLOptions::instance();
-    const auto key = collapsedKey(account);
-    auto ids = options->value<QStringList>(key, {});
+    auto* option = collapsedOption(account);
+    auto ids = option->value().toStringList();
     if (!ids.removeAll(channel)) ids.append(channel);
-    options->setValue(key, ids);
+    option->setValue(ids);
     if (!threadUpdate_->isActive() || !changedThreadChannels_.isEmpty())
         changedThreadChannels_.insert({account, channel});
     threadUpdate_->start(0);
@@ -223,7 +224,7 @@ void ChannelTree::updateThreadRows()
     for (const auto& account : accounts) {
         auto* owner = accountForId(account);
         if (!owner || !accountVisible(account) || !threadMode_) continue;
-        const auto ids = MLOptions::instance()->value<QStringList>(collapsedKey(account), {});
+        const auto ids = collapsedOption(account)->value().toStringList();
         folded.insert(account, QSet<QString>(ids.cbegin(), ids.cend()));
         const auto disabled = disabledChannels(account);
         auto channels = requested.value(account);
