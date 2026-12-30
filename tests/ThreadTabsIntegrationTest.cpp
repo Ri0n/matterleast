@@ -3,6 +3,7 @@
 #include <QJsonArray>
 #include <QFile>
 #include <QAction>
+#include <QDialogButtonBox>
 #include <QComboBox>
 #include <QKeySequenceEdit>
 #include <QSpinBox>
@@ -7084,6 +7085,56 @@ private slots:
     }
 
 #ifdef MATTERLEAST_HAS_DIRECTORY
+    void transientProfileKeepsDomainLoginEditorOpen()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("profile-directory"));
+        auto& backend = fixture.backend;
+        QVERIFY(AccountTestSession::seedLoginUser(backend, {{"id", "user"}, {"username", "user-a"}}));
+        auto* peer = backend.getStorage().addUser({{"id", "peer"}, {"username", "user-b"}});
+        QVERIFY(peer);
+        ActiveDirectory directory(backend, fixture.account.id(), QStringLiteral("profile-identity"));
+        QPointer<UserProfileDialog> profile = UserProfileDialog::showTransient(fixture.account, *peer);
+        auto* link = profile->findChild<QAction*>("linkDomainLogin");
+        QVERIFY(link && !link->isVisible());
+        AccountTestSession::seedDirectoryName(directory, "user-b", "User B");
+        AccountTestSession::seedDirectoryName(directory, "user-c", "User C");
+        QVERIFY(link->isVisible());
+        QCOMPARE(profile->contextMenuPolicy(), Qt::ActionsContextMenu);
+        QVERIFY(profile->actions().contains(link));
+        link->trigger();
+        auto* editor = profile->findChild<QDialog*>();
+        QVERIFY(editor && editor->isVisible());
+        QEvent deactivate(QEvent::WindowDeactivate);
+        QApplication::sendEvent(profile, &deactivate);
+        QApplication::processEvents();
+        QVERIFY(profile && profile->isVisible());
+        auto* input = editor->findChild<QLineEdit*>();
+        auto* buttons = editor->findChild<QDialogButtonBox*>();
+        QVERIFY(input && buttons);
+        input->setText("user-c@example.invalid");
+        QVERIFY(!buttons->button(QDialogButtonBox::Ok)->isEnabled());
+        input->setText("user-c");
+        buttons->button(QDialogButtonBox::Ok)->click();
+        QApplication::processEvents();
+        QVERIFY(profile && profile->isVisible());
+        QCOMPARE(directory.manualLogin("peer"), QStringLiteral("user-c"));
+        auto* linked = profile->findChild<QLabel*>("ad_linkedLoginValue");
+        QVERIFY(linked && linked->isVisible());
+        QCOMPARE(linked->text(), QStringLiteral("user-c"));
+        link->trigger();
+        auto* reset = QApplication::activeModalWidget();
+        QVERIFY(reset && reset->parentWidget() == profile);
+        auto* login = reset->findChild<QLineEdit*>();
+        QVERIFY(login);
+        QCOMPARE(login->text(), QStringLiteral("user-c"));
+        login->clear();
+        reset->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        QVERIFY(directory.manualLogin("peer").isEmpty());
+        QVERIFY(linked->isHidden());
+        QApplication::sendEvent(profile, &deactivate);
+        QTRY_VERIFY(!profile);
+    }
+
     void automaticDirectoryRequiresMatchingIdentityAndHonorsDisconnect()
     {
         SingleAccountTestSession fixture(QStringLiteral("automatic-directory"));
