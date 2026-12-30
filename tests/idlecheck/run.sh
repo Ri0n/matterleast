@@ -16,6 +16,8 @@ export WAYLAND_DISPLAY=$(find . -name 'wayland-*' -type s -printf '%f' |head -1)
 wayland-info >info
 grep -E 'ext_idle|wl_seat' info
 xdotool mousemove 200 150 click 1
+xdotool getmouselocation
+xdotool getmouselocation --shell | grep -q "^WINDOW=0$" || xdotool windowfocus "$(xdotool getmouselocation --shell | sed -n s/^WINDOW=//p)" || true
 xdotool getwindowfocus getwindowname || true
 WAYLAND_DEBUG=client /tmp/sample >sample.out 2>trace & task=$!
 sleep 5.5
