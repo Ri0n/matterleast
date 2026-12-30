@@ -132,9 +132,31 @@ may legitimately have different permissions, tokens and unread state.
 The next implementation stage consolidates the former `AccountRegistry` and
 `AccountSessionManager` into one `AccountManager` with QObject-owned durable
 `Account` instances. Each `Account` survives disconnects and owns at most
-one live `Backend`; during restoration it may own a separate temporary pending
-`Backend`. New account candidates temporarily belong to the manager until a
-remote user identity is verified and adopted.
+one session. While authenticating, the session is private to the account.
+The owner checks the returned identity and rejects duplicates before the
+protocol client can attach retained Storage, open a WebSocket or load preferences.
+
+### Configured accounts and pending edits
+
+An explicit save or interactive sign-in records the server URL, login, label
+and mirrors under a stable local ID before the network request. The optional
+pending fields in the v2 layout distinguish this state from a legacy placeholder.
+A new account gets its own profile and view without switching away from the
+current workspace. Removing an unverified account also removes its shortcuts.
+Promotion keeps the ID and memberships. Migration probes remain transient.
+
+During an endpoint edit, the verified server, remote user ID, login and mirrors
+remain authoritative for cached data, links and token lookup. Pending settings
+are used only for explicit sign-in. Startup waits for user input instead of
+sending a saved token to the edited address. A different user or an identity
+owned by another account leaves the pending settings available for correction.
+A personal token may identify a different user from the login entered in the
+form. Verification also rejects a collision with another account’s keychain
+entry. Successful verification commits the pending settings together.
+
+The account keeps failed credentials and sanitized diagnostics in memory for
+retry. The workspace never stores a password, PAT, session token or diagnostic.
+Only a verified session can enter the existing token persistence flow.
 
 `WorkspaceLayout` is the sole data/serialization topology for account identity
 and profile/view memberships. `AccountListModel` is a QtCore-only presentation

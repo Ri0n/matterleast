@@ -131,6 +131,12 @@ ApplicationWindow {
     palette.link: MobileTheme.senderText
     property bool catalogReady: false
     property bool showLogin: false
+    property string loginAccountId: ""
+    function openLogin(id) {
+        loginAccountId = id
+        showLogin = true
+    }
+    onShowLoginChanged: if (!showLogin) loginAccountId = ""
     readonly property bool loginVisible: showLogin || (catalogReady && !controller.hasAccounts)
     readonly property bool chatVisible: catalogReady && !loginVisible
                                         && controller.channelId.length > 0
@@ -733,6 +739,34 @@ ApplicationWindow {
             }
         }
     }
+    component LoginFeedback: Column {
+        id: feedback
+        required property string summary
+        required property string details
+        spacing: 6
+        visible: summary.length > 0 || details.length > 0
+        Label {
+            width: parent.width
+            text: feedback.summary
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+        }
+        Button {
+            id: expandDetails
+            visible: feedback.details.length > 0
+            checkable: true
+            text: checked ? qsTr("Hide details") : qsTr("Details")
+            onVisibleChanged: if (!visible) checked = false
+        }
+        Label {
+            width: parent.width
+            visible: expandDetails.visible && expandDetails.checked
+            text: feedback.details
+            textFormat: Text.PlainText
+            wrapMode: Text.WrapAnywhere
+            color: MobileTheme.secondaryText
+        }
+    }
     Dialog {
         id: serverSettings
         objectName: "serverSettings"
@@ -745,26 +779,32 @@ ApplicationWindow {
         modal: true
         property BackLayer backLayer: BackLayer { surface: serverSettings; dismiss: function() { serverSettings.reject() } }
         property string error: ""
+        property string errorDetails: ""
+        property bool removable: false
         readonly property bool saving: window.controller.serverEditBusy
         readonly property bool credentialsEditable: window.controller.serverCredentialsEditable
         function edit(id) {
             const details = window.controller.beginServerEdit(id)
             if (!details || !Object.keys(details).length)
                 return
-            error = ""
+            error = String(details.error || "")
+            errorDetails = String(details.details || "")
+            removable = !!details.removable
+            editScroll.contentItem.contentY = 0
             aliasField.text = String(details.alias || "")
             editMirrors.text = String(details.mirrors || "")
             editServerField.text = String(details.server || "")
             editLoginField.text = String(details.login || "")
             editUserId.text = String(details.userId || "")
-            editTokenMode.checked = false
-            editSecretField.clear()
+            editTokenMode.checked = !!details.tokenMode
+            editSecretField.text = String(details.secret || "")
             editSecretField.passwordVisible = false
             window.controller.requestLoginHint(editServerField.text)
             open()
         }
         function save() {
             error = ""
+            errorDetails = ""
             window.controller.saveServerEdit(aliasField.text, editServerField.text,
                                              editLoginField.text, editSecretField.text, editTokenMode.checked, editMirrors.text)
         }
@@ -775,13 +815,16 @@ ApplicationWindow {
         }
         Connections {
             target: window.controller
-            function onServerEditFinished(success, error) {
+            function onServerEditFinished(success, error, details) {
                 if (!serverSettings.visible)
                     return
                 if (success)
                     serverSettings.accept()
-                else
+                else {
                     serverSettings.error = error
+                    serverSettings.errorDetails = details
+                    editScroll.contentItem.contentY = 0
+                }
             }
         }
         contentItem: MobileScrollView {
@@ -795,6 +838,11 @@ ApplicationWindow {
                 id: editForm
                 width: editScroll.availableWidth
                 spacing: 10
+                LoginFeedback {
+                    width: parent.width
+                    summary: serverSettings.error
+                    details: serverSettings.errorDetails
+                }
                 Label { text: qsTr("Display name") }
                 TextField {
                     id: aliasField
@@ -812,6 +860,7 @@ ApplicationWindow {
                     height: 48
                     readOnly: !serverSettings.credentialsEditable
                     inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+                    onTextChanged: if (editSecretField) editSecretField.clear()
                     onTextEdited: window.controller.clearLoginHint()
                     onEditingFinished: if (serverSettings.visible && serverSettings.credentialsEditable)
                         window.controller.requestLoginHint(text)
@@ -858,7 +907,7 @@ ApplicationWindow {
                 }
                 Label {
                     width: parent.width
-                    text: serverSettings.credentialsEditable ? qsTr("Leave empty to keep saved credentials.")
+                    text: serverSettings.credentialsEditable ? qsTr("Leave empty to save without signing in.")
                         : qsTr("Disconnect to change server URL or credentials")
                     color: MobileTheme.secondaryText
                     wrapMode: Text.WordWrap
@@ -881,12 +930,13 @@ ApplicationWindow {
                     running: serverSettings.saving
                     visible: running
                 }
-                Label {
+                Button {
+                    objectName: "serverEditRemove"
                     width: parent.width
-                    visible: serverSettings.error.length > 0
-                    text: serverSettings.error
-                    wrapMode: Text.WordWrap
-                    textFormat: Text.PlainText
+                    visible: serverSettings.removable
+                    enabled: serverSettings.credentialsEditable
+                    text: qsTr("Remove account")
+                    onClicked: removeAccount.open()
                 }
             }
         }
@@ -897,12 +947,30 @@ ApplicationWindow {
             }
             Button {
                 objectName: "serverEditSave"
-                text: qsTr("Save")
+                text: editSecretField.text.length ? qsTr("Sign in") : qsTr("Save")
                 enabled: !serverSettings.saving
                 DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
                 onClicked: serverSettings.save()
             }
         }
+    }
+    Dialog {
+        id: removeAccount
+        objectName: "confirmAccountRemoval"
+        popupType: Popup.Item
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(window.width - 32, 360)
+        modal: true
+        title: qsTr("Remove account")
+        property BackLayer backLayer: BackLayer { surface: removeAccount; dismiss: function() { removeAccount.reject() } }
+        standardButtons: Dialog.Yes | Dialog.Cancel
+        contentItem: Label {
+            text: qsTr("Remove this account from all profiles and views?")
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+        }
+        onAccepted: window.controller.removeServerEdit()
     }
     Dialog {
         id: reactionDetails
@@ -999,6 +1067,7 @@ ApplicationWindow {
     Connections {
         target: window.controller
         function onLoginSucceeded() { window.showLogin = false }
+        function onConfigurationSaved() { window.showLogin = false }
         function onScopedSearchInputRequested() {
             window.pendingScopedSearchFocus = true
             Qt.callLater(window.focusPendingScopedSearch)
@@ -1387,7 +1456,7 @@ ApplicationWindow {
                         icon.height: 24
                         icon.color: MobileTheme.headerText
                         Accessible.name: qsTr("Add server")
-                        onClicked: window.showLogin = true
+                        onClicked: window.openLogin("")
                     }
                     ToolButton {
                         id: editWorkspaceButton
@@ -1969,9 +2038,7 @@ ApplicationWindow {
                     required property bool active
                     readonly property bool isAccount: nodeKind === 2
                     readonly property bool isProfile: nodeKind === 0
-                    readonly property bool isPending: nodeKind === 3
-                    readonly property bool hasStatus: isAccount || isPending
-                    readonly property int connectionStateValue: isPending ? 1 : Number(connectionState)
+                    readonly property int connectionStateValue: isAccount ? Number(connectionState) : 0
                     readonly property color stateColor: connectionStateValue === 2 ? "#26a566"
                         : connectionStateValue === 1 || connectionStateValue === 5 ? "#d99621"
                         : connectionStateValue === 3 || connectionStateValue === 4 ? "#c74f44" : MobileTheme.secondaryText
@@ -1995,11 +2062,10 @@ ApplicationWindow {
                             Layout.minimumWidth: 0
                             leftPadding: 4
                             rightPadding: 4
-                            enabled: !serverRow.isPending
                             contentItem: RowLayout {
                                 spacing: 10
                                 Item {
-                                    visible: serverRow.hasStatus
+                                    visible: serverRow.isAccount
                                     Layout.preferredWidth: 22
                                     Layout.preferredHeight: 22
                                     Rectangle {
@@ -2019,14 +2085,29 @@ ApplicationWindow {
                                         }
                                     }
                                 }
-                                Label {
+                                Column {
                                     Layout.fillWidth: true
                                     Layout.minimumWidth: 0
-                                    text: String(serverRow.display || "")
-                                    elide: Text.ElideRight
-                                    font.pixelSize: 16
-                                    font.bold: !serverRow.isAccount || serverRow.active
-                                    color: MobileTheme.primaryText
+                                    Layout.preferredWidth: 0
+                                    Label {
+                                        width: parent.width
+                                        text: String(serverRow.display || "")
+                                        textFormat: Text.PlainText
+                                        elide: Text.ElideRight
+                                        font.pixelSize: 16
+                                        font.bold: !serverRow.isAccount || serverRow.active
+                                        color: MobileTheme.primaryText
+                                    }
+                                    Label {
+                                        width: parent.width
+                                        visible: serverRow.isAccount && (serverRow.connectionStateValue === 3
+                                                                         || serverRow.connectionStateValue === 4)
+                                        text: String(serverRow.status || "")
+                                        textFormat: Text.PlainText
+                                        elide: Text.ElideRight
+                                        font.pixelSize: 13
+                                        color: MobileTheme.secondaryText
+                                    }
                                 }
                                 Image {
                                     visible: serverRow.isProfile && serverRow.hasChildren
@@ -2041,6 +2122,8 @@ ApplicationWindow {
                             onClicked: {
                                 if (serverRow.isProfile) {
                                     serversTree.toggleExpanded(serverRow.row)
+                                } else if (serverRow.isAccount && window.controller.requiresLogin(serverRow.accountId)) {
+                                    window.openLogin(serverRow.accountId)
                                 } else {
                                     window.controller.openWorkspace(serverRow.viewId,
                                         serverRow.isAccount ? serverRow.accountId : "")
@@ -2064,13 +2147,19 @@ ApplicationWindow {
                             visible: serverRow.isAccount
                             Layout.preferredWidth: 44
                             Layout.preferredHeight: 48
-                            enabled: serverRow.connectionStateValue === 0 || serverRow.connectionStateValue === 2 || serverRow.connectionStateValue === 3
+                            enabled: serverRow.connectionStateValue === 0 || serverRow.connectionStateValue === 2
+                                     || serverRow.connectionStateValue === 3 || serverRow.connectionStateValue === 4
                             icon.source: "qrc:/sidebar-icons/menu-power.svg"
                             icon.width: 22
                             icon.height: 22
                             icon.color: enabled ? MobileTheme.secondaryText : MobileTheme.divider
                             Accessible.name: serverRow.connectionStateValue === 2 ? qsTr("Disconnect") : qsTr("Connect")
-                            onClicked: window.controller.toggleServerConnection(serverRow.viewId, serverRow.accountId)
+                            onClicked: {
+                                if (window.controller.requiresLogin(serverRow.accountId))
+                                    window.openLogin(serverRow.accountId)
+                                else
+                                    window.controller.toggleServerConnection(serverRow.viewId, serverRow.accountId)
+                            }
                         }
                         ToolButton {
                             visible: serverRow.isAccount
@@ -2097,16 +2186,30 @@ ApplicationWindow {
         MobileScrollView {
             id: loginScroll
             property bool suggestSso: false
+            Component.onCompleted: {
+                const fields = window.controller.beginLogin(window.loginAccountId)
+                serverField.text = String(fields.server || "")
+                userField.text = String(fields.login || "")
+                loginAlias.text = String(fields.alias || "")
+                loginMirrors.text = String(fields.mirrors || "")
+                tokenMode.checked = !!fields.tokenMode
+                passwordField.text = String(fields.secret || "")
+                window.controller.requestSignInOptions(serverField.text)
+            }
             Component.onDestruction: {
                 if (window.controller) window.controller.clearLoginHint()
             }
             function beginSso(index) {
                 suggestSso = false
                 window.showLogin = true
-                window.controller.startSso(index, loginMirrors.text)
+                window.controller.startSso(index, loginMirrors.text, loginAlias.text)
             }
             Connections {
                 target: window.controller
+                function onStatusChanged() {
+                    if (!window.controller.busy && window.controller.status.length)
+                        loginScroll.contentItem.contentY = 0
+                }
                 function onSsoSuggested() {
                     if (loginScroll.suggestSso && window.active && window.loginVisible
                             && !tokenMode.checked && !passwordField.text.length
@@ -2130,6 +2233,11 @@ ApplicationWindow {
                     font.bold: true
                     wrapMode: Text.WordWrap
                 }
+                LoginFeedback {
+                    width: serverField.width
+                    summary: window.controller.status
+                    details: window.controller.statusDetails
+                }
                 Label {
                     text: qsTr("Server URL")
                     font.pixelSize: 16
@@ -2140,10 +2248,7 @@ ApplicationWindow {
                     width: loginForm.width - 2 * loginForm.padding
                     height: 52
                     font.pixelSize: 17
-                    Component.onCompleted: {
-                        text = window.controller.server
-                        window.controller.requestSignInOptions(text)
-                    }
+                    onTextChanged: if (passwordField) passwordField.clear()
                     onTextEdited: {
                         loginScroll.suggestSso = true
                         window.controller.clearLoginHint()
@@ -2193,6 +2298,15 @@ ApplicationWindow {
                     text: qsTr("Cancel SSO")
                     onClicked: window.controller.cancelSso()
                 }
+                TextField {
+                    id: loginAlias
+                    objectName: "loginAlias"
+                    width: serverField.width
+                    height: 52
+                    font.pixelSize: 17
+                    placeholderText: qsTr("Display name (optional)")
+                    enabled: !window.controller.busy && !window.controller.ssoPending
+                }
                 Label { text: qsTr("Mirrors") }
                 TextArea {
                     id: loginMirrors
@@ -2219,7 +2333,6 @@ ApplicationWindow {
                     width: serverField.width
                     height: 52
                     font.pixelSize: 17
-                    Component.onCompleted: text = window.controller.loginName
                     inputMethodHints: Qt.ImhEmailCharactersOnly | Qt.ImhNoAutoUppercase
                                       | Qt.ImhNoPredictiveText
                     enabled: !window.controller.busy
@@ -2266,7 +2379,8 @@ ApplicationWindow {
                         // Keep the form mounted until the login callback completes.
                         window.showLogin = true
                         window.controller.login(serverField.text, userField.text,
-                                                passwordField.text, tokenMode.checked, loginMirrors.text)
+                                                passwordField.text, tokenMode.checked, loginMirrors.text,
+                                                loginAlias.text, false)
                     }
                 }
                 BusyIndicator {
@@ -2274,28 +2388,19 @@ ApplicationWindow {
                     running: window.controller.busy
                     visible: running
                 }
-                Label {
-                    width: serverField.width
-                    visible: text.length > 0
-                    wrapMode: Text.WordWrap
-                    text: window.controller.status
-                    textFormat: Text.PlainText
-                }
                 Button {
-                    id: loginDetails
+                    objectName: "loginSave"
                     anchors.horizontalCenter: parent.horizontalCenter
-                    visible: window.controller.statusDetails.length > 0
-                    checkable: true
-                    text: checked ? qsTr("Hide details") : qsTr("Details")
-                    onVisibleChanged: if (!visible) checked = false
-                }
-                Label {
                     width: serverField.width
-                    visible: loginDetails.visible && loginDetails.checked
-                    text: window.controller.statusDetails
-                    textFormat: Text.PlainText
-                    wrapMode: Text.WrapAnywhere
-                    color: MobileTheme.secondaryText
+                    height: 48
+                    text: qsTr("Save without signing in")
+                    visible: !passwordField.length && !window.controller.ssoPending
+                    enabled: !window.controller.busy && serverField.length > 0 && userField.length > 0
+                    onClicked: {
+                        window.showLogin = true
+                        window.controller.login(serverField.text, userField.text, "", false,
+                                                loginMirrors.text, loginAlias.text, true)
+                    }
                 }
             }
         }
@@ -2433,7 +2538,7 @@ ApplicationWindow {
                 Layout.alignment: Qt.AlignHCenter
                 text: qsTr("Sign in again")
                 visible: !window.activityTab && window.controller.sidebarEmpty
-                onClicked: window.showLogin = true
+                onClicked: window.openLogin(window.controller.accountId)
             }
             Label {
                 Layout.fillWidth: true

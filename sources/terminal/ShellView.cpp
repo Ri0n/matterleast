@@ -140,8 +140,8 @@ void Shell::paint()
         }
         hints = tr(" Enter Open  F3 Channels  L Layout  r Rename  a Add  F1 Help  F10 Quit");
         if (item && item->record()) {
-            line(wide ? 4 : h - 4, item->record()->serverBaseUrl);
-            line(wide ? 5 : h - 3, item->record()->loginName + "   " + row.status, Style::Accent);
+            line(wide ? 4 : h - 4, item->record()->connectionServer());
+            line(wide ? 5 : h - 3, item->record()->connectionLogin() + "   " + row.status, Style::Accent);
             if (item->backend() && unsavedSessions.contains(row.account))
                 hints = tr(" s Remember session   Enter Open  F3 Channels");
             else if (!item->backend() && item->state() == AccountConnectionState::AuthenticationRequired)

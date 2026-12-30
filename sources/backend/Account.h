@@ -15,6 +15,7 @@
 
 #include "backend/emoji/EmojiRegistry.h"
 #include "backend/LoginResponsePolicy.h"
+#include "backend/types/BackendLoginData.h"
 #include "workspaces/AccountConnectionState.h"
 #include "workspaces/WorkspaceLayout.h"
 
@@ -28,7 +29,6 @@ namespace Mattermost {
 class PluginCache;
 class BackendUser;
 class Backend;
-class BackendLoginData;
 class Storage;
 class PostRepository;
 class FollowingModel;
@@ -88,6 +88,10 @@ public:
     // Login is a transition of an existing Account, not a registration.
     enum class CredentialError { None, InvalidServer, MissingCredentials };
     static CredentialError validateCredentials(const BackendLoginData& credentials);
+    BackendLoginData retryCredentials() const;
+    void clearRetryCredentials() { _retryCredentials = {}; }
+    bool saveConfiguration(const QString& server, const QString& login,
+                           const QString& name, const QStringList& mirrors);
     void cancelLogin();
     enum class TokenPersistence { BestEffort, AlreadyStored, Required };
     void login(BackendLoginData credentials, QString displayName,
@@ -114,8 +118,6 @@ signals:
     // Optional frontend services invalidate account-bound data before retirement.
     void retainedDataClearing();
     void typingReset();
-    void loginNetworkError(uint32_t number, const QString& text);
-    void loginHttpError(uint32_t number, const QString& text);
 
 private:
     friend class AccountManager;
@@ -181,6 +183,7 @@ private:
     int _retryFailures = 0;
     bool _manuallyDisconnected = false;
     LoginFailure _lastLoginFailure;
+    BackendLoginData _retryCredentials;
     // Only the optional graphics library constructs this service. Keep its
     // destruction ahead of Storage without exposing GUI methods in core.
     mutable std::unique_ptr<QObject> _avatars;

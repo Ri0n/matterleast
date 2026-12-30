@@ -1,5 +1,9 @@
 #include <QtTest>
 #include <QAbstractItemModel>
+#include <QMenu>
+#include <QMessageBox>
+#include <QStandardPaths>
+#include <QTimer>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QAbstractButton>
@@ -7,6 +11,7 @@
 #include <QSystemTrayIcon>
 #include <QTreeView>
 
+#include "backend/Account.h"
 #include "backend/AccountManager.h"
 #include "login/LoginDialog.h"
 #include "mainwindow.h"
@@ -19,6 +24,13 @@ class ServersWorkspacePageTest final : public QObject
 {
     Q_OBJECT
 private slots:
+    void initTestCase()
+    {
+        QCoreApplication::setOrganizationName(QStringLiteral("matterleast-tests"));
+        QCoreApplication::setApplicationName(QStringLiteral("servers-workspace-page-test"));
+        QStandardPaths::setTestModeEnabled(true);
+    }
+
     void noServerStillHasTheMainWindowServersTab()
     {
         AccountManager accounts;
@@ -74,49 +86,84 @@ private slots:
         }
     }
 
-    void connectionProgressAppearsInsideServersTreeWithoutReset()
+    void saveRestartEditAndRemoveUnverifiedServer()
     {
         AccountManager accounts;
         QVERIFY(accounts.load({}));
-        QSystemTrayIcon tray;
-        MainWindow page(nullptr, tray);
-        page.installServersSidebar(accounts);
-        page.showServersSidebar();
-        auto* tree = page.findChild<QTreeView*>(
-            QStringLiteral("serversWorkspaceTree"));
-        QVERIFY(tree);
-        QSignalSpy resets(tree->model(), &QAbstractItemModel::modelReset);
-        QSignalSpy inserts(tree->model(), &QAbstractItemModel::rowsInserted);
-        QSignalSpy changes(tree->model(), &QAbstractItemModel::dataChanged);
-        QSignalSpy removes(tree->model(), &QAbstractItemModel::rowsRemoved);
-        auto* model = static_cast<WorkspaceTreeModel*>(accounts.workspaceTreeModel());
-        model->setPendingServer(QStringLiteral("attempt-1"),
-                                QStringLiteral("chat.example.org"),
-                                QStringLiteral("Connecting…"));
-        QCOMPARE(inserts.count(), 1);
-        QCOMPARE(model->rowCount(), 1);
-        const QModelIndex pending = model->index(0, 0);
-        QCOMPARE(pending.data(WorkspaceTreeModel::NodeKindRole).toInt(),
-                 int(WorkspaceTreeModel::PendingNode));
-        QCOMPARE(pending.data(Qt::DisplayRole).toString(),
-                 QStringLiteral("chat.example.org"));
-        QCOMPARE(pending.data(WorkspaceTreeModel::StatusRole).toString(),
-                 QStringLiteral("Connecting…"));
-        QVERIFY(pending.data(Qt::ToolTipRole).toString().contains(
-                    QStringLiteral("Connecting…")));
+        LoginDialog dialog(nullptr);
+        dialog.setAttribute(Qt::WA_DeleteOnClose, false);
+        dialog.configureNewAccount(accounts);
+        dialog.show();
+        auto* save = dialog.findChild<QPushButton*>("saveWithoutLogin");
+        QVERIFY(save && save->isVisible());
+        save->click();
+        QVERIFY(accounts.empty());
+        QVERIFY(dialog.isVisible());
+        const QString endpoint = QStringLiteral("https://server-a.invalid/base");
+        dialog.findChild<QLineEdit*>("domain_lineEdit")->setText(endpoint);
+        dialog.findChild<QLineEdit*>("serverDisplayName")->setText("Server A");
+        dialog.findChild<QLineEdit*>("username_lineEdit")->setText("user-a");
+        save->click();
+        QCOMPARE(dialog.result(), int(QDialog::Accepted));
+        QVERIFY(!dialog.submittedNewCredentials());
+        QCOMPARE(accounts.allAccounts().size(), 1);
+        auto* item = accounts.allAccounts().first();
+        QVERIFY(!item->backend() && !item->loginInProgress());
+        QVERIFY(item->record()->hasPendingConfiguration());
+        const auto id = item->id();
 
-        model->setPendingServer(QStringLiteral("attempt-1"),
-                                QStringLiteral("chat.example.org"),
-                                QStringLiteral("Sign-in failed"));
-        QCOMPARE(inserts.count(), 1);
-        QCOMPARE(changes.count(), 1);
-        QCOMPARE(resets.count(), 0);
-        QCOMPARE(pending.data(WorkspaceTreeModel::StatusRole).toString(),
-                 QStringLiteral("Sign-in failed"));
-        model->removePendingServer(QStringLiteral("attempt-1"));
-        QCOMPARE(removes.count(), 1);
-        QCOMPARE(model->rowCount(), 0);
-        QCOMPARE(resets.count(), 0);
+        AccountManager restored;
+        QVERIFY(restored.load(accounts.layout().toJson()));
+        ServersSidebarPage page(restored);
+        page.resize(320, 480);
+        page.show();
+        auto* tree = page.findChild<QTreeView*>("serversWorkspaceTree");
+        QVERIFY(tree);
+        const QPersistentModelIndex row(tree->model()->index(0, 0));
+        QCOMPARE(row.data(WorkspaceTreeModel::NodeKindRole).toInt(), int(WorkspaceTreeModel::AccountNode));
+        QCOMPARE(row.data(WorkspaceTreeModel::AccountIdRole).toString(), id);
+        QCOMPARE(row.data().toString(), QStringLiteral("Server A"));
+        QCOMPARE(row.data(WorkspaceTreeModel::ConnectionStateRole).toInt(),
+                 int(AccountConnectionState::AuthenticationRequired));
+        QVERIFY(row.data(Qt::ToolTipRole).toString().contains(endpoint));
+        QSignalSpy edits(&page, &ServersSidebarPage::serverSettingsRequested);
+        QSignalSpy resets(tree->model(), &QAbstractItemModel::modelReset);
+        QTRY_VERIFY(tree->visualRect(row).isValid());
+        auto bounds = tree->visualRect(row);
+        QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier,
+                          QPoint(bounds.right() - 45, bounds.center().y()));
+        QCOMPARE(edits.size(), 1);
+        QCOMPARE(edits.first().first().toString(), id);
+        auto* target = restored.beginAccountEdit(id);
+        QVERIFY(target);
+        LoginDialog editor(nullptr, endpoint, "user-a", target);
+        editor.setAttribute(Qt::WA_DeleteOnClose, false);
+        editor.configureExistingAccount(target->record()->name, {});
+        editor.findChild<QLineEdit*>("serverDisplayName")->setText("Server B");
+        editor.findChild<QPushButton*>("saveWithoutLogin")->click();
+        QCOMPARE(editor.result(), int(QDialog::Accepted));
+        QVERIFY(row.isValid());
+        QCOMPARE(row.data().toString(), QStringLiteral("Server B"));
+        QCOMPARE(resets.size(), 0);
+
+        QTimer::singleShot(0, &page, [&page] {
+            auto* menu = page.findChild<QMenu*>();
+            QVERIFY(menu);
+            menu->close();
+            auto* remove = menu->findChild<QAction*>("removeConfiguredAccount");
+            QVERIFY(remove && remove->isEnabled());
+            QTimer::singleShot(0, &page, [&page] {
+                auto* question = page.findChild<QMessageBox*>();
+                QVERIFY(question);
+                question->button(QMessageBox::Yes)->click();
+            });
+            remove->trigger();
+        });
+        emit tree->customContextMenuRequested(tree->visualRect(row).center());
+        QVERIFY(restored.empty());
+        QVERIFY(!row.isValid());
+        QCOMPARE(tree->model()->rowCount(), 0);
+        QCOMPARE(resets.size(), 0);
     }
 
     void addingServerSubmitsCredentialsWithoutOwningBackend()

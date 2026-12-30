@@ -134,6 +134,9 @@ write cannot prove that someone is watching an attached display.
   Backspace to erase a grapheme, Left/Right to switch password and personal token
   modes (clears the secret), F4 or Ctrl+S to sign in. Enter on the secret submits.
   Server names default to HTTPS. HTTP requires a separate y confirmation.
+  A failed attempt keeps the configured server and login in Servers. Retry
+  in the same form or press e to reopen it. Changing the address or login
+  clears the secret in the form.
 * F1 shows shortcuts. F2 or Escape returns to Servers. Up/Down selects a row.
   Enter activates the selection and opens Channels. The active view is marked with ●.
 * In Servers, press r to rename the selected account, view or profile. Type the

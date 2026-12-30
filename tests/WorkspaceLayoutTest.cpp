@@ -376,6 +376,138 @@ private slots:
         QVERIFY(old.has_value());
         QCOMPARE(old->accounts[0].id, QStringLiteral("s1"));
         QVERIFY(!old->accounts[0].hasConnectionIdentity());
+        QVERIFY(!old->accounts[0].hasPendingConfiguration());
+        QVERIFY(!old->removeConfiguredAccount("s1"));
+    }
+
+    void pendingAccountSurvivesRestartAndPromotesInPlace()
+    {
+        WorkspaceLayout layout;
+        const QString server = "https://a.invalid/base";
+        const QStringList mirrors{"https://mirror.invalid/base"};
+        QVERIFY(layout.configureAccount("a", server, "user-a", "Server A", mirrors));
+        const QString view = layout.activeViewId;
+        QCOMPARE(layout.activeProfileAccountIds(), QStringList{"a"});
+        const auto json = layout.toJson();
+        QVERIFY(!json.contains("password"));
+        QVERIFY(!json.contains("token"));
+        auto restored = WorkspaceLayout::fromJson(json);
+        QVERIFY(restored);
+        QCOMPARE(restored->toJson(), json);
+        const auto* account = restored->account("a");
+        QVERIFY(account && account->hasPendingConfiguration());
+        QVERIFY(!account->hasConnectionIdentity());
+        QVERIFY(account->serverBaseUrl.isEmpty() && account->loginName.isEmpty());
+        QVERIFY(account->serverUserId.isEmpty() && account->mirrors.isEmpty());
+        QVERIFY(!restored->uniqueAccountForServer(server));
+        QCOMPARE(account->connectionServer(), server);
+        QCOMPARE(account->connectionLogin(), QString("user-a"));
+        QCOMPARE(account->connectionMirrors(), mirrors);
+
+        QVERIFY(!restored->resolveUnconfiguredAccount("a", "https://b.invalid", "remote-a", "user-a"));
+        QVERIFY(!restored->resolveUnconfiguredAccount("a", server, "remote-a", "user-b"));
+        QCOMPARE(restored->toJson(), json);
+        QVERIFY(restored->resolveUnconfiguredAccount("a", server + "/", "remote-a", "user-a"));
+        QCOMPARE(restored->activeViewId, view);
+        QCOMPARE(restored->views.size(), 1);
+        QCOMPARE(restored->views.first().accountIds, QStringList{"a"});
+        account = restored->uniqueAccountForServer(server);
+        QVERIFY(account && account->id == "a" && account->hasConnectionIdentity());
+        QVERIFY(!account->hasPendingConfiguration());
+        QCOMPARE(account->connectionMirrors(), mirrors);
+        QCOMPARE(account->serverUserId, QString("remote-a"));
+        QVERIFY(!restored->toJson().contains("configured"));
+
+        // Equal local settings are not proof of a duplicate remote identity.
+        QVERIFY(restored->configureAccount("b", server, "user-a", "Server B", {}));
+        const auto before = restored->toJson();
+        QVERIFY(!restored->resolveUnconfiguredAccount("b", server, "remote-a", "user-a"));
+        QCOMPARE(restored->toJson(), before);
+        QVERIFY(restored->resolveUnconfiguredAccount("b", server, "remote-b", "user-a"));
+    }
+
+    void unverifiedEditKeepsLastVerifiedIdentity()
+    {
+        WorkspaceLayout layout;
+        const QString server = "https://a.invalid";
+        const QStringList mirrors{"https://mirror.invalid"};
+        QCOMPARE(layout.upsertAuthenticatedAccount(server, "remote-a", "user-a", "A", "a"), QString("a"));
+        layout.accounts.first().mirrors = mirrors;
+        const auto view = layout.activeViewId;
+        QVERIFY(layout.configureAccount("a", "https://b.invalid", "user-b", "New label", {}));
+        auto restored = WorkspaceLayout::fromJson(layout.toJson());
+        QVERIFY(restored);
+        QCOMPARE(restored->activeViewId, view);
+        QCOMPARE(restored->profiles.size(), 1);
+        QVERIFY(!restored->removeConfiguredAccount("a"));
+        const auto* saved = restored->account("a");
+        QVERIFY(saved && saved->hasConnectionIdentity() && saved->hasPendingConfiguration());
+        QCOMPARE(saved->name, QString("New label"));
+        QCOMPARE(saved->serverBaseUrl, server);
+        QCOMPARE(saved->serverUserId, QString("remote-a"));
+        QCOMPARE(saved->loginName, QString("user-a"));
+        QCOMPARE(saved->mirrors, mirrors);
+        QCOMPARE(saved->connectionServer(), QString("https://b.invalid"));
+        QCOMPARE(saved->connectionLogin(), QString("user-b"));
+        QVERIFY(saved->connectionMirrors().isEmpty());
+        restored->accounts.first().clearPendingConfiguration();
+        QCOMPARE(restored->accounts.first().connectionServer(), server);
+        QCOMPARE(restored->accounts.first().connectionMirrors(), mirrors);
+        QVERIFY(!restored->toJson().contains("configured"));
+    }
+
+    void removalPrunesOnlyAffectedMemberships()
+    {
+        auto layout = sampleLayout();
+        const auto original = layout.toJson();
+        QVERIFY(layout.configureAccount("a", "https://a.invalid", "user-a", "A", {}));
+        QCOMPARE(layout.activeViewId, QString("merged"));
+        QVERIFY(layout.setProfileMember("sim", "a", true));
+        QVERIFY(layout.setViewMember("merged", "a", true));
+        layout.views.append({"pending", "sim", "Pending", {"a"}});
+        QVERIFY(layout.selectView("pending"));
+        QVERIFY(layout.removeConfiguredAccount("a"));
+        QCOMPARE(layout.toJson(), original);
+
+        layout = {};
+        QVERIFY(layout.configureAccount("a", "https://a.invalid", "user-a", "A", {}));
+        QVERIFY(layout.configureAccount("b", "https://b.invalid", "user-b", "B", {}));
+        const auto active = layout.activeViewId;
+        QVERIFY(layout.setProfileMember(layout.profiles.first().id, "b", true));
+        QVERIFY(layout.removeConfiguredAccount("a"));
+        QCOMPARE(layout.activeViewId, active);
+        QCOMPARE(layout.views.first().accountIds, QStringList{"b"});
+        QVERIFY(layout.validate());
+        QVERIFY(layout.removeConfiguredAccount("b"));
+        QVERIFY(layout.accounts.isEmpty() && layout.profiles.isEmpty());
+        QVERIFY(layout.views.isEmpty() && layout.activeViewId.isEmpty());
+        QVERIFY(layout.toJson().isEmpty());
+    }
+
+    void rejectsUnsafePendingConfigurationAtomically()
+    {
+        WorkspaceLayout layout;
+        const QString server = "https://a.invalid";
+        QVERIFY(layout.configureAccount("a", server, "user-a", "A", {}));
+        const auto original = layout.toJson();
+        for (const QString& bad : QStringList{"file:///local", "https://user@a.invalid",
+                "https://a.invalid?key=value", "https://a.invalid#part", "https://a.invalid\nhttps://b.invalid"}) {
+            QVERIFY(!layout.configureAccount("a", bad, "user-a", "A", {}));
+            QVERIFY(!layout.configureAccount("a", server, "user-a", "A", {bad}));
+        }
+        QVERIFY(!layout.configureAccount(" ", server, "user-a", "A", {}));
+        QVERIFY(!layout.configureAccount("a", server, " ", "A", {}));
+        QVERIFY(!layout.configureAccount("a", server, "user-a\nother", "A", {}));
+        QVERIFY(!layout.configureAccount("a", server, "user-a", " ", {}));
+        QCOMPARE(layout.toJson(), original);
+        auto json = QJsonDocument::fromJson(original).object();
+        const auto account = json["accounts"].toArray().first().toObject();
+        for (const auto& key : {"configuredServerBaseUrl", "configuredLoginName", "configuredMirrors"}) {
+            auto bad = account;
+            bad.insert(key, 1);
+            json.insert("accounts", QJsonArray{bad});
+            QVERIFY(!WorkspaceLayout::fromJson(QJsonDocument(json).toJson()));
+        }
     }
 
     void rejectsPartialDuplicateAndInvalidRemoteAccounts()

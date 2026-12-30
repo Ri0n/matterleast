@@ -37,6 +37,23 @@ public:
 
         QStringList mirrors = {};
 
+        // Explicit edits await authentication. Only the verified fields above
+        // may identify a token, local cache or live account.
+        QString configuredServerBaseUrl = {};
+        QString configuredLoginName = {};
+        QStringList configuredMirrors = {};
+
+        bool hasPendingConfiguration() const { return !configuredServerBaseUrl.isEmpty(); }
+        QString connectionServer() const { return hasPendingConfiguration() ? configuredServerBaseUrl : serverBaseUrl; }
+        QString connectionLogin() const { return hasPendingConfiguration() ? configuredLoginName : loginName; }
+        QStringList connectionMirrors() const { return hasPendingConfiguration() ? configuredMirrors : mirrors; }
+        void clearPendingConfiguration()
+        {
+            configuredServerBaseUrl.clear();
+            configuredLoginName.clear();
+            configuredMirrors.clear();
+        }
+
         // Imported v1 accounts have no connection metadata yet.
         bool hasConnectionIdentity() const
         {
@@ -95,6 +112,9 @@ public:
     bool acknowledgeSavedSearch(const QString& accountId, const QString& searchId, const QJsonValue& value);
     // Return no account if the origin is ambiguous anywhere in the catalog.
     const Account* uniqueAccountForServer(const QString& serverBaseUrl) const;
+    bool configureAccount(const QString& id, const QString& server, const QString& login,
+                          const QString& displayName, const QStringList& mirrors);
+    bool removeConfiguredAccount(const QString& id);
     QString upsertAuthenticatedAccount(const QString& serverBaseUrl,
                                        const QString& serverUserId,
                                        const QString& loginName,
@@ -126,6 +146,7 @@ public:
                                                     QString* error = nullptr);
 
 private:
+    void appendIndependentAccount(const Account& account);
     const Profile* findProfile(const QString& id) const;
     const View* findView(const QString& id) const;
 };

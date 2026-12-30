@@ -179,6 +179,29 @@ private slots:
         attempt.stop();
     }
 
+    void firstLoginSaveWithoutSignIn()
+    {
+        QStackedWidget stack;
+        AccountManager manager;
+        showFirstRun(stack, manager);
+        QVERIFY(isFirstRunActive(stack));
+        auto* login = stack.findChild<LoginDialog*>();
+        QVERIFY(login);
+        login->findChild<QLineEdit*>("domain_lineEdit")->setText("https://server-a.invalid");
+        login->findChild<QLineEdit*>("username_lineEdit")->setText("user-a");
+        login->findChild<QLineEdit*>("password_lineEdit")->setText("sample-secret");
+        login->findChild<QPushButton*>("saveWithoutLogin")->click();
+        QVERIFY(!isFirstRunActive(stack));
+        QCOMPARE(stack.count(), 0);
+        QCOMPARE(manager.allAccounts().size(), 1);
+        auto* item = manager.allAccounts().first();
+        QVERIFY(item->record()->hasPendingConfiguration());
+        QVERIFY(!item->loginInProgress());
+        QVERIFY(!item->backend());
+        QVERIFY(item->retryCredentials().password.isEmpty());
+        QVERIFY(!manager.layout().toJson().contains("sample-secret"));
+    }
+
     void firstLoginStaysInChatUntilConnected_data()
     {
         QTest::addColumn<bool>("navigate");
@@ -220,13 +243,27 @@ private slots:
         auto* submit = login->findChild<QPushButton*>("login_pushButton");
         submit->click();
         QVERIFY(!submit->isEnabled());
+        QCOMPARE(manager.allAccounts().size(), 1);
+        auto* pending = manager.allAccounts().first();
+        QVERIFY(pending->record()->hasPendingConfiguration());
+        QVERIFY(!pending->backend());
         QTRY_VERIFY(submit->isEnabled());
-        QVERIFY(manager.empty());
+        QCOMPARE(login->editingAccount(), pending);
+        QVERIFY(!pending->record()->hasConnectionIdentity());
+        QVERIFY(!pending->lastLoginFailure().summary.isEmpty());
+        QCOMPARE(login->findChild<QLabel*>("error_label")->text(), pending->lastLoginFailure().summary);
+        const auto row = manager.workspaceTreeModel()->index(0, 0);
+        QVERIFY(row.data(Qt::ToolTipRole).toString().contains(pending->lastLoginFailure().summary));
+        QVERIFY(!manager.layout().toJson().contains(password->text().toUtf8()));
         QVERIFY(login->isVisible());
         QCOMPARE(password->text(), QStringLiteral("test-password"));
         server.offline = false;
         submit->click();
         QTRY_VERIFY(stack.findChild<QWidget*>("chatPreview"));
+        QCOMPARE(manager.allAccounts().size(), 1);
+        QCOMPARE(manager.allAccounts().first(), pending);
+        QVERIFY(pending->record()->hasConnectionIdentity());
+        QVERIFY(!pending->record()->hasPendingConfiguration());
         auto* preview = stack.findChild<QWidget*>("chatPreview");
         QVERIFY(manager.activeViewTabs());
         QVERIFY(stack.currentWidget() && stack.currentWidget()->isAncestorOf(preview));
@@ -620,6 +657,74 @@ private slots:
         QVERIFY(!account->loginInProgress());
     }
 
+    void failedEndpointEditReopensWithScopedRetry()
+    {
+        SessionTokenStore::useInMemoryBackendForTests(true);
+        LoginHttpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const auto endpoint = QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort());
+        const auto previous = endpoint + QStringLiteral("previous");
+        WorkspaceLayout layout;
+        const auto id = layout.upsertAuthenticatedAccount(previous, "user-id", "user-a", "Server A");
+        AccountManager manager;
+        QVERIFY(manager.load(layout.toJson()));
+        auto* item = manager.beginAccountEdit(id);
+        QVERIFY(item);
+        const auto token = QStringLiteral("sample-access-token");
+        {
+            LoginDialog editor(nullptr, previous, "user-a", item);
+            editor.setAttribute(Qt::WA_DeleteOnClose, false);
+            editor.configureExistingAccount("Server A", "user-id");
+            editor.show();
+            editor.findChild<QLineEdit*>("domain_lineEdit")->setText(endpoint);
+            editor.findChild<QLineEdit*>("username_lineEdit")->setText("user-b");
+            editor.findChild<QCheckBox*>("personalAccessTokenCheck")->setChecked(true);
+            editor.findChild<QLineEdit*>("password_lineEdit")->setText(token);
+            editor.findChild<QPlainTextEdit*>("mirrorsEdit")->setPlainText("https://mirror.invalid/");
+            auto* submit = editor.findChild<QPushButton*>("login_pushButton");
+            submit->click();
+            QTRY_VERIFY(submit->isEnabled());
+            QVERIFY(editor.isVisible());
+            QVERIFY(!item->backend());
+            QCOMPARE(item->record()->serverBaseUrl, previous);
+            QCOMPARE(item->record()->loginName, QStringLiteral("user-a"));
+            QCOMPARE(item->record()->connectionServer(), endpoint);
+            QCOMPARE(item->record()->connectionLogin(), QStringLiteral("user-b"));
+            QVERIFY(item->record()->mirrors.isEmpty());
+            QVERIFY(!manager.layout().toJson().contains(token.toUtf8()));
+            editor.reject();
+        }
+        const auto saved = *item->record();
+        LoginDialog retry(nullptr, saved.connectionServer(), saved.connectionLogin(), item);
+        retry.setAttribute(Qt::WA_DeleteOnClose, false);
+        retry.configureExistingAccount(saved.name, saved.serverUserId);
+        retry.show();
+        auto* secret = retry.findChild<QLineEdit*>("password_lineEdit");
+        QCOMPARE(secret->text(), token);
+        QCOMPARE(secret->echoMode(), QLineEdit::Password);
+        QVERIFY(retry.findChild<QCheckBox*>("personalAccessTokenCheck")->isChecked());
+        QCOMPARE(retry.findChild<QPlainTextEdit*>("mirrorsEdit")->toPlainText(), QStringLiteral("https://mirror.invalid"));
+        auto* error = retry.findChild<QLabel*>("error_label");
+        QVERIFY(!error->text().isEmpty());
+        QCOMPARE(error->text(), item->lastLoginFailure().summary);
+        if (!item->lastLoginFailure().details.isEmpty()) QVERIFY(!error->toolTip().isEmpty());
+        auto* domain = retry.findChild<QLineEdit*>("domain_lineEdit");
+        domain->setText(previous);
+        QVERIFY(secret->text().isEmpty());
+        domain->setText(endpoint);
+        auto* submit = retry.findChild<QPushButton*>("login_pushButton");
+        submit->click();
+        QVERIFY(!item->loginInProgress() && retry.isVisible());
+        server.offline = false;
+        secret->setText(token);
+        submit->click();
+        QTRY_COMPARE(retry.result(), int(QDialog::Accepted));
+        QVERIFY(item->backend());
+        QCOMPARE(item->record()->id, id);
+        QCOMPARE(item->record()->serverBaseUrl, endpoint);
+        QVERIFY(!item->record()->hasPendingConfiguration());
+    }
+
     void manualPasswordWithUnavailableKeyring_data()
     {
         QTest::addColumn<bool>("waitForFailure");
@@ -838,7 +943,7 @@ private slots:
         credentials.domain = QStringLiteral("http://127.0.0.1:%1/").arg(replacement.serverPort());
         credentials.username = QStringLiteral("new-user");
         credentials.token = QStringLiteral("new-token");
-        account->login(credentials, {}, done, Account::TokenPersistence::AlreadyStored);
+        account->login(credentials, {}, done);
         QTRY_COMPARE(callbacks, 1);
         QVERIFY(authenticated);
         QCOMPARE(replacement.identityRequests, 1);

@@ -26,7 +26,6 @@ signals:
 
 private:
     void openSelected();
-    void editSelectedAccount();
     void editLayout();
 
     AccountManager& _accounts;

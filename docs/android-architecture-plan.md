@@ -170,6 +170,7 @@ The remaining implementation sequence and acceptance evidence are maintained in 
 - Minimal shell, logging, translations, theme, platform adapter, lifecycle and Android Back. CI build/debug APK and inspect dependency payload; no release publishing yet. Use actual device/emulator smoke as a separate gate. Keep desktop jobs unchanged.
 
 ### B2 — accounts, workspace and navigation
+- [Unverified account retries](android/b2-basic-text-client.md#unverified-account-retries) in #487 move durable drafts and failed-attempt secrets into Account. Quick keeps only the local ID of the submitted form. The host smoke test covers reopening from Servers, retry, endpoint replacement and removal. Qt 6.8.2 syntax checks passed. Device checks remain pending.
 - Initial text-client slice accepted in #473, with green CI and maintainer device review; see [basic text client](android/b2-basic-text-client.md). B2/B3 parity remains in progress.
 - Account setup, login/errors/credential persistence, reconnect and multi-account server/view selection using A models; Android secure storage/Keystore adapter if QtKeychain lacks suitable backend. No plaintext token fallback. App resume/process recreation restore semantic view/account/history without creating another Backend.
 - The [sidebar header](android/b2-basic-text-client.md#sidebar-header) keeps the menu and search on both Channels and Activity. Activity filters the projected queue locally. Only Channels owns team selection and directory search.

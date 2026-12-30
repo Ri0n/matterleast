@@ -34,6 +34,7 @@
 #include "ui_LoginDialog.h"
 
 #include "backend/Account.h"
+#include "backend/AccountManager.h"
 #include "backend/Backend.h"
 #include "backend/LoginHintProbe.h"
 #include "ui/IconUtils.h"
@@ -161,20 +162,14 @@ LoginDialog::LoginDialog(QWidget* parent, const QString& server,
             this, &QDialog::reject);
     ui->loginInProgressLabel->setText(tr("Signing in…"));
 
-    if (account) {
-        connect(account, &Account::loginNetworkError, this, &LoginDialog::onNetworkError);
-        connect(account, &Account::loginHttpError, this, &LoginDialog::onHttpError);
-        connect(account, &Account::stateChanged, this, [this] {
-            if (_signingIn && _account->state() == AccountConnectionState::Disconnected) {
-                _signingIn = false;
-                setError(tr("Sign-in cancelled."));
-                ui->loginInProgressLabel->hide();
-            }
-            if (!_signingIn && _editingExisting)
-                updateCredentialFields();
-        });
-        connect(this, &QDialog::rejected, this, &LoginDialog::cancelLogin);
-    }
+    _save = new QPushButton(tr("Save without signing in"), this);
+    _save->setObjectName(QStringLiteral("saveWithoutLogin"));
+    _save->setAutoDefault(false);
+    _save->hide();
+    ui->horizontalLayout->insertWidget(0, _save);
+    connect(_save, &QPushButton::clicked, this, &LoginDialog::saveWithoutLogin);
+    connect(this, &QDialog::rejected, this, &LoginDialog::cancelLogin);
+    if (account) observeAccount(*account);
 
     ui->domain_lineEdit->setText(server.isEmpty()
         ? QStringLiteral("https://") : server);
@@ -192,6 +187,9 @@ LoginDialog::LoginDialog(QWidget* parent, const QString& server,
         hintProbe->cancel();
         applyHint(LoginHintProbe::genericHint());
     });
+    connect(ui->domain_lineEdit, &QLineEdit::textChanged, ui->password_lineEdit, &QLineEdit::clear);
+    connect(ui->domain_lineEdit, &QLineEdit::textChanged, this, &LoginDialog::updateCredentialFields);
+    connect(ui->username_lineEdit, &QLineEdit::textChanged, this, &LoginDialog::updateCredentialFields);
     connect(ui->domain_lineEdit, &QLineEdit::editingFinished, this, probe);
     probe();
     ui->serverUserIdLabel->hide();
@@ -299,9 +297,7 @@ void LoginDialog::setupFirstSignIn()
                 setError(tr("SSO did not finish. Try again or sign in manually."));
                 return;
             }
-            _signingIn = true;
-            showLoginProgress();
-            emit credentialsReady(credentials);
+            signIn(credentials);
         });
         if (QDesktopServices::openUrl(url)) {
             paste->show();
@@ -375,26 +371,50 @@ void LoginDialog::reject()
         QDialog::reject();
 }
 
-void LoginDialog::retry(const QString& error)
+Account* LoginDialog::editingAccount() const
 {
-    _signingIn = false;
-    ui->loginInProgressLabel->hide();
-    setError(error);
+    return _account.data();
+}
+
+void LoginDialog::configureNewAccount(AccountManager& manager)
+{
+    _manager = &manager;
+    updateCredentialFields();
+}
+
+void LoginDialog::observeAccount(Account& account)
+{
+    _account = &account;
+    connect(&account, &Account::stateChanged, this, [this] {
+        if (_signingIn && _account->state() == AccountConnectionState::Disconnected) {
+            _signingIn = false;
+            setError(tr("Sign-in cancelled."));
+            ui->loginInProgressLabel->hide();
+        }
+        if (!_signingIn && _editingExisting)
+            updateCredentialFields();
+    });
 }
 
 void LoginDialog::configureExistingAccount(const QString& name,
                                            const QString& userId)
 {
     _editingExisting = true;
-    if (_account && _account->record())
-        ui->mirrorsEdit->setPlainText(_account->record()->mirrors.join(QLatin1Char('\n')));
+    if (_account && _account->record()) {
+        ui->mirrorsEdit->setPlainText(_account->record()->connectionMirrors().join(QLatin1Char('\n')));
+        const auto credentials = _account->retryCredentials();
+        if (credentials.domain == ui->domain_lineEdit->text()
+            && credentials.username == ui->username_lineEdit->text()) {
+            ui->personalAccessTokenCheck->setChecked(!credentials.token.isEmpty());
+            ui->password_lineEdit->setText(credentials.token.isEmpty() ? credentials.password : credentials.token);
+        }
+        if (!_account->lastLoginFailure().summary.isEmpty())
+            showFailure();
+    }
     ui->serverDisplayName->setText(name);
-    _originalServer = ui->domain_lineEdit->text().trimmed();
-    _originalLogin = ui->username_lineEdit->text().trimmed();
     const auto title = tr("Edit server");
     ui->titleLabel->setText(title);
     setWindowTitle(title);
-    ui->login_pushButton->setText(tr("Save"));
     if (!userId.isEmpty()) {
         ui->serverUserIdInfo->setText(userId);
         ui->serverUserIdInfo->setCursorPosition(0);
@@ -435,7 +455,14 @@ void LoginDialog::updateCredentialFields()
     ui->password_lineEdit->setPlaceholderText(connected
         ? tr("Disconnect to change server URL or credentials")
         : ui->personalAccessTokenCheck->isChecked() ? tr("Personal access token") : tr("Password"));
-    ui->password_lineEdit->setToolTip(_editingExisting && !connected
+    const auto* record = _account ? _account->record() : nullptr;
+    const bool credentialsRequired = !connected && (!_editingExisting || !record
+        || record->hasPendingConfiguration() || !record->hasConnectionIdentity()
+        || record->serverBaseUrl != ui->domain_lineEdit->text().trimmed()
+        || record->loginName != ui->username_lineEdit->text().trimmed());
+    _save->setVisible(credentialsRequired && (_editingExisting || _manager));
+    ui->login_pushButton->setText(credentialsRequired ? tr("Sign in") : tr("Save"));
+    ui->password_lineEdit->setToolTip(!credentialsRequired && !connected
         ? tr("Leave empty to keep saved credentials.") : QString());
 }
 
@@ -462,24 +489,48 @@ void LoginDialog::cancelLogin()
         _account->cancelLogin();
 }
 
-void LoginDialog::on_login_pushButton_clicked()
+bool LoginDialog::readMirrors()
 {
-    if (_signingIn)
-        return;
     const auto parsed = WorkspaceLayout::parseMirrors(ui->mirrorsEdit->toPlainText());
     if (!parsed) {
         setError(tr("Enter one HTTP or HTTPS mirror URL per line without credentials, query or fragment."));
         ui->mirrorsEdit->setFocus();
-        return;
+        return false;
     }
     _mirrors = *parsed;
+    return true;
+}
+
+void LoginDialog::saveWithoutLogin()
+{
+    if (_signingIn || !readMirrors()) return;
+    const auto server = ui->domain_lineEdit->text().trimmed();
+    const auto login = ui->username_lineEdit->text().trimmed();
+    if (server.isEmpty() || login.isEmpty()) {
+        setError(tr("Enter a server URL and username."));
+        return;
+    }
+    auto* item = _account.data();
+    if (!item && _manager) item = _manager->createAccount();
+    if (!item || !item->saveConfiguration(server, login, displayName(), _mirrors)) {
+        if (item && !_account) _manager->discardUnconfiguredAccount(item);
+        setError(tr("Could not save server settings."));
+        return;
+    }
+    _credentialsSubmitted = false;
+    accept();
+}
+
+void LoginDialog::on_login_pushButton_clicked()
+{
+    if (_signingIn || !readMirrors()) return;
     BackendLoginData credentials;
     credentials.domain = ui->domain_lineEdit->text().trimmed();
     credentials.username = ui->username_lineEdit->text().trimmed();
-    const bool serverChanged = _editingExisting && credentials.domain != _originalServer;
-    const bool loginChanged = _editingExisting && credentials.username != _originalLogin;
+    const auto* record = _account ? _account->record() : nullptr;
     const bool hasSecret = !ui->password_lineEdit->text().isEmpty();
-    if (_editingExisting && !serverChanged && !loginChanged && !hasSecret) {
+    if (_editingExisting && record && record->hasConnectionIdentity() && !record->hasPendingConfiguration()
+        && credentials.domain == record->serverBaseUrl && credentials.username == record->loginName && !hasSecret) {
         if (!_account || !_account->saveServerSettings(displayName(), _mirrors)) {
             setError(tr("Could not save server settings."));
             return;
@@ -500,7 +551,7 @@ void LoginDialog::on_login_pushButton_clicked()
         setError(tr("A connection attempt is already in progress. Please wait or disconnect first."));
         return;
     }
-    if ((serverChanged || loginChanged) && !hasSecret) {
+    if (_editingExisting && !hasSecret) {
         setError(tr("Enter your password or access token to verify the changed login settings."));
         return;
     }
@@ -518,18 +569,26 @@ void LoginDialog::on_login_pushButton_clicked()
     case Account::CredentialError::None:
         break;
     }
-    if (!_account) {
-        if (!isWindow()) {
-            _signingIn = true;
-            showLoginProgress();
-            emit credentialsReady(credentials);
-            return;
-        }
+    signIn(credentials);
+}
+
+void LoginDialog::signIn(const BackendLoginData& credentials)
+{
+    if (!_account && isWindow()) {
         _submittedCredentials = credentials;
         _credentialsSubmitted = true;
         accept();
         return;
     }
+    if (!_account && _manager) observeAccount(*_manager->createAccount());
+    if (!_account) {
+        setError(tr("This account is no longer available."));
+        return;
+    }
+    // A pending endpoint still has to verify against the original identity.
+    const auto* record = _account->record();
+    const bool serverChanged = record && record->hasConnectionIdentity()
+        && credentials.domain != record->serverBaseUrl;
     _signingIn = true;
     showLoginProgress();
     const QPointer<LoginDialog> guard(this);
@@ -539,20 +598,29 @@ void LoginDialog::on_login_pushButton_clicked()
         guard->_signingIn = false;
         if (accepted) {
             guard->_credentialsSubmitted = true;
-            guard->accept();
+            if (guard->isWindow()) guard->accept();
         } else {
-            const auto failure = guard->_account->lastLoginFailure();
-            guard->setError(!duplicateId.isEmpty()
-                ? tr("These credentials belong to another configured account.")
-                : failure.summary.isEmpty() ? tr("Login failed.") : failure.summary);
-            if (duplicateId.isEmpty() && !failure.details.isEmpty()) {
-                const auto tooltip = failure.details.toHtmlEscaped()
-                    .replace(QLatin1Char('\n'), QStringLiteral("<br/>"));
-                guard->ui->error_label->setToolTip(QStringLiteral("<qt>%1</qt>").arg(tooltip));
-            }
-            guard->ui->loginInProgressLabel->hide();
+            guard->showFailure(duplicateId);
         }
     }, Account::TokenPersistence::BestEffort, serverChanged, _mirrors);
+}
+
+void LoginDialog::showFailure(const QString& duplicateId)
+{
+    ui->loginInProgressLabel->hide();
+    if (!_account) {
+        setError(tr("This account is no longer available."));
+        return;
+    }
+    const auto failure = _account->lastLoginFailure();
+    setError(!duplicateId.isEmpty()
+        ? tr("These credentials belong to another configured account.")
+        : failure.summary.isEmpty() ? tr("Login failed.") : failure.summary);
+    if (duplicateId.isEmpty() && !failure.details.isEmpty()) {
+        const auto tooltip = failure.details.toHtmlEscaped()
+            .replace(QLatin1Char('\n'), QStringLiteral("<br/>"));
+        ui->error_label->setToolTip(QStringLiteral("<qt>%1</qt>").arg(tooltip));
+    }
 }
 
 void LoginDialog::showLoginProgress()
@@ -563,27 +631,11 @@ void LoginDialog::showLoginProgress()
     ui->username_lineEdit->setEnabled(false);
     ui->password_lineEdit->setEnabled(false);
     ui->login_pushButton->setEnabled(false);
+    _save->hide();
     ui->personalAccessTokenCheck->setEnabled(false);
     ui->error_label->clear();
     ui->error_label->setToolTip({});
     ui->loginInProgressLabel->show();
-}
-
-void LoginDialog::onNetworkError(uint32_t errorNumber,
-                                 const QString& errorText)
-{
-    Q_UNUSED(errorNumber);
-    if (!_signingIn) return;
-    setError(tr("Network error: %1").arg(errorText));
-    ui->loginInProgressLabel->hide();
-}
-
-void LoginDialog::onHttpError(uint32_t errorNumber,
-                              const QString& errorText)
-{
-    if (!_signingIn) return;
-    setError(tr("HTTP error %1: %2").arg(errorNumber).arg(errorText));
-    ui->loginInProgressLabel->hide();
 }
 
 void LoginDialog::setError (const QString& errorStr)
@@ -596,7 +648,6 @@ void LoginDialog::setError (const QString& errorStr)
     ui->login_pushButton->setEnabled(true);
     ui->personalAccessTokenCheck->setEnabled(true);
     updateCredentialFields();
-    ui->login_pushButton->setText(_editingExisting ? tr("Save") : tr("Sign in"));
 
     ui->error_label->setToolTip({});
     ui->error_label->setTextFormat(Qt::PlainText);

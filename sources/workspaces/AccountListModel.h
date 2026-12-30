@@ -23,6 +23,8 @@ public:
         QString server;
         AccountConnectionState state = AccountConnectionState::Disconnected;
         QString serverVersion = {};
+        QString failureSummary = {};
+        QString failureDetails = {};
     };
 
     enum Role {

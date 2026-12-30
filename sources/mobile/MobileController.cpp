@@ -357,7 +357,15 @@ void MobileController::restoreWorkspaceSelection(bool preferSavedAccount)
         if (saved.first() == _manager.selectedAccountId())
             _pendingSidebarTeam = {saved.first(), saved.last()};
     }
-    bindAccount(_manager.account(_manager.selectedAccountId()));
+    auto* selected = _manager.account(_manager.selectedAccountId());
+    if (selected && selected->record() && selected->record()->hasPendingConfiguration()
+        && !selected->record()->hasConnectionIdentity()) {
+        // A standalone, unverified account has no channel page to restore.
+        for (const auto& entry : _manager.layout().views)
+            if (entry.id == view && entry.accountIds.size() == 1)
+                selected = nullptr;
+    }
+    bindAccount(selected);
     recordHistoryLocation();
 }
 
@@ -401,7 +409,7 @@ QVariantMap MobileController::workspaceEditSnapshot() const
     QVariantList accounts, profiles, views;
     for (const auto& account : draft.accounts)
         accounts.append(QVariantMap{{"id", account.id}, {"name", account.name},
-                                    {"server", account.serverBaseUrl}});
+                                    {"server", account.connectionServer()}});
     for (const auto& profile : draft.profiles)
         profiles.append(QVariantMap{{"id", profile.id}, {"name", profile.name},
                                     {"members", profile.accountIds}});
@@ -462,8 +470,41 @@ QVariantMap MobileController::serverDetails(const QString& accountId) const
     if (!record)
         return {};
     return {{QStringLiteral("alias"), record->name},
-            {QStringLiteral("server"), record->serverBaseUrl},
-            {QStringLiteral("login"), record->loginName}};
+            {QStringLiteral("server"), record->connectionServer()},
+            {QStringLiteral("login"), record->connectionLogin()}};
+}
+
+// Keep secrets out of the profile, workspace and model projections. Only the
+// sign-in and settings forms request a short-lived copy for the exact account.
+static QVariantMap loginFields(const Account& account)
+{
+    const auto credentials = account.retryCredentials();
+    const auto& record = *account.record();
+    return {{"alias", record.name}, {"server", credentials.domain}, {"login", credentials.username},
+            {"mirrors", record.connectionMirrors().join(QLatin1Char('\n'))},
+            {"tokenMode", !credentials.token.isEmpty()},
+            {"secret", credentials.token.isEmpty() ? credentials.password : credentials.token}};
+}
+
+bool MobileController::requiresLogin(const QString& id) const
+{
+    const auto* owner = _manager.account(id);
+    return owner && !owner->backend() && !owner->loginInProgress() && owner->record()
+        && (owner->record()->hasPendingConfiguration()
+            || owner->state() == AccountConnectionState::AuthenticationRequired);
+}
+
+QVariantMap MobileController::beginLogin(const QString& id)
+{
+    _loginAccountId = id;
+    const auto* owner = _manager.account(id);
+    if (!owner || !owner->record()) {
+        setStatus(id.isEmpty() ? QString() : tr("This account is no longer available."));
+        return {};
+    }
+    const auto& failure = owner->lastLoginFailure();
+    setStatus(failure.summary, false, failure.details);
+    return loginFields(*owner);
 }
 
 QVariantMap MobileController::beginServerEdit(const QString& accountId)
@@ -477,21 +518,28 @@ QVariantMap MobileController::beginServerEdit(const QString& accountId)
             // Account::login calls its completion after publishing the new state.
             // An external cancellation does not invoke that completion.
             if (_serverEditBusy && !_serverEditAccount->loginInProgress()) {
-                _serverEditOwnsAttempt = false;
                 const auto generation = _serverEditGeneration;
                 QTimer::singleShot(0, this, [this, generation] {
-                    if (generation != _serverEditGeneration || !_serverEditBusy)
+                    // Saving the pending configuration can briefly publish
+                    // AuthenticationRequired before the network attempt starts.
+                    if (generation != _serverEditGeneration || !_serverEditBusy
+                        || (_serverEditAccount && _serverEditAccount->loginInProgress()))
                         return;
+                    _serverEditOwnsAttempt = false;
                     _serverEditBusy = false;
                     emit serverEditChanged();
-                    emit serverEditFinished(false, tr("Sign-in cancelled."));
+                    emit serverEditFinished(false, tr("Sign-in cancelled."), {});
                 });
             }
             emit serverEditChanged();
         });
-    auto details = serverDetails(accountId);
-    details.insert(QStringLiteral("mirrors"), _serverEditAccount->record()->mirrors.join(QLatin1Char('\n')));
-    details.insert(QStringLiteral("userId"), _serverEditAccount->record()->serverUserId);
+    auto details = loginFields(*_serverEditAccount);
+    const auto& record = *_serverEditAccount->record();
+    const auto& failure = _serverEditAccount->lastLoginFailure();
+    details.insert(QStringLiteral("error"), failure.summary);
+    details.insert(QStringLiteral("details"), failure.details);
+    details.insert(QStringLiteral("removable"), record.hasPendingConfiguration() && !record.hasConnectionIdentity());
+    details.insert(QStringLiteral("userId"), record.serverUserId);
     emit serverEditChanged();
     return details;
 }
@@ -510,12 +558,12 @@ void MobileController::saveServerEdit(const QString& alias, const QString& serve
         return;
     auto* owner = _serverEditAccount.data();
     if (!owner || _manager.beginAccountEdit(owner->id()) != owner) {
-        emit serverEditFinished(false, tr("This account is no longer available."));
+        emit serverEditFinished(false, tr("This account is no longer available."), {});
         return;
     }
     const auto mirrors = WorkspaceLayout::parseMirrors(mirrorText);
     if (!mirrors) {
-        emit serverEditFinished(false, tr("Enter one HTTP or HTTPS mirror URL per line without credentials, query or fragment."));
+        emit serverEditFinished(false, tr("Enter one HTTP or HTTPS mirror URL per line without credentials, query or fragment."), {});
         return;
     }
     const auto record = *owner->record();
@@ -525,24 +573,27 @@ void MobileController::saveServerEdit(const QString& alias, const QString& serve
     credentials.username = login.trimmed();
     const bool serverChanged = credentials.domain != record.serverBaseUrl;
     const bool loginChanged = credentials.username != record.loginName;
-    if (!serverChanged && !loginChanged && secret.isEmpty()) {
+    if (!record.hasPendingConfiguration() && !serverChanged && !loginChanged && secret.isEmpty()) {
         if (!owner->saveServerSettings(name, *mirrors)) {
-            emit serverEditFinished(false, tr("Could not save server settings."));
+            emit serverEditFinished(false, tr("Could not save server settings."), {});
             return;
         }
-        emit serverEditFinished(true, {});
+        emit serverEditFinished(true, {}, {});
         return;
     }
     if (owner->backend()) {
-        emit serverEditFinished(false, tr("Disconnect to change server URL or credentials"));
+        emit serverEditFinished(false, tr("Disconnect to change server URL or credentials"), {});
         return;
     }
     if (owner->loginInProgress()) {
-        emit serverEditFinished(false, tr("A connection attempt is already in progress. Please wait or disconnect first."));
+        emit serverEditFinished(false, tr("A connection attempt is already in progress. Please wait or disconnect first."), {});
         return;
     }
     if (secret.isEmpty()) {
-        emit serverEditFinished(false, tr("Enter your password or access token to verify the changed login settings."));
+        if (!owner->saveConfiguration(credentials.domain, credentials.username, name, *mirrors))
+            emit serverEditFinished(false, tr("Could not save server settings. Check the URL and login."), {});
+        else
+            emit serverEditFinished(true, {}, {});
         return;
     }
     if (tokenMode)
@@ -551,10 +602,10 @@ void MobileController::saveServerEdit(const QString& alias, const QString& serve
         credentials.password = secret;
     switch (Account::validateCredentials(credentials)) {
     case Account::CredentialError::InvalidServer:
-        emit serverEditFinished(false, tr("Enter a valid http:// or https:// server URL."));
+        emit serverEditFinished(false, tr("Enter a valid http:// or https:// server URL."), {});
         return;
     case Account::CredentialError::MissingCredentials:
-        emit serverEditFinished(false, tr("Enter your username and password or access token."));
+        emit serverEditFinished(false, tr("Enter your username and password or access token."), {});
         return;
     case Account::CredentialError::None:
         break;
@@ -575,8 +626,17 @@ void MobileController::saveServerEdit(const QString& alias, const QString& serve
         const auto failure = attempt->lastLoginFailure();
         emit guard->serverEditFinished(accepted, accepted ? QString()
             : !duplicate.isEmpty() ? tr("These credentials belong to another configured account.")
-            : failure.summary.isEmpty() ? tr("Login failed.") : failure.summary);
+            : failure.summary.isEmpty() ? tr("Login failed.") : failure.summary, failure.details);
     }, Account::TokenPersistence::BestEffort, serverChanged, mirrors);
+}
+
+void MobileController::removeServerEdit()
+{
+    if (!serverCredentialsEditable() || !_manager.removeConfiguredAccount(_serverEditAccount->id())) {
+        emit serverEditFinished(false, tr("Could not remove this account."), {});
+        return;
+    }
+    emit serverEditFinished(true, {}, {});
 }
 
 void MobileController::cancelServerEdit()
@@ -921,10 +981,6 @@ void MobileController::refreshTimelineContent()
     if (_threadTimeline.source()) _threadTimeline.contentChanged();
 }
 
-QString MobileController::server() const
-{
-    return _account && _account->record() ? _account->record()->serverBaseUrl : QString();
-}
 QString MobileController::loginHint() const
 {
     return _loginHint.isEmpty() ? LoginHintProbe::genericHint() : _loginHint;
@@ -986,7 +1042,7 @@ void MobileController::cancelSso()
     emit ssoChanged();
 }
 
-void MobileController::startSso(int index, const QString& mirrorText)
+void MobileController::startSso(int index, const QString& mirrorText, const QString& alias)
 {
     if (_busy || _sso || _manager.invalidCatalog() || _ssoServer.isEmpty()
         || index < 0 || index >= _ssoRoutes.size()) return;
@@ -997,13 +1053,13 @@ void MobileController::startSso(int index, const QString& mirrorText)
     setStatus({});
     _sso = new BrowserSso(this);
     const auto url = _sso->begin(_ssoServer, _ssoRoutes.at(index),
-        [this, mirrorText](const BackendLoginData& credentials) {
+        [this, mirrorText, alias](const BackendLoginData& credentials) {
             cancelSso();
             if (credentials.token.isEmpty()) {
                 setStatus(tr("SSO did not finish. Try again or sign in manually."));
                 return;
             }
-            login(credentials.domain, credentials.username, credentials.token, true, mirrorText);
+            login(credentials.domain, credentials.username, credentials.token, true, mirrorText, alias, false);
         });
     emit ssoChanged();
 #ifdef Q_OS_ANDROID
@@ -1043,11 +1099,6 @@ void MobileController::pasteSsoReturn()
 bool MobileController::awaitingSsoReturn() const
 {
     return _sso && _sso->awaitingReturn();
-}
-
-QString MobileController::loginName() const
-{
-    return _account && _account->record() ? _account->record()->loginName : QString();
 }
 
 QString MobileController::ownProfileId() const
@@ -1385,7 +1436,7 @@ void MobileController::setStatus(const QString& status, bool busy, const QString
 }
 
 void MobileController::login(const QString& address, const QString& user, const QString& secret,
-                             bool personalAccessToken, const QString& mirrorText)
+                             bool personalAccessToken, const QString& mirrorText, const QString& alias, bool saveOnly)
 {
     if (_busy)
         return;
@@ -1414,43 +1465,58 @@ void MobileController::login(const QString& address, const QString& user, const 
         setStatus(tr("Enter a valid http:// or https:// server URL."));
         return;
     case Account::CredentialError::MissingCredentials:
+        if (saveOnly && !credentials.username.isEmpty())
+            break;
         setStatus(personalAccessToken ? tr("Enter your username and personal access token.")
                                       : tr("Enter your username and password."));
         return;
     case Account::CredentialError::None:
         break;
     }
-    Account* target = nullptr;
-    if (_account && !_account->backend() && _account->record()
-        && QUrl(server()) == QUrl(credentials.domain)
-        && loginName() == credentials.username)
-        target = _manager.beginAccountEdit(_account->id());
-    if (!target)
-        target = _manager.createAccount();
-    if (!target)
+    // Edits and retries belong to the form's local ID, even if both fields
+    // changed. Never adopt a different account based on URL or username.
+    auto* target = _loginAccountId.isEmpty() ? _manager.createAccount()
+                                             : _manager.beginAccountEdit(_loginAccountId);
+    if (!target || target->backend() || target->loginInProgress()) {
+        setStatus(tr("This account is no longer available."));
         return;
+    }
+    _loginAccountId = target->id();
+    const auto name = alias.trimmed();
+    if (saveOnly) {
+        if (!target->saveConfiguration(credentials.domain, credentials.username, name, *mirrors)) {
+            if (!target->record()) {
+                _manager.discardUnconfiguredAccount(target);
+                _loginAccountId.clear();
+            }
+            setStatus(tr("Could not save server settings. Check the URL and login."));
+            return;
+        }
+        setStatus({});
+        emit configurationSaved();
+        return;
+    }
     setStatus(tr("Signing in…"), true);
     const QPointer<MobileController> guard(this);
     const QPointer<Account> attempt(target);
-    if (target->record() && mirrors->isEmpty())
-        mirrors.reset();
-    target->login(credentials, {}, [guard, attempt](bool ok, const QString& duplicate) {
+    target->login(credentials, name, [guard, attempt](bool ok, const QString& duplicate) {
         if (!guard || !attempt)
             return;
-        auto& manager = guard->_manager;
-        const QString selected = ok ? attempt->id() : duplicate;
-        const auto failure = attempt->lastLoginFailure();
-        if (!ok)
-            manager.discardUnconfiguredAccount(attempt.data());
-        if (selected.isEmpty()) {
-            guard->setStatus(failure.summary.isEmpty() ? tr("Sign-in failed.") : failure.summary,
-                             false, failure.details);
+        if (!ok) {
+            const auto failure = attempt->lastLoginFailure();
+            if (!attempt->record()) {
+                guard->_manager.discardUnconfiguredAccount(attempt.data());
+                guard->_loginAccountId.clear();
+            }
+            guard->setStatus(!duplicate.isEmpty() ? tr("These credentials belong to another configured account.")
+                : failure.summary.isEmpty() ? tr("Sign-in failed.") : failure.summary,
+                false, failure.details);
             return;
         }
         guard->setStatus({});
-        guard->selectAccount(selected);
+        guard->selectAccount(attempt->id());
         emit guard->loginSucceeded();
-    }, Account::TokenPersistence::BestEffort, false, mirrors);
+    }, Account::TokenPersistence::BestEffort, true, mirrors);
 }
 
 void MobileController::bindAccount(Account* account)

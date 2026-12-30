@@ -39,14 +39,19 @@ QVariant AccountListModel::data(const QModelIndex& index, int role) const
         return {};
 
     const Entry& entry = _entries.at(index.row());
+    const auto status = [&] {
+        return entry.failureSummary.isEmpty() ? statusLabel(entry.state) : entry.failureSummary;
+    };
     switch (role) {
+    case Qt::ToolTipRole:
+        return entry.failureDetails.isEmpty() ? status() : status() + QLatin1Char('\n') + entry.failureDetails;
     case Qt::DisplayRole:
         return QStringLiteral("%1\n%2 — %3")
-            .arg(entry.displayName, entry.server, statusLabel(entry.state));
+            .arg(entry.displayName, entry.server, status());
     case AccountIdRole: return entry.id;
     case DisplayNameRole: return entry.displayName;
     case ServerRole: return entry.server;
-    case StatusRole: return statusLabel(entry.state);
+    case StatusRole: return status();
     case ConnectionStateRole: return static_cast<int>(entry.state);
     case SelectedRole: return entry.id == _selectedAccountId;
     case ServerVersionRole: return entry.serverVersion;
@@ -124,6 +129,13 @@ void AccountListModel::setEntries(const QVector<Entry>& entries,
         if (current.server != next.server) {
             current.server = next.server;
             roles.append(ServerRole);
+        }
+        if (current.failureSummary != next.failureSummary || current.failureDetails != next.failureDetails) {
+            current.failureSummary = next.failureSummary;
+            current.failureDetails = next.failureDetails;
+            roles.append(Qt::ToolTipRole);
+            if (current.state == next.state)
+                roles.append(StatusRole);
         }
         if (current.state != next.state) {
             current.state = next.state;

@@ -242,14 +242,20 @@ void showFirstRun(QStackedWidget& stack, AccountManager& accounts)
     if (!accounts.empty() || accounts.invalidCatalog()) return;
     auto* current = stack.currentWidget();
     if (auto* existing = current ? current->findChild<LoginDialog*>() : nullptr) {
-        existing->setFocus();
-        return;
+        if (!existing->editingAccount()) {
+            existing->setFocus();
+            return;
+        }
+        // The last configured server was removed. Drop its fields too.
+        if (auto* old = dynamic_cast<FirstRunPage*>(current)) dismiss(old);
     }
     auto* page = new FirstRunPage;
     page->setFrameShape(QFrame::NoFrame);
     page->setWidgetResizable(true);
     page->setAlignment(Qt::AlignCenter);
     auto* login = new LoginDialog(page);
+    login->setObjectName(QStringLiteral("firstRunLogin"));
+    login->configureNewAccount(accounts);
     login->embed();
     login->setMaximumWidth(login->fontMetrics().height() * 28);
     login->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
@@ -257,12 +263,17 @@ void showFirstRun(QStackedWidget& stack, AccountManager& accounts)
     stack.addWidget(page);
     stack.setCurrentWidget(page);
     login->setFocus();
-    QObject::connect(login, &LoginDialog::credentialsReady, &accounts, [&accounts, login](const BackendLoginData& data) {
-        accounts.beginNewServerLogin(data, login->displayName());
+    QObject::connect(login, &QDialog::accepted, page, [page] { dismiss(page); });
+    QObject::connect(&accounts, &AccountManager::layoutChanged, login, [page, login, &accounts] {
+        auto* item = login->editingAccount();
+        if (item && accounts.account(item->id()) != item) dismiss(page);
     });
-    QObject::connect(&accounts, &AccountManager::newServerLoginFailed, login, &LoginDialog::retry);
     QObject::connect(&accounts, &AccountManager::accountConnected, login, [page, login](Account* account, Backend*) {
         if (!page->widget() || !page->widget()->isAncestorOf(login)) return;
+        if (login->editingAccount() != account) {
+            dismiss(page);
+            return;
+        }
         auto* old = page->takeWidget();
         old->hide();
         old->deleteLater();

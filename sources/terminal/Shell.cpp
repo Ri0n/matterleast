@@ -206,10 +206,10 @@ void Shell::edit(const QString& id)
         return notice(tr("Disconnect before signing in again"));
     awaitingStorage.clear();
     editingId = id;
-    fields[0] = item ? item->record()->serverBaseUrl : QString();
-    fields[1] = item ? item->record()->loginName : QString();
+    fields[0] = item ? item->record()->connectionServer() : QString();
+    fields[1] = item ? item->record()->connectionLogin() : QString();
     fields[2].clear();
-    field = item && item->record()->hasConnectionIdentity() ? 2 : 0;
+    field = fields[0].isEmpty() ? 0 : 2;
     token = false;
     page = Page::Login;
     ++revision;
@@ -264,21 +264,24 @@ void Shell::submit(bool allowHttp)
         return notice(tr("Account unavailable"));
     busy = true;
     attempt = item;
-    fields[2].clear();
     notice(tr("Signing in... Esc cancels"));
     const auto serial = ++generation;
     const QPointer<Shell> self(this);
     const QPointer<Account> owner(item);
+    const bool pendingEdit = item->record() && item->record()->hasPendingConfiguration();
     item->login(data, {}, [self, owner, serial](bool ok, const QString& duplicate) {
         if (!self || !owner || serial != self->generation || self->attempt != owner) return;
         self->attempt.clear();
         self->busy = false;
         auto& accounts = self->runtime.accounts();
         const auto id = ok ? owner->id() : duplicate;
-        if (!ok && self->editingId.isEmpty()) accounts.discardUnconfiguredAccount(owner);
+        // The terminal keeps the secret only in its open, masked form.
+        owner->clearRetryCredentials();
+        if (!ok && !owner->record()) accounts.discardUnconfiguredAccount(owner);
         if (id.isEmpty()) {
+            if (owner->record()) self->editingId = owner->id();
             self->field = 2;
-            return self->notice(tr("Sign-in failed. Check server and login"));
+            return self->notice(owner->lastLoginFailure().summary);
         }
         self->cancel();
         if (!accounts.selectAccount(id)) return self->notice(tr("Cannot select account"));
@@ -288,7 +291,7 @@ void Shell::submit(bool allowHttp)
                 self->selected = i;
         if (ok) self->awaitingStorage = id;
         self->notice(ok ? tr("Signed in. Keyring save not verified") : tr("Existing account selected"));
-    });
+    }, Account::TokenPersistence::BestEffort, pendingEdit);
 }
 
 void Shell::openChannels()
@@ -379,6 +382,7 @@ void Shell::text(const QString& value, bool paste)
     if (page == Page::Login) {
         if (fields[field].size() + value.size() > 8192 || value.contains('\n') || value.contains('\r'))
             return notice(tr("Use a single line, up to 8192 characters"));
+        if (field != 2) fields[2].clear();
         fields[field] += value;
         return notice({});
     }
@@ -432,7 +436,8 @@ void Shell::text(const QString& value, bool paste)
     }
     if (value == "c") {
         if (item->backend() || item->loginInProgress()) return notice(tr("Already connected or connecting"));
-        if (!item->record() || !item->record()->hasConnectionIdentity()) return edit(id);
+        if (!item->record() || !item->record()->hasConnectionIdentity()
+            || item->record()->hasPendingConfiguration()) return edit(id);
         if (!manager.layout().activeProfileAccountIds().contains(id))
             return notice(tr("Activate this view first"));
         manager.restoreAccount(id);
@@ -559,7 +564,10 @@ void Shell::key(Key input)
             QTextBoundaryFinder finder(QTextBoundaryFinder::Grapheme, fields[field]);
             finder.toEnd();
             const auto pos = finder.toPreviousBoundary();
-            if (pos >= 0) fields[field].truncate(pos);
+            if (pos >= 0) {
+                if (field != 2) fields[2].clear();
+                fields[field].truncate(pos);
+            }
         }
         return notice({});
     }

@@ -243,7 +243,8 @@ public:
                     } else if (requestLine.startsWith("POST /api/v4/users/logout ")) {
                         ++logoutRequests;
                         body = QByteArrayLiteral("{}");
-                    } else if (requestLine.startsWith("GET /api/v4/users/me ")) {
+                    } else if (requestLine.startsWith("GET /api/v4/users/me ")
+                               || requestLine.startsWith("POST /api/v4/users/login ")) {
                         ++identityRequests;
                         identityCookies.append(cookie);
                         if (holdIdentity) return;

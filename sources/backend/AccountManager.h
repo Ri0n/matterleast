@@ -74,9 +74,10 @@ public:
     // network lifetime reconciliation remains owned by AccountManager.
     bool applyLayoutEdits(const WorkspaceLayout& proposed, QString* error = nullptr);
 
-    // Runtime registration is immediate; only verified configuration is persisted.
+    // Runtime registration is immediate; explicit configuration can precede sign-in.
     Account* createAccount();
     void discardUnconfiguredAccount(Account* account);
+    bool removeConfiguredAccount(const QString& id);
 
     // Opening the editor is observational: preserve connection state and
     // any pending restoration until the user explicitly signs in.
@@ -115,7 +116,6 @@ signals:
     void accountRegistered(Backend* backend);
     void accountUnregistered(Backend* backend);
     void activeBackendChanged(Backend* backend);
-    void newServerLoginFailed(const QString& message);
     void accountConnected(Account* account, Backend* backend);
     void activeViewChanged(const QString& viewId);
     void activeViewSessionChanged();
@@ -140,6 +140,7 @@ private:
                          bool allowServerChange, const std::optional<QStringList>& mirrors);
     void sessionStarted(Account* account, const QString& previousViewId);
     void rebuildModel();
+    void commitLayout(WorkspaceLayout updated);
     void finishBackendRemoval(Account* account, Backend* backend);
     void prepareStop(Account* account, bool authenticationExpired);
     void finishStop(Account* account, bool authenticationExpired);
@@ -156,8 +157,6 @@ private:
 
     WorkspaceLayout _layout;
     QHash<QString, Account*> _byId;
-    QHash<QString, QPointer<Account>> _pendingNewServers;
-    QSet<QString> _failedNewServers;
     AccountListModel _listModel;
     WorkspaceTreeModel _treeModel;
     QHash<QString, ViewNavigationSession*> _viewSessions;

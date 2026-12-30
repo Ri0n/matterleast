@@ -35,6 +35,7 @@ class LoginDialog;
 namespace Mattermost {
 
 class Account;
+class AccountManager;
 
 class LoginDialog: public QDialog {
 	Q_OBJECT
@@ -44,23 +45,24 @@ public:
     LoginDialog(QWidget* parent, const QString& server = {},
                 const QString& login = {}, Account* account = nullptr);
     BackendLoginData submittedCredentials() const { return _submittedCredentials; }
+    void configureNewAccount(AccountManager& manager);
+    Account* editingAccount() const;
     void configureExistingAccount(const QString& name, const QString& userId);
     QStringList mirrors() const { return _mirrors; }
     QString displayName() const;
     bool submittedNewCredentials() const { return _credentialsSubmitted; }
 	~LoginDialog ();
     void embed();
-    void retry(const QString& error);
     void reject() override;
-signals:
-    void credentialsReady(const BackendLoginData& credentials);
 private slots:
 	void on_login_pushButton_clicked();
 
-	void onNetworkError (uint32_t errorNumber, const QString& errorText);
-	void onHttpError (uint32_t errorNumber, const QString& errorText);
-
 private:
+    bool readMirrors();
+    void saveWithoutLogin();
+    void signIn(const BackendLoginData& credentials);
+    void showFailure(const QString& duplicateId = {});
+    void observeAccount(Account& account);
     void setupFirstSignIn();
     std::function<void(const QJsonObject&)> _offerSso;
     bool _autoAttempted = false;
@@ -71,11 +73,11 @@ private:
 
     void cancelLogin();
     QPushButton* _tokens = nullptr;
+    QPushButton* _save = nullptr;
+    QPointer<AccountManager> _manager;
     QPointer<Account> _account;
     BackendLoginData _submittedCredentials;
 	Ui::LoginDialog*	ui;
-    QString _originalServer;
-    QString _originalLogin;
     bool _editingExisting = false;
     bool _credentialsSubmitted = false;
     bool _signingIn = false;

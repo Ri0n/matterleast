@@ -562,15 +562,17 @@ void MattermostApplication::openLoginWindow(const QString& recoveryAccountId,
         // Once accepted it disappears and the Servers tree shows progress.
         auto* dialog = new LoginDialog(mainWindow.get(),
                                        suggestedServer, suggestedLogin);
+        dialog->configureNewAccount(runtime.accounts());
         dialog->setWindowModality(Qt::WindowModal);
         loginDialog = dialog;
         connect(dialog, &QDialog::rejected, this, [this, dialog] {
             if (loginDialog == dialog) loginDialog = nullptr;
         });
         connect(dialog, &QDialog::accepted, this, [this, dialog] {
-            const BackendLoginData credentials = dialog->submittedCredentials();
             if (loginDialog == dialog) loginDialog = nullptr;
-            runtime.accounts().beginNewServerLogin(credentials, dialog->displayName(), dialog->mirrors());
+            if (dialog->submittedNewCredentials())
+                runtime.accounts().beginNewServerLogin(dialog->submittedCredentials(), dialog->displayName(), dialog->mirrors());
+            if (mainWindow) mainWindow->showServersSidebar();
         });
         dialog->open();
         return;
@@ -579,10 +581,17 @@ void MattermostApplication::openLoginWindow(const QString& recoveryAccountId,
     auto* item = runtime.accounts().beginAccountEdit(recoveryAccountId);
     if (!item || !item->record())
         return;
+    if (mainWindow) {
+        auto* embedded = mainWindow->findChild<LoginDialog*>(QStringLiteral("firstRunLogin"));
+        if (embedded && embedded->isVisible() && embedded->editingAccount() == item) {
+            embedded->setFocus();
+            return;
+        }
+    }
     const auto record = *item->record();
     auto* dialog = new LoginDialog(mainWindow.get(),
-        record.serverBaseUrl.isEmpty() ? suggestedServer : record.serverBaseUrl,
-        record.loginName.isEmpty() ? suggestedLogin : record.loginName, item);
+        record.connectionServer().isEmpty() ? suggestedServer : record.connectionServer(),
+        record.connectionLogin().isEmpty() ? suggestedLogin : record.connectionLogin(), item);
     loginDialog = dialog;
     dialog->configureExistingAccount(record.name, record.serverUserId);
     if (!mainWindow)

@@ -239,3 +239,23 @@ cards, mentions and emoji. The page has no post attachments and leaves external
 image loading disabled. Widgets uses MessageContentWidget with the topic's link
 bindings and the normal message code controls. The bookmark preview test opens
 a page from the bar and verifies the code text, copy control and channel link.
+
+## Unverified account retries
+
+Quick previously discarded failed additions and guessed the retry target from
+the visible workspace and typed login. The same form must keep its local account
+ID until success or dismissal. On failure keep the input, summary and details
+visible. Servers must reopen that specific account even after a process restart.
+Show sign-in state separately from the display name. Allow confirmed removal
+of unverified additions only.
+
+Account and AccountManager own configuration persistence, identity checks and
+promotion. The editor reads the pending endpoint and mirrors from that record.
+A failed edit must preserve the verified identity, session token and cache.
+A password or PAT may be filled from the same account's in-memory attempt only,
+and changing the destination clears the input. Never persist it through QML.
+The Quick smoke test covers loopback rejection, retry with changed input,
+failure details, secret clearing, confirmed removal, offline save, catalog
+reload and cancellation of a verified endpoint edit. Qt 6.8.2 host C++ syntax
+checks for the controller and smoke test and QML bytecode generation passed.
+Full smoke execution and Android keyboard, Back and restart checks remain pending.
