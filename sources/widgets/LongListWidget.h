@@ -342,12 +342,11 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
     void paintEvent(QPaintEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
+    bool viewportEvent(QEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     ScrollMomentum::Plan scrollPlan() const;
-    virtual int wheelStepMultiplier() const { return 1; }
-    // Some platforms supply both a small pixel delta and a full wheel notch.
-    virtual bool normalizeWheelNotches() const { return false; }
+    virtual bool animateWheelSteps() const { return false; }
 
 private:
     using ViewAnchor = LongListCore::ViewAnchor;
@@ -413,6 +412,7 @@ private:
     void touchViewportLock();
     void releaseViewportLock(bool notify);
     void animateScrollStep(int delta);
+    void applyPixelScroll(int delta);
     void noteUserScrollStarted(bool preserveMomentum = false);
     void stopScrollAnimation();
 
@@ -453,12 +453,10 @@ private:
     QTimer seekTimer;
     QTimer viewportLockTimer;
     QVariantAnimation scrollAnimation;
-    bool smoothScrolling = true;
-    qreal wheelRemainder = 0;
-    QTimer momentumAnimation;
+    bool smoothScrolling = false;
+    int lastTouchPosition = 0;
+    QVariantAnimation momentumAnimation;
     bool steppingRows = false;
-    ScrollMomentum::Time momentumStart = 0;
-    ScrollMomentum::Time lastMomentumFrame = 0;
     ScrollMomentum momentum;
     ScrollMomentum::Time lastPixelTime = 0;
     ScrollMomentum::Time requestStarted = 0;

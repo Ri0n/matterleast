@@ -1,4 +1,6 @@
 #include <QtTest>
+#include <QApplication>
+#include <QScopeGuard>
 
 #include <algorithm>
 #include <functional>
@@ -6,6 +8,7 @@
 
 #include <QEvent>
 #include <QScrollBar>
+#include <QScroller>
 #include <QKeyEvent>
 #include <QWheelEvent>
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
@@ -266,8 +269,7 @@ private slots:
     void wheelNotchNormalizesMouseAndTouchpad()
     {
         struct AcceleratedList : TestLongListWidget {
-            int wheelStepMultiplier() const override { return 3; }
-            bool normalizeWheelNotches() const override { return true; }
+            bool animateWheelSteps() const override { return true; }
         } list;
         list.setSmoothScrollingEnabled(false);
         QFont font = list.font();
@@ -282,7 +284,10 @@ private slots:
         settleEvents(16);
 
         QScrollBar* bar = list.verticalScrollBar();
-        const int expected = 3 * std::max(24, list.defaultItemHeight() / 2);
+        const int originalLines = QApplication::wheelScrollLines();
+        const auto restore = qScopeGuard([originalLines] { QApplication::setWheelScrollLines(originalLines); });
+        QApplication::setWheelScrollLines(5);
+        const int expected = 5 * std::max(24, list.defaultItemHeight() / 2);
         QVERIFY(expected > 0);
         const auto wheel = [&list](QPoint pixelDelta, QPoint angleDelta, Qt::ScrollPhase phase) {
             QWheelEvent event(QPointF(5, 5), QPointF(list.viewport()->mapToGlobal(QPoint(5, 5))),
@@ -291,10 +296,13 @@ private slots:
             QVERIFY(event.isAccepted());
         };
 
-        // Classic notched wheel.
+        // The list publishes only the applied position, never the tentative Qt target.
+        QSignalSpy changes(bar, &QScrollBar::valueChanged);
         int before = bar->value();
         wheel(QPoint(), QPoint(0, -120), Qt::NoScrollPhase);
         QCOMPARE(bar->value() - before, expected);
+
+        QCOMPARE(changes.size(), 1);
 
         // High-resolution wheel: three partial events add up to one notch.
         before = bar->value();
@@ -308,16 +316,34 @@ private slots:
         wheel(QPoint(0, -15), QPoint(0, -120), Qt::NoScrollPhase);
         QVERIFY(std::abs(bar->value() - before - expected) <= 1);
 
+        // Live settings and Qt's one-page cap must also apply without recreating the list.
+        QApplication::setWheelScrollLines(1);
+        before = bar->value();
+        wheel(QPoint(), QPoint(0, -120), Qt::NoScrollPhase);
+        QCOMPARE(bar->value() - before, expected / 5);
+        before = bar->value();
+        wheel(QPoint(), QPoint(0, -2400), Qt::NoScrollPhase);
+        QCOMPARE(bar->value() - before, bar->pageStep());
+
         // Touchpad gestures keep their precise 1:1 pixel deltas.
         before = bar->value();
         wheel(QPoint(0, -7), QPoint(0, -56), Qt::ScrollUpdate);
         QCOMPARE(bar->value() - before, 7);
+
+        list.setSmoothScrollingEnabled(true);
+        list.scrollToEnd();
+        settleEvents();
+        QSignalSpy steps(&list, &Mattermost::LongListWidget::userScrollStep);
+        wheel(QPoint(), QPoint(0, -120), Qt::NoScrollPhase);
+        QCOMPARE(bar->value(), bar->maximum());
+        QCOMPARE(steps.size(), 1);
+        QCOMPARE(steps.first().first().toInt(), 1);
     }
 
     void acceleratedWheelAccumulatesAndStopsOnNavigation()
     {
         struct AcceleratedList : TestLongListWidget {
-            int wheelStepMultiplier() const override { return 3; }
+            bool animateWheelSteps() const override { return true; }
         } list;
         list.resize(460, 320);
         list.setDefaultItemHeight(80);
@@ -398,10 +424,33 @@ private slots:
         QCOMPARE(list.itemWidget(52)->y(), y + 30);
     }
 
+    void touchFlickStopsOnNavigation()
+    {
+        TestLongListWidget list;
+        list.resize(460, 320);
+        list.setDefaultItemHeight(80);
+        list.setItemCount(100);
+        list.setRangeAvailable(0, 99);
+        list.show();
+        list.scrollToEnd();
+        settleEvents();
+        auto* bar = list.verticalScrollBar();
+        auto* scroller = QScroller::scroller(list.viewport());
+        const int bottom = bar->value();
+        scroller->handleInput(QScroller::InputPress, QPointF(100, 30), 100);
+        scroller->handleInput(QScroller::InputMove, QPointF(100, 80), 130);
+        scroller->handleInput(QScroller::InputMove, QPointF(100, 150), 160);
+        scroller->handleInput(QScroller::InputRelease, QPointF(100, 200), 180);
+        QTRY_VERIFY(bar->value() < bottom);
+        list.scrollToEnd();
+        QCOMPARE(scroller->state(), QScroller::Inactive);
+        QCOMPARE(bar->value(), bar->maximum());
+    }
+
     void pageKeysShareWheelMomentum()
     {
         struct AcceleratedList : TestLongListWidget {
-            int wheelStepMultiplier() const override { return 3; }
+            bool animateWheelSteps() const override { return true; }
         } list;
         list.resize(460, 320);
         list.setDefaultItemHeight(80);

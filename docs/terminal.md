@@ -70,8 +70,10 @@ that exceeds the post limit is imported as a text attachment. Typing and
 author lookup use the current account. No avatars or media previews are
 required for author names.
 
-The wheel moves three terminal rows per notch. Page keys and keyboard
-movement use the same short deceleration curve. Set
+The wheel moves three terminal rows per notch. While the wheel turns, the
+timeline accumulates pending travel from the last animation frame without
+restarting the frame timer. Page keys and keyboard movement use the same
+short deceleration curve. Set
 `MATTERLEAST_NO_MOUSE=1` to leave the mouse to the terminal. Use
 `--no-color` or `NO_COLOR=1` for monochrome, `--language ru` or
 `--language en` to override the system language, and `--diagnostics`

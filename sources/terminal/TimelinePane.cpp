@@ -489,10 +489,13 @@ void TimelinePane::stopMotion()
 
 void TimelinePane::advanceMotion()
 {
-    const auto progress = double(elapsed.elapsed()) / ScrollMomentum::DurationMs;
-    const auto step = momentum.advance(progress);
+    const auto now = ScrollMomentum::nowMs();
+    const auto frameMs = std::max<ScrollMomentum::Time>(1, now - lastFrame);
+    lastFrame = now;
+    const auto progress = double(now - motionStart) / ScrollMomentum::DurationMs;
+    const auto step = momentum.advance(progress, now);
     if (step) {
-        model.updateMotion(step * 1000.0 / animation.interval(), 0);
+        model.updateMotion(step * 1000.0 / frameMs, 0);
         model.setViewport(model.viewportOffset() + step, viewport.height(), viewport.width());
     }
     if (progress >= 1) {
@@ -571,8 +574,13 @@ void TimelinePane::scroll(Terminal::Key key)
     const int low = -int(qMin<qreal>(height * 3, model.viewportOffset()));
     const int high = int(qBound<qreal>(0, model.extent() - height - model.viewportOffset(), height * 3));
     if (!momentum.impulse(delta, low, high)) return stopMotion();
-    elapsed.restart();
-    animation.start();
+    // Rebase pending travel at the last frame. Restarting the timer or
+    // measuring from the newest notch can starve a continuous wheel stream.
+    if (!animation.isActive()) {
+        lastFrame = ScrollMomentum::nowMs();
+        animation.start();
+    }
+    motionStart = lastFrame;
 }
 
 } // namespace Mattermost
