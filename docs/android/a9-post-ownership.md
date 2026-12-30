@@ -27,3 +27,20 @@ PostWidget now uses the same owning lease for canonical and snapshot bodies. The
 Logical row removal now retires model/session observers before DeferredDelete, including collection rows; body ownership is retained until physical destruction. Reaction chips and thread summaries ignore callbacks after retirement. Thread summaries resolve roots and participants by ID through a guarded channel, instead of holding a raw root reference. FollowingNavigation and the reverse history iteration were migrated to the owning container. CI pending.
 
 Residency state and recovery callbacks now carry weak allocation identity, not merely channel/post IDs. A stale lease or in-flight response cannot release, validate, or remove accounting for a new incarnation. Added a headless production Account/Storage/PostRepository regression covering channel destruction, same-ID replacement, two consumers, final release, and eviction. Memory budget remains an accounting estimate, not a process RSS limit; externally held bodies can temporarily survive channel removal.
+
+## Repeatable lifetime audit (#819)
+
+Run **Post lifetime audit** manually or on changes to its own workflow. Native
+and ASan/UBSan builds run the same focused Qt tests with leak detection enabled
+in the instrumented process. Each executable has a separate timeout and failure
+status. The workflow records the tested revision, Qt and compiler in the log.
+
+For a local Linux build run
+`QT_QPA_PLATFORM=offscreen MATTERLEAST_PROFILE_POSTS=1 build/tests/post-author-grouping-test repeatedHistoryAndCollectionRelease`.
+The normal regression uses two small cycles. The audit repeats 12 cycles with
+2,048 canonical bodies including 64 replies, one thread source, one independent
+pinned snapshot and a real collection row. Each cycle reuses the same IDs.
+POST_MEMORY samples report live tracked objects and process RSS in KiB.
+Check expiry before dropping weak observers, then measure released RSS after
+dropping them, since make_shared can retain storage until the final weak
+observer is gone. Compare warmed native cycles separately from ASan quarantine.
