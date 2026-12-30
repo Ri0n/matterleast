@@ -32,7 +32,7 @@ libraries and registry plugins. The client only suggests optional plugins, so up
 without the plugin never installs Calls automatically.
 PR CI builds both the verified v3.2 archive (without AD) and the checked-out
 PR merge commit (AD required) on each LTS runner. The latter uses a synthetic
-version and never uploads a source artifact. Both paths rebuild from the
+version (3.1.999) above the SDK package split and below v3.2. It never uploads a source artifact. Both paths rebuild from the
 generated .dsc and check installed packages, loader dependencies, the SDK
 and GUI startup. Only release archives are eligible for signing.
 

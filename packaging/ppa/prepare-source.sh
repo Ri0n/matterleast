@@ -33,7 +33,8 @@ if [[ "$tag" == pr ]]; then
   [[ "${GITHUB_EVENT_NAME:-}" == pull_request && -n "$commit" ]]
   actual=$(git rev-parse HEAD)
   [[ "$actual" == "$commit" ]]
-  version=0.0.1
+  # The SDK package breaks pre-3.1 clients. Keep this CI version below v3.2.
+  version=3.1.999
   orig="matterleast_${version}.orig.tar.gz"
   mkdir "$work/snapshot"
   git archive "$actual" | tar -xf - -C "$work/snapshot"
