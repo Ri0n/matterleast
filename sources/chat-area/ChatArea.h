@@ -60,6 +60,7 @@ namespace Mattermost {
 
 class ChatLogWidget;
 class AbstractPostSource;
+class BookmarkBar;
 class Account;
 class AppNavigationService;
 class EmojiRegistry;
@@ -274,6 +275,7 @@ private:
     QShortcut* detachedFind_ = nullptr;
     QShortcut* detachedAttach_ = nullptr;
     QShortcut* detachedHelp_ = nullptr;
+    BookmarkBar* bookmarks_ = nullptr;
     QToolButton* chatActionsButton = nullptr;
     QToolButton* chatCallButton = nullptr;
     QMenu* chatActionsMenu = nullptr;

@@ -84,6 +84,8 @@ public:
     using TokenCallback = std::function<void(TokenResult, const QString&)>;
     void createPersonalAccessToken(const QString& description, TokenCallback callback);
 
+    bool bookmarksUnsupported() const { return _bookmarksUnsupported; }
+    void markBookmarksUnsupported() { _bookmarksUnsupported = true; }
     bool loggedIn() const { return isLoggedIn; }
     // Start the authenticated account's data projections once, independently
     // of whether a window or View has been attached.
@@ -269,12 +271,13 @@ public:
 	void sendPostAction (const BackendPost& post, const QString& action, const QString& teamContextId = {},
                          StatusUpdateResult callback = {}, const QString& requestContext = {});
 
-	//upload a file, to be added to a post (/files)
+    enum class UploadTarget { Post, Bookmark };
 	void uploadFile(
 	    BackendChannel& channel,
 	    const QString& filePath,
 	    std::function<void(QString, QString)> responseHandler,
-	    HTTPConnector::UploadProgressHandler progressHandler = {});
+	    HTTPConnector::UploadProgressHandler progressHandler = {},
+        UploadTarget target = UploadTarget::Post, const QByteArray& contents = {});
 
 	//create a team channel (/channels)
 	void createChannel(BackendTeam& team,
@@ -482,6 +485,7 @@ signals:
     void realtimeGapCatalogRecovered();
     /** Socket reconnection warrants bounded recovery for materialized thread timelines. */
     void onRealtimeRecovered();
+    void channelBookmarksChanged(const QString& channelId);
     void onWebSocketDisconnect ();
     void sessionEnding();
     void callsSupportChanged();
@@ -581,6 +585,7 @@ private:
     quint64 _callsProbeGeneration = 0;
     bool _accessTokensEnabled = false;
     bool _hasTokenRole = false;
+    bool _bookmarksUnsupported = false;
     bool _sessionEndingNotified = false;
     uint64_t						lastStartTime;
     QAtomicInteger<unsigned>				avatarsLoaded;

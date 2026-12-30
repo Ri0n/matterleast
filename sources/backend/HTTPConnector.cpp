@@ -368,6 +368,11 @@ void HTTPConnector::post(QNetworkRequest& request,
     });
 }
 
+void HTTPConnector::patch(QNetworkRequest& request, const QJsonObject& data, HttpResponseCallback handler)
+{
+    enqueue(PendingRequest{Method::Patch, request, QByteArrayCreator(data), true, std::move(handler), {}, {}});
+}
+
 void HTTPConnector::put (QNetworkRequest& request, const QByteArrayCreator& data, HttpResponseCallback responseHandler)
 {
 	if (request.priority() != QNetworkRequest::LowPriority) {
@@ -544,7 +549,10 @@ void HTTPConnector::startRequest(PendingRequest request)
             reply = qnetworkManager->post(request.request, request.data);
         }
 		break;
-	case Method::Put:
+	case Method::Patch:
+        reply = qnetworkManager->sendCustomRequest(request.request, QByteArrayLiteral("PATCH"), request.data);
+        break;
+    case Method::Put:
 		reply = qnetworkManager->put(request.request, request.data);
 		break;
 	case Method::Delete:

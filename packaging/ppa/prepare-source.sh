@@ -82,21 +82,39 @@ if [[ -f "$calls_cmake" ]] && grep -q 'FetchContent_Declare(matterleast_screen_c
   licenses+=(psimedia/COPYING)
 fi
 cp -a "$recipe" "$src/debian"
-# Calls requires system GStreamer >= 1.24; Jammy has 1.20. Repackaging
-# older releases without the optional target still produces two packages.
+# Older release archives may lack one or both optional providers.
+ad=OFF
+ad_available=false
+suggests=
+if [[ -f "$src/plugins/ad-openldap/CMakeLists.txt" ]] && grep -q 'option(MATTERLEAST_BUILD_AD_OPENLDAP' "$src/CMakeLists.txt"; then
+  ad=ON
+  ad_available=true
+  qt_build+=', libldap-dev (>= 2.5), libkrb5-dev, libsasl2-dev'
+  suggests='Suggests: matterleast-ad-openldap'
+else
+  sed -i '/^Package: matterleast-ad-openldap$/,/^$/d' "$src/debian/control"
+  rm "$src/debian/matterleast-ad-openldap.install"
+fi
+# Jammy ships GStreamer 1.20, below the minimum required for Calls.
 calls=OFF
 calls_available=false
 if [[ "$series" != jammy && -f "$calls_cmake" ]] && grep -q 'option(MATTERLEAST_BUILD_CALLS_GSTREAMER' "$src/CMakeLists.txt"; then
   calls=ON
   calls_available=true
   qt_build+=', libgstreamer1.0-dev (>= 1.24), libgstreamer-plugins-base1.0-dev (>= 1.24), libgstreamer-plugins-bad1.0-dev (>= 1.24), libx11-dev, libxrandr-dev'
-  sed -i 's/@CALLS_SUGGESTS@/Suggests: matterleast-calls-gstreamer/' "$src/debian/control"
+  if [[ -n "$suggests" ]]; then suggests+=', '; else suggests='Suggests: '; fi
+  suggests+=matterleast-calls-gstreamer
   if [[ -n "$screen_capture" ]]; then
     capture_configure='-DFETCHCONTENT_SOURCE_DIR_MATTERLEAST_SCREEN_CAPTURE=$(CURDIR)/psimedia'
   fi
 else
-  sed -i -e '/^@CALLS_SUGGESTS@$/d' -e '/^Package: matterleast-calls-gstreamer$/,$d' "$src/debian/control"
+  sed -i '/^Package: matterleast-calls-gstreamer$/,$d' "$src/debian/control"
   rm "$src/debian/matterleast-calls-gstreamer.install"
+fi
+if [[ -n "$suggests" ]]; then
+  sed -i "s/@PLUGIN_SUGGESTS@/$suggests/" "$src/debian/control"
+else
+  sed -i '/^@PLUGIN_SUGGESTS@$/d' "$src/debian/control"
 fi
 # The recipe is current, but the immutable published source may predate
 # translation support. Match the source capability, not the recipe revision.
@@ -106,7 +124,7 @@ else
   sed -i '\|^usr/share/locale/\*/LC_MESSAGES/matterleast\.qm$|d' "$src/debian/matterleast.install"
 fi
 sed -i -e "s/@QT_BUILD@/$qt_build/" -e "s/@QT_RUNTIME@/$qt_runtime/" -e "s/@QT_RECOMMENDS@/$qt_recommends/" -e "s/@QT_SDK@/$sdk/" "$src/debian/control"
-sed -i -e "s/@QT6@/$qt6/" -e "s/@QT_MAJOR@/$major/" -e "s/@CALLS@/$calls/" \
+sed -i -e "s/@QT6@/$qt6/" -e "s/@QT_MAJOR@/$major/" -e "s/@AD@/$ad/" -e "s/@CALLS@/$calls/" \
   -e "s|@CAPTURE_CONFIGURE@|$capture_configure|" "$src/debian/rules"
 chmod +x "$src/debian/rules"
 for license in "${licenses[@]}"; do
@@ -131,5 +149,5 @@ if [[ -n "$screen_capture" ]]; then
   test -f "$work/extracted/psimedia/gstprovider/gstscreencapturecontext.cpp"
 fi
 test "$(dpkg-parsechangelog -l "$work/extracted/debian/changelog" -S Version)" = "$debversion"
-jq -n --arg tag "$tag" --arg commit "$actual" --arg series "$series" --arg version "$debversion" --arg qite "$qite" --arg screen_capture "$screen_capture" --argjson calls "$calls_available" --arg changes "matterleast_${debversion}_source.changes" '{tag:$tag,commit:$commit,series:$series,version:$version,qite:$qite,screen_capture:$screen_capture,calls:$calls,changes:$changes}' > "$out/manifest.json"
+jq -n --arg tag "$tag" --arg commit "$actual" --arg series "$series" --arg version "$debversion" --arg qite "$qite" --arg screen_capture "$screen_capture" --argjson ad "$ad_available" --argjson calls "$calls_available" --arg changes "matterleast_${debversion}_source.changes" '{tag:$tag,commit:$commit,series:$series,version:$version,qite:$qite,screen_capture:$screen_capture,ad:$ad,calls:$calls,changes:$changes}' > "$out/manifest.json"
 (cd "$out" && sha256sum *.tar.* *.dsc *.changes *.buildinfo manifest.json > SHA256SUMS.txt)

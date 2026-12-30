@@ -2064,7 +2064,7 @@ void Backend::uploadFile(
     BackendChannel& channel,
     const QString& filePath,
     std::function<void(QString, QString)> responseHandler,
-    HTTPConnector::UploadProgressHandler progressHandler)
+    HTTPConnector::UploadProgressHandler progressHandler, UploadTarget target, const QByteArray& contents)
 {
     const QFileInfo fileInfo(filePath);
     auto multipart =
@@ -2088,8 +2088,8 @@ void Backend::uploadFile(
 
     // Mattermost's streaming multipart parser expects metadata first and the
     // file part last. This is also the order used by the official web client.
-    auto* file = new QFile(filePath, multipart.data());
-    if (!file->open(QIODevice::ReadOnly)) {
+    auto* file = contents.isNull() ? new QFile(filePath, multipart.data()) : nullptr;
+    if (file && !file->open(QIODevice::ReadOnly)) {
         const QString error = file->errorString();
         qWarning() << "Cannot open attachment" << filePath << ':' << error;
         if (responseHandler) {
@@ -2098,7 +2098,8 @@ void Backend::uploadFile(
         return;
     }
 
-    const QString limitError = storage.attachmentLimits().error(file->size());
+    const qint64 size = file ? file->size() : contents.size();
+    const QString limitError = storage.attachmentLimits().error(size);
     if (!limitError.isEmpty()) {
         if (responseHandler)
             responseHandler(QString(), limitError);
@@ -2121,10 +2122,12 @@ void Backend::uploadFile(
     if (!mimeType.isEmpty()) {
         filePart.setHeader(QNetworkRequest::ContentTypeHeader, mimeType);
     }
-    filePart.setBodyDevice(file);
+    if (file) filePart.setBodyDevice(file);
+    else filePart.setBody(contents);
     multipart->append(filePart);
 
-    NetworkRequest request(_networkSession, QStringLiteral("files"));
+    NetworkRequest request(_networkSession, target == UploadTarget::Bookmark
+        ? QStringLiteral("files?bookmark=true") : QStringLiteral("files"));
     request.setRawHeader("Accept", "application/json");
 
     const QString connectionId = webSocketConnector.connectionId();
@@ -2136,7 +2139,7 @@ void Backend::uploadFile(
         << "UPLOAD_PREPARE clientId=" << clientId
         << " channel=" << channel.id
         << " file=" << fileInfo.fileName()
-        << " bytes=" << fileInfo.size()
+        << " bytes=" << size
         << " mime=" << mimeType
         << " endpoint=files"
         << " hasSessionCookie=" << !request.rawHeader("Cookie").isEmpty()

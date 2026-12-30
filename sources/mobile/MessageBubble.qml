@@ -19,27 +19,11 @@ Item {
     property var media: []
     property string postId: ""
     property string channelId: ""
-    readonly property var mentionGroups: emojiController
-        ? emojiController.mentionGroups(channelId, emojiController.mentionRevision) : ({})
-    readonly property string mentionTeam: emojiController ? emojiController.mentionTeamName(channelId) : ""
-    property int mentionNameRevision: 0
-    Connections {
-        target: root.emojiController
-        function onMentionProfileChanged(username) {
-            if (root.markdownProjection && root.markdownProjection.userMentions
-                    && root.markdownProjection.userMentions.indexOf(username) !== -1)
-                ++root.mentionNameRevision
-        }
-    }
+    readonly property var mentionGroups: markdownBody.mentionGroups
+    readonly property var markdownProjection: markdownBody.markdownProjection
     readonly property bool imagePreviewsVisible: MobileTheme.automaticImagePreviews
     // The timeline can receive new delegates while parked or in the background.
     property bool previewLoadingEnabled: visible && Qt.application.state === Qt.ApplicationActive
-    readonly property var markdownProjection: MobileMarkdown.project(callAction.length > 0 ? "" : message, media, body.font,
-        MobileTheme.primaryText, MobileTheme.senderText, mentionGroups, mentionTeam,
-        emojiController ? emojiController.markdownEmojiRegistry : null,
-        emojiController ? emojiController.emojiRevision : 0,
-        emojiController ? emojiController.markdownMentionAccount : null,
-        mentionNameRevision)
     readonly property var galleryMedia: markdownProjection.remaining.map(function(index) { return media[index] })
     property var attachments: []
     property var uploadLabels: ({})
@@ -89,7 +73,7 @@ Item {
     // timeline explicitly opts into tap-menu / hold-selection.
     property bool selectionEnabled: false
     property bool selectingText: false
-    readonly property var selectionEditor: selectionLoader.item ? selectionLoader.item.editor : null
+    readonly property var selectionEditor: markdownBody.selectionEditor
     property bool selectionMode: false
     property bool selected: false
     signal selectionRequested()
@@ -267,62 +251,6 @@ Item {
     }
     readonly property real timestampWidth: Math.ceil(timestampMetrics.advanceWidth)
         + (root.receipt > 0 ? footer.receiptWidth + 4 : 0)
-    component MarkdownPart: Loader {
-        id: part
-        required property var modelData
-        width: parent.width
-        sourceComponent: modelData.mediaIndex >= 0 ? inlineTile : modelData.externalUrl ? externalTile : richPart
-        Component {
-            id: richPart
-            AnimatedRichText {
-                html: String(part.modelData.html || "")
-                animations: root.markdownProjection.animations
-                font: body.font
-                color: MobileTheme.primaryText
-                onLinkActivated: function(link) { root.activateLink(link) }
-            }
-        }
-        Component {
-            id: externalTile
-            Column {
-                width: part.width
-                MobileAttachmentImage {
-                    id: externalImage
-                    width: parent.width
-                    height: ready ? Math.min(480, width * imageSize.height / Math.max(1, imageSize.width)) : 0
-                    visible: ready
-                    service: root.attachmentService
-                    previewLoadingEnabled: root.previewLoadingEnabled
-                    externalUrl: root.imagePreviewsVisible ? String(part.modelData.externalUrl) : ""
-                    TapHandler {
-                        enabled: !root.selectionMode
-                        onTapped: root.activateLink(String(part.modelData.externalUrl))
-                    }
-                }
-                Button {
-                    width: parent.width
-                    visible: !externalImage.ready
-                    text: String(part.modelData.label || qsTr("Image"))
-                    enabled: !root.selectionMode
-                    onClicked: root.activateLink(String(part.modelData.externalUrl))
-                }
-            }
-        }
-        Component {
-            id: inlineTile
-            MessageImageGrid {
-                media: [root.media[part.modelData.mediaIndex]]
-                uploadLabels: root.uploadLabels
-                uploadProgress: root.uploadProgress
-                service: root.attachmentService
-                imagePreviewsVisible: root.imagePreviewsVisible
-                previewLoadingEnabled: root.previewLoadingEnabled
-                onMediaActivated: root.mediaActivated(part.modelData.mediaIndex)
-                onFileRequested: function(file) { root.fileActivated(file) }
-            }
-        }
-    }
-
     Rectangle {
         id: bubble
         objectName: "messageBubbleSurface"
@@ -479,7 +407,7 @@ Item {
                     visible: root.edited
                     enabled: false
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Math.max(12, Math.round(body.font.pixelSize * 0.85))
+                    width: Math.max(12, Math.round(MobileTheme.chatFont.pixelSize * 0.85))
                     height: width
                     padding: 0
                     focusPolicy: Qt.NoFocus
@@ -506,7 +434,7 @@ Item {
                     readonly property string description: root.priority === "urgent"
                         ? qsTr("Urgent") : qsTr("Important")
                     font.bold: true
-                    font.pixelSize: Math.max(11, body.font.pixelSize - 2)
+                    font.pixelSize: Math.max(11, MobileTheme.chatFont.pixelSize - 2)
                     background: null
                     contentItem: Text {
                         id: priorityGlyph
@@ -544,54 +472,23 @@ Item {
                     onActivated: root.referenceActivated(String(root.quote.id))
                 }
             }
-            AnimatedRichText {
-                id: body
-                objectName: "messageBody"
-                font: MobileTheme.chatFont
-                visible: !root.selectingText && root.callAction.length === 0 && root.message.length > 0 && root.markdownProjection.parts.length === 0
+            MessageMarkdownBody {
+                id: markdownBody
                 width: parent.width
-                html: root.markdownProjection.html
-                animations: root.markdownProjection.animations
-                color: MobileTheme.primaryText
-                clip: true
-                onLinkActivated: function(link) { root.activateLink(link) }
-            }
-            Loader {
-                id: selectionLoader
-                active: root.selectingText
-                visible: active
-                width: parent.width
-                height: item ? item.implicitHeight : 0
-                z: 2
-                sourceComponent: InlineTextSelection {
-                    html: root.markdownProjection.html || root.markdownProjection.selectionHtml || ""
-                    textFont: body.font
-                }
-            }
-            Repeater {
-                model: root.selectingText ? [] : root.markdownProjection.parts
-                delegate: Loader {
-                    id: projectedPart
-                    required property var modelData
-                    width: content.width
-                    sourceComponent: modelData.quoteParts === undefined ? ordinaryPart : quotePart
-
-                    Component {
-                        id: ordinaryPart
-                        MarkdownPart { modelData: projectedPart.modelData }
-                    }
-                    Component {
-                        id: quotePart
-                        MessageInsetCard {
-                            objectName: "markdownQuoteCard"
-                            accent: MobileTheme.secondaryText
-                            Repeater {
-                                model: projectedPart.modelData.quoteParts
-                                delegate: MarkdownPart {}
-                            }
-                        }
-                    }
-                }
+                message: root.callAction.length > 0 ? "" : root.message
+                channelId: root.channelId
+                emojiController: root.emojiController
+                media: root.media
+                attachmentService: root.attachmentService
+                uploadLabels: root.uploadLabels
+                uploadProgress: root.uploadProgress
+                imagePreviewsVisible: root.imagePreviewsVisible
+                previewLoadingEnabled: root.previewLoadingEnabled
+                selectionMode: root.selectionMode
+                selectingText: root.selectingText
+                onActivateLink: link => root.activateLink(link)
+                onMediaActivated: index => root.mediaActivated(index)
+                onFileActivated: file => root.fileActivated(file)
             }
             Repeater {
                 model: root.previews
@@ -1061,7 +958,7 @@ Item {
                     ToolTip.visible: root.receipt > 0 && (hovered || pressed)
                     ToolTip.text: receiptDescription
                     ToolTip.delay: 400
-                    font.pixelSize: Math.max(10, body.font.pixelSize * 0.8)
+                    font.pixelSize: Math.max(10, MobileTheme.chatFont.pixelSize * 0.8)
                     background: Rectangle { color: "transparent" }
                     contentItem: RowLayout {
                         spacing: 4

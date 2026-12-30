@@ -157,6 +157,7 @@ private:
         }
 
         quickContent_.clear();
+        activeNames_.clear();
         activeSlot_.clear();
         activePost_.clear();
         activeHeart_.clear();
@@ -238,7 +239,7 @@ private:
         }
 
         if (activePost_ == &post && activeHeart_ == &heart
-            && quickContent_) {
+            && quickContent_ && activeNames_ == quickNames) {
             animateSlot(true);
             return;
         }
@@ -257,6 +258,7 @@ private:
 
         auto* content = new QWidget(activeSlot_.data());
         quickContent_ = content;
+        activeNames_ = quickNames;
         content->setObjectName(QStringLiteral("reactionQuickBarInline"));
         content->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
 
@@ -311,6 +313,7 @@ private:
     QTimer hideTimer_;
     QPointer<QWidget> activeSlot_;
     QPointer<QWidget> quickContent_;
+    QStringList activeNames_;
     QPointer<PostWidget> activePost_;
     QPointer<QPushButton> activeHeart_;
     QPointer<QPropertyAnimation> animation_;

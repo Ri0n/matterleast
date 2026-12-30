@@ -7,17 +7,20 @@
 
 namespace Mattermost {
 
+class EmojiRegistry;
+
 class ReactionUsageTracker
 {
 public:
     static ReactionUsageTracker& instance(const QString& server);
 
+    void recordMessage(const QString& text, const EmojiRegistry& registry);
     void recordUse(const QString& emojiName);
     QVector<ReactionUsageEntry> ranking() const;
     QStringList topNames(int limit = -1) const;
 
 private:
-    explicit ReactionUsageTracker(const QString& server);
+    ReactionUsageTracker(const QString& key, const QStringList& aliases);
     void save() const;
 
     QString settingsKey_;

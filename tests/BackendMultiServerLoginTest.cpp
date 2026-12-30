@@ -27,6 +27,7 @@
 
 #include "AvatarTestData.h"
 #include "FakeMattermostServer.h"
+#include "backend/ChannelBookmarks.h"
 #include "graphics/AvatarImage.h"
 #include "graphics/AvatarService.h"
 #include "backend/Backend.h"
@@ -67,6 +68,14 @@
 #include "chat-area/ChannelPostSource.h"
 #include "chat-area/ThreadPostSource.h"
 #include "chat-area/ChatArea.h"
+#include "chat-area/BookmarkBar.h"
+#include "chat-area/ChannelHeaderTextLabel.h"
+#include "chat-area/post/MessageContentWidget.h"
+#include <QLayout>
+#include <QPlainTextEdit>
+#include <QTextBrowser>
+#include <QTabWidget>
+#include <QToolButton>
 #include "chat-area/OutboxPostSource.h"
 #include "chat-area/post/PostPermalinkService.h"
 #include "chat-area/QuotedReplyFormat.h"
@@ -111,6 +120,229 @@ private slots:
     void init()
     {
         SessionTokenStore::useInMemoryBackendForTests();
+    }
+
+#if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
+    void bookmarkPreviewUsesMessageCodeBlocks()
+    {
+        FakeMattermostServer server("user-a");
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("account-a"));
+        fixture.backend.networkSession().setHost(server.origin());
+        const QString channel(26, 'a');
+        server.pageText = "**Title** ~channel-a\n\n```cpp\nint value = 42;\n```";
+        server.channelBookmarkRows = {QJsonObject{
+            {"id", QString(26, 'b')}, {"channel_id", channel}, {"type", "file"},
+            {"file_id", QString(26, 'c')}, {"display_name", "Page A"},
+            {"file", QJsonObject{{"name", "page.md"}, {"size", int(server.pageText.size())}}}}};
+        QWidget host;
+        ChannelHeaderTextLabel header(&host);
+        header.setLinkTeamName("team-a");
+        BookmarkBar bar(fixture.account, header, &host);
+        bar.resize(640, 40);
+        bar.bind(&fixture.backend, channel);
+        host.show();
+        QTRY_VERIFY(bar.isVisible());
+        QToolButton* button = nullptr;
+        for (auto* item : bar.findChildren<QToolButton*>())
+            if (item->accessibleName() == "Page A") button = item;
+        QVERIFY(button);
+        button->click();
+        QTRY_VERIFY(host.findChild<MessageContentWidget*>("bookmarkPagePreview"));
+        auto* preview = host.findChild<MessageContentWidget*>("bookmarkPagePreview");
+        auto* code = preview->findChild<QPlainTextEdit*>("messageCodeBlock");
+        QVERIFY(code);
+        QCOMPARE(code->toPlainText(), QString("int value = 42;"));
+        QVERIFY(code->findChild<QToolButton*>("codeBlockCopy"));
+        auto* prose = preview->findChild<QTextBrowser*>("messageRichText");
+        QVERIFY(prose && !prose->openLinks() && !prose->openExternalLinks());
+        QTRY_VERIFY(prose->isVisible() && code->isVisible());
+        QTRY_VERIFY(code->y() - prose->geometry().bottom() - 1 <= preview->layout()->spacing());
+        QCOMPARE(prose->document()->blockCount(), 1);
+        auto ref = prose->document()->find("~channel-a");
+        QVERIFY(!ref.isNull());
+        ref.setPosition(ref.selectionStart() + 2);
+        QCOMPARE(ref.charFormat().anchorHref(), QString("/team-a/channels/channel-a"));
+        auto* tabs = host.findChild<QTabWidget*>();
+        QVERIFY(tabs);
+        QCOMPARE(tabs->currentIndex(), 0);
+        tabs->setCurrentIndex(1);
+        auto* source = qobject_cast<QPlainTextEdit*>(tabs->currentWidget());
+        QVERIFY(source);
+        source->setPlainText("Local draft");
+        QPointer<QDialog> first = host.findChild<QDialog*>();
+        QVERIFY(first);
+        first->reject();
+        QTRY_VERIFY(first.isNull());
+        button->click();
+        QTRY_VERIFY(host.findChild<QTabWidget*>());
+        tabs = host.findChild<QTabWidget*>();
+        QCOMPARE(tabs->currentIndex(), 0);
+        auto* draft = tabs->currentWidget()->findChild<QTextBrowser*>("messageRichText");
+        QVERIFY(draft);
+        QCOMPARE(draft->toPlainText(), QString("Local draft"));
+        bar.bind(nullptr, {});
+    }
+#endif
+
+    void markdownBookmarkPages()
+    {
+        QCOMPARE(BookmarkPage::merge("a\nb\nc", "A\nb\nc", "a\nb\nC"), QString("A\nb\nC"));
+        QCOMPARE(BookmarkPage::merge("a\nb", "x\na\nb", "a\nb\ny"), QString("x\na\nb\ny"));
+        QVERIFY(BookmarkPage::merge("a", "x", "y").contains("<<<<<<< LOCAL"));
+        FakeMattermostServer server("user-a");
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("account-a"));
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(server.origin());
+        const QString channel(26, 'a'), id(26, 'b'), replacement(26, 'c');
+        auto& storage = backend.getStorage();
+        QVERIFY(storage.addTeam(QJsonObject{{"id", "team-a"}, {"name", "team-a"}}));
+        QVERIFY(storage.addOwnChannel(QJsonObject{{"id", channel}, {"team_id", "team-a"},
+                                                  {"type", "O"}, {"name", "channel-a"}}));
+        ChannelBookmarks model;
+        auto* page = model.page();
+        QSignalSpy opened(page, &BookmarkPage::opened);
+        model.bind(&backend, channel);
+        model.setActive(true);
+        QTRY_VERIFY(model.available());
+        page->create();
+        QTRY_COMPARE(opened.size(), 1);
+        page->edit("Page A", "a\nb\nc");
+        page->close();
+        page->create();
+        QTRY_COMPARE(opened.size(), 2);
+        QCOMPARE(page->text(), QString("a\nb\nc"));
+        server.pageUploadId = QString(26, 'd');
+        QJsonObject row{{"channel_id", channel}, {"id", id}, {"type", "file"},
+                        {"display_name", "Page A"}, {"file_id", server.pageUploadId},
+                        {"file", QJsonObject{{"name", "page.MD"}, {"size", 5}}}};
+        server.pageResponse = row;
+        server.channelBookmarkRows = {row};
+        page->save();
+        QTRY_VERIFY(!page->busy());
+        QVERIFY(!page->dirty());
+        QCOMPARE(server.pageUploads.size(), 1);
+        QVERIFY(server.pageUploads.first().contains("a\nb\nc"));
+        QVERIFY(server.pageUploads.first().contains(".md"));
+        QTRY_COMPARE(model.rows().size(), 1);
+        page->close();
+        server.pageText = "a\nb\nc";
+        model.open(id);
+        QTRY_COMPARE(opened.size(), 3);
+        QCOMPARE(page->text(), QString("a\nb\nc"));
+        page->edit({}, "A\nb\nc");
+        row.insert("original_id", id);
+        row.insert("id", replacement);
+        row.insert("file_id", QString(26, 'e'));
+        server.channelBookmarkRows = {row};
+        server.pageText = "a\nb\nC";
+        page->save();
+        QTRY_VERIFY(!page->busy());
+        QCOMPARE(page->text(), QString("A\nb\nC"));
+        QCOMPARE(server.pageUploads.size(), 1);
+        server.pageUploadId = QString(26, 'f');
+        row.insert("file_id", server.pageUploadId);
+        server.pageResponse = QJsonObject{{"updated", row}};
+        page->save();
+        QTRY_VERIFY(!page->busy());
+        QVERIFY(!page->dirty());
+        QCOMPARE(server.pageUploads.size(), 2);
+        QVERIFY(!page->history().isEmpty());
+        const auto patch = server.bookmarkRequests.indexOf(
+            "PATCH /api/v4/channels/" + channel.toUtf8() + "/bookmarks/" + replacement.toUtf8() + " HTTP/1.1");
+        QVERIFY(patch >= 0);
+        const QJsonObject expected{{"file_id", server.pageUploadId}};
+        QCOMPARE(QJsonDocument::fromJson(server.bookmarkBodies.at(patch)).object(), expected);
+        page->edit({}, "X");
+        server.pageText = "Y";
+        row.insert("file_id", QString(26, 'g'));
+        server.channelBookmarkRows = {row};
+        page->save();
+        QTRY_VERIFY(!page->busy());
+        QVERIFY(page->text().contains("<<<<<<< LOCAL"));
+        page->save();
+        QVERIFY(!page->busy());
+        QCOMPARE(server.pageUploads.size(), 2);
+        page->discard();
+        QCOMPARE(page->text(), QString("Y"));
+        // The server no longer has our edit. Local history must still have it.
+        page->restore(1);
+        QCOMPARE(page->text(), QString("A\nb\nC"));
+        page->close();
+        model.bind(nullptr, {});
+        QVERIFY(page->text().isEmpty());
+    }
+
+    void sharedChannelBookmarks()
+    {
+        FakeMattermostServer server("user-a");
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("account-a"));
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(server.origin());
+        const QString channel(26, 'a'), id(26, 'b'), file(26, 'c');
+        ChannelBookmarks model;
+        QSignalSpy saved(&model, &ChannelBookmarks::saved);
+        QSignalSpy links(&model, &ChannelBookmarks::linkRequested);
+        QSignalSpy files(&model, &ChannelBookmarks::fileRequested);
+        QSignalSpy errors(&model, &ChannelBookmarks::failed);
+        model.bind(&backend, channel);
+        QVERIFY(server.bookmarkRequests.isEmpty());
+        model.setActive(true);
+        QTRY_VERIFY(model.available());
+        QVERIFY(model.rows().isEmpty());
+        model.save({}, "Invalid", "file:///example", {}, {});
+        QCOMPARE(errors.size(), 1);
+        QCOMPARE(server.bookmarkRequests.size(), 1);
+        const QJsonObject link{{"channel_id", channel}, {"id", id}, {"display_name", "Link A"},
+                               {"type", "link"}, {"sort_order", 1}, {"link_url", "https://a.invalid/"}};
+        server.channelBookmarkRows = QJsonArray{
+            link, link,
+            QJsonObject{{"channel_id", channel}, {"id", file}, {"type", "file"},
+                        {"sort_order", 0}, {"file_id", QString(26, 'd')}, {"display_name", "File A"}},
+            QJsonObject{{"channel_id", channel}, {"id", QString(26, 'e')}, {"type", "link"}, {"delete_at", 1}},
+            QJsonObject{{"channel_id", QString(26, 'f')}, {"id", QString(26, 'g')}, {"type", "link"}}};
+        model.save({}, "Link A", "https://a.invalid/", ":eyes:", {});
+        QTRY_COMPARE(model.rows().size(), 2);
+        QCOMPARE(model.rows().first().toMap().value("id").toString(), file);
+        QVERIFY(server.bookmarkRequests.at(1).startsWith("POST /api/v4/channels/" + channel.toUtf8() + "/bookmarks "));
+        QCOMPARE(QJsonDocument::fromJson(server.bookmarkBodies.at(1)).object().value("emoji").toString(), QString("eyes"));
+        model.open(id);
+        model.open(file);
+        QCOMPARE(links.size(), 1);
+        QCOMPARE(files.size(), 1);
+        model.save(id, "Link B", "https://b.invalid/", {}, {});
+        QTRY_COMPARE(saved.size(), 2);
+        QVERIFY(server.bookmarkRequests.at(3).startsWith("PATCH "));
+        QTRY_COMPARE(server.bookmarkRequests.size(), 5);
+        model.move(id, 0);
+        QTRY_COMPARE(saved.size(), 3);
+        QVERIFY(server.bookmarkRequests.at(5).contains("/sort_order "));
+        QCOMPARE(server.bookmarkBodies.at(5), QByteArray("0"));
+        QTRY_COMPARE(server.bookmarkRequests.size(), 7);
+        model.remove(id);
+        QTRY_COMPARE(saved.size(), 4);
+        QVERIFY(server.bookmarkRequests.at(7).startsWith("DELETE "));
+        QTRY_COMPARE(server.bookmarkRequests.size(), 9);
+        model.setActive(false);
+        server.channelBookmarkRows = QJsonArray{};
+        emit backend.channelBookmarksChanged(channel);
+        model.setActive(true);
+        QTRY_VERIFY(model.rows().isEmpty());
+        server.bookmarkStatus = "403 Forbidden";
+        emit backend.channelBookmarksChanged(channel);
+        QTRY_VERIFY(!model.available());
+        QVERIFY(!backend.bookmarksUnsupported());
+        server.bookmarkStatus = "501 Not Implemented";
+        model.bind(&backend, QString(26, 'z'));
+        QTRY_VERIFY(backend.bookmarksUnsupported());
+        const auto count = server.bookmarkRequests.size();
+        model.bind(&backend, channel);
+        QVERIFY(!model.available());
+        QCOMPARE(server.bookmarkRequests.size(), count);
+        model.bind(nullptr, {});
+        QVERIFY(!model.available());
     }
 
     void personalAccessTokenCreation_data()

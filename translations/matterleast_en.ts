@@ -3511,6 +3511,10 @@
         <source>Server user ID</source>
         <translation>Server user ID</translation>
     </message>
+    <message>
+        <source>Add bookmark…</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>MainWindow</name>
@@ -13262,6 +13266,10 @@ Failed to change plugin state.</source>
 <context>
     <name>WorkProfileEditor</name>
     <message>
+        <source>Looking up colleagues for @%1 on %2 requires a Kerberos ticket. You can use krb5-auth-dialog to obtain and renew it. Names change only on this device.</source>
+        <translation>Looking up colleagues for @%1 on %2 requires a Kerberos ticket. You can use krb5-auth-dialog to obtain and renew it. Names change only on this device.</translation>
+    </message>
+    <message>
         <source>Use your system sign-in to look up colleagues for @%1 on %2. Names change only on this device.</source>
         <translation>Use your system sign-in to look up colleagues for @%1 on %2. Names change only on this device.</translation>
     </message>
@@ -13348,6 +13356,341 @@ Failed to change plugin state.</source>
     <message>
         <source>Work profile</source>
         <translation>Work profile</translation>
+    </message>
+</context>
+<context>
+    <name>ChannelBookmarkDialog</name>
+    <message>
+        <source>Add bookmark</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Change file…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Channel bookmarks</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Choose file…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Delete…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Edit bookmark</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Optional emoji or :name:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove this bookmark for everyone in the channel?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Title</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Create page…</source>
+        <translation>Create page…</translation>
+    </message>
+</context>
+<context>
+    <name>Mattermost::BookmarkBar</name>
+    <message>
+        <source>Add bookmark</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add bookmark…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Channel bookmarks</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Choose file</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Choose file…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copy link</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Delete bookmark</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Delete…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Edit bookmark</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Edit…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Icon</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Link</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>More bookmarks</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Move left</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Move right</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Optional emoji or :name:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Or attach</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove this bookmark for everyone in the channel?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Save bookmark file</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Title</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Write in Markdown…</source>
+        <translation>Write in Markdown…</translation>
+    </message>
+    <message>
+        <source>Preview</source>
+        <translation>Preview</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <translation>Edit</translation>
+    </message>
+    <message>
+        <source>Discard draft</source>
+        <translation>Discard draft</translation>
+    </message>
+    <message>
+        <source>Export…</source>
+        <translation>Export…</translation>
+    </message>
+    <message>
+        <source>Create page</source>
+        <translation>Create page</translation>
+    </message>
+    <message>
+        <source>Local history</source>
+        <translation>Local history</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Save</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation>Refresh</translation>
+    </message>
+    <message>
+        <source>Discard your local changes?</source>
+        <translation>Discard your local changes?</translation>
+    </message>
+    <message>
+        <source>Export Markdown</source>
+        <translation>Export Markdown</translation>
+    </message>
+    <message>
+        <source>Create page…</source>
+        <translation>Create page…</translation>
+    </message>
+</context>
+<context>
+    <name>Mattermost::ChannelBookmarks</name>
+    <message>
+        <source>Cannot open the selected file.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not change channel bookmarks.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Enter a title of up to 64 characters.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Enter a valid HTTP, HTTPS or Mattermost link.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>File upload failed.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This bookmark is unavailable.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This bookmark no longer exists.</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>Mattermost::BookmarkPage</name>
+    <message>
+        <source>Draft kept in memory only.</source>
+        <translation>Draft kept in memory only.</translation>
+    </message>
+    <message>
+        <source>This page changed on the server. Check for changes before saving.</source>
+        <translation>This page changed on the server. Check for changes before saving.</translation>
+    </message>
+    <message>
+        <source>Could not save the local draft.</source>
+        <translation>Could not save the local draft.</translation>
+    </message>
+    <message>
+        <source>Local draft restored.</source>
+        <translation>Local draft restored.</translation>
+    </message>
+    <message>
+        <source>Pages must be UTF-8 Markdown up to 256 KiB.</source>
+        <translation>Pages must be UTF-8 Markdown up to 256 KiB.</translation>
+    </message>
+    <message>
+        <source>Could not load this page.</source>
+        <translation>Could not load this page.</translation>
+    </message>
+    <message>
+        <source>Conflicting edits. Combine both versions and remove the conflict markers.</source>
+        <translation>Conflicting edits. Combine both versions and remove the conflict markers.</translation>
+    </message>
+    <message>
+        <source>Server changes merged. Review before saving.</source>
+        <translation>Server changes merged. Review before saving.</translation>
+    </message>
+    <message>
+        <source>Enter page text and resolve any conflicts first.</source>
+        <translation>Enter page text and resolve any conflicts first.</translation>
+    </message>
+    <message>
+        <source>Could not check the server version.</source>
+        <translation>Could not check the server version.</translation>
+    </message>
+    <message>
+        <source>Page unavailable. Your changes have not been published.</source>
+        <translation>Page unavailable. Your changes have not been published.</translation>
+    </message>
+    <message>
+        <source>Could not prepare the page upload.</source>
+        <translation>Could not prepare the page upload.</translation>
+    </message>
+    <message>
+        <source>Could not confirm the save. Check the channel before retrying.</source>
+        <translation>Could not confirm the save. Check the channel before retrying.</translation>
+    </message>
+</context>
+<context>
+    <name>BookmarkPagePopup</name>
+    <message>
+        <source>Discard your local changes?</source>
+        <translation>Discard your local changes?</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Discard</source>
+        <translation>Discard</translation>
+    </message>
+    <message>
+        <source>Create page</source>
+        <translation>Create page</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>Title</source>
+        <translation>Title</translation>
+    </message>
+    <message>
+        <source>Write in Markdown…</source>
+        <translation>Write in Markdown…</translation>
+    </message>
+    <message>
+        <source>Local history</source>
+        <translation>Local history</translation>
+    </message>
+    <message>
+        <source>Preview</source>
+        <translation>Preview</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <translation>Edit</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Save</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation>Refresh</translation>
+    </message>
+    <message>
+        <source>Export…</source>
+        <translation>Export…</translation>
     </message>
 </context>
 </TS>

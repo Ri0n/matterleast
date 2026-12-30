@@ -1029,6 +1029,7 @@ void PostWidget::paintEvent(QPaintEvent* event)
     }
     if (hovered_ && (inlineReply || starter)) {
         QPainter painter(this);
+        painter.setClipRect(rect().adjusted(0, presentationHeaderHeight(), 0, 0));
         const auto overlay = PostListWidget::postHoverOverlay(palette());
         painter.fillRect(threadBar, overlay);
         if (inlineReply) {

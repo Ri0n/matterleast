@@ -1117,7 +1117,9 @@ void LongListWidget::paintEvent(QPaintEvent* event)
 
     const QColor background = hoverHighlightOverlayColor();
     QPainter painter(viewport());
-    painter.fillRect(highlightWidget->geometry(), background);
+    const QRect area = hoverHighlightRect(highlightWidget);
+    if (!area.isEmpty())
+        painter.fillRect(area, background);
 }
 
 void LongListWidget::resizeEvent(QResizeEvent* event)

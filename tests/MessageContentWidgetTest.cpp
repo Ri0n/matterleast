@@ -170,6 +170,51 @@ private slots:
     }
 
 #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
+    void proseBeforeCodePreservesOnlyExplicitBlankLines()
+    {
+        for (int breaks : {1, 2}) {
+            MessageContentWidget widget;
+            widget.setMessage(QStringLiteral("**Line A**") + QString(breaks, '\n')
+                              + QStringLiteral("```cpp\na\n\nb\n```"));
+            showAndSettle(widget, QSize(480, 320));
+            auto* prose = widget.findChild<QTextBrowser*>(QStringLiteral("messageRichText"));
+            auto* code = widget.findChild<QPlainTextEdit*>(QStringLiteral("messageCodeBlock"));
+            QVERIFY(prose && code);
+            QCOMPARE(prose->document()->blockCount(), 1);
+            QCOMPARE(prose->toPlainText(), breaks == 1 ? QStringLiteral("Line A") : QStringLiteral("Line A\n"));
+            QCOMPARE(code->toPlainText(), QStringLiteral("a\n\nb"));
+        }
+    }
+
+    void blankLineAfterCodeKeepsTheNextBlockIntact()
+    {
+        for (const auto& gap : {QString(), QStringLiteral("\n"), QStringLiteral(" \t\n\n")}) {
+            MessageContentWidget widget;
+            widget.setMessage(QStringLiteral("```cpp\nint n;\n```\n") + gap + QStringLiteral("**Line B**"));
+            showAndSettle(widget, QSize(480, 320));
+            auto* prose = widget.findChild<QTextBrowser*>(QStringLiteral("messageRichText"));
+            auto* code = widget.findChild<QPlainTextEdit*>(QStringLiteral("messageCodeBlock"));
+            QVERIFY(prose && code);
+            QCOMPARE(code->toPlainText(), QStringLiteral("int n;"));
+            QCOMPARE(prose->document()->blockCount(), gap.isEmpty() ? 1 : 2);
+            QCOMPARE(prose->document()->lastBlock().text(), QStringLiteral("Line B"));
+            if (!gap.isEmpty()) QVERIFY(prose->document()->begin().text().trimmed().isEmpty());
+        }
+    }
+
+    void blankLineSeparatesCodeBlocks()
+    {
+        MessageContentWidget widget;
+        widget.setMessage(QStringLiteral("```cpp\nfirst\n```\n\n```sh\nsecond\n```"));
+        showAndSettle(widget, QSize(480, 320));
+        const auto blocks = widget.findChildren<QPlainTextEdit*>(QStringLiteral("messageCodeBlock"));
+        QCOMPARE(blocks.size(), 2);
+        QCOMPARE(blocks.first()->toPlainText(), QStringLiteral("first"));
+        QCOMPARE(blocks.last()->toPlainText(), QStringLiteral("second"));
+        QCOMPARE(widget.layout()->count(), 3);
+        QVERIFY(widget.layout()->itemAt(1)->sizeHint().height() > 0);
+    }
+
     void blankLinesCollapseOnlyInProse()
     {
         MessageContentWidget widget;

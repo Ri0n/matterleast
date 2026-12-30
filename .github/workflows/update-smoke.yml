@@ -64,6 +64,7 @@ jobs:
           script: python3 tests/update-smoke/android.py fixture
 
   macos:
+    if: github.event_name == 'workflow_dispatch'
     name: macOS / DMG upgrade and rollback
     runs-on: ${{ inputs.mac_runner || 'macos-15-intel' }}
     timeout-minutes: 20

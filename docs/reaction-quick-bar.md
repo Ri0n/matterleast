@@ -40,6 +40,7 @@ flowchart LR
     B --> E
     E --> C
     C -->|own reaction appeared| T
+    A[Account] -->|outbox confirmed own message| T
     T --> M
     M --> T
     T --> S
@@ -52,7 +53,7 @@ flowchart LR
 
 `ReactionUsageTracker` owns a sixteen-entry model for each canonical server endpoint and persists it through `MLOptions`. Accounts on the same server share the ranking; different servers never share names, heat or counts. Both built-in and custom emoji use the same server-specific ranking.
 
-`BackendChannel` records usage only after the post model confirms that the logged-in user's reaction was actually added. The ranking therefore describes successful behavior rather than button clicks.
+`BackendChannel` records reaction usage only after the post model confirms that the logged-in user's reaction was actually added. The account also records emoji from confirmed outgoing messages.
 
 ## What counts as a use
 
@@ -68,6 +69,16 @@ These do not increase popularity:
 - another user's reaction;
 - duplicate/replayed reaction-added updates;
 - a failed request that never appears in the post model.
+
+### Confirmed outgoing messages
+
+The account observes the outbox's single confirmation for a pending post, whether
+HTTP or the WebSocket echo arrives first. The same per-server ranking also learns
+from the author's own text. A name counts once per message, in order of last
+appearance, with one settings write for the batch. Drafts, failed sends, edits,
+history loads, quote blocks and code examples do not teach the ranking.
+Built-in Unicode graphemes, classic smileys, named emoji and locally known custom
+names are recognized without downloading unknown names. Only names are saved.
 
 ## Ranking state
 
@@ -137,6 +148,12 @@ The ranking is stored under:
 ```text
 reaction_usage/servers/<sha256(canonical-server-url)>/popularity_v1
 ```
+
+The root URL with or without a trailing slash and the same URL with an explicit
+default port share a ranking. Distinct installation paths and non-default ports
+stay separate. On first access, an empty or seed-only ranking can recover real
+history from an older spelling of the same endpoint. Histories are never added
+together, and an established canonical ranking wins.
 
 If no scoped ranking exists, only built-in names from the former global `reaction_usage/popularity_v1` are imported. Custom names cannot be attributed reliably to a server, so they start fresh.
 
@@ -282,7 +299,7 @@ Future changes should preserve these rules:
 
 - there is one popularity model per server; do not reintroduce a parallel favorites model;
 - the ranking model stays backend-independent;
-- only a confirmed newly-added own reaction counts as usage;
+- only confirmed newly-added own reactions and confirmed outgoing messages count as usage;
 - a real use must outrank the weak startup seed immediately;
 - familiarity may slow cooling but remains bounded;
 - only a bounded sixteen-entry set of names per server is persisted;

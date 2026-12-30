@@ -33,6 +33,7 @@
 #include "application/ComposerQuoteModel.h"
 #include "application/ThreadFollowModel.h"
 #include "backend/Account.h"
+#include "backend/ChannelBookmarks.h"
 #include "workspaces/WorkspaceLayout.h"
 #include "backend/types/BackendChannel.h"
 #include "channel-tree/SidebarChannelSources.h"
@@ -69,6 +70,7 @@ class MobileController final : public QObject
     Q_OBJECT
     Q_PROPERTY(QAbstractItemModel* workspace READ workspace CONSTANT)
     Q_PROPERTY(QString activeViewId READ activeViewId NOTIFY activeViewChanged)
+    Q_PROPERTY(QObject* bookmarks READ bookmarks CONSTANT)
     Q_PROPERTY(bool hasAccounts READ hasAccounts NOTIFY accountsChanged)
     Q_PROPERTY(QAbstractItemModel* timeline READ timeline NOTIFY channelChanged)
     Q_PROPERTY(QAbstractItemModel* channelTimeline READ channelTimeline CONSTANT)
@@ -143,6 +145,7 @@ class MobileController final : public QObject
     Q_PROPERTY(QObject* markdownMentionAccount READ markdownMentionAccount NOTIFY accountChanged)
     Q_PROPERTY(QObject* attachmentService READ attachmentService NOTIFY accountChanged)
 public:
+    QObject* bookmarks() { return &_bookmarks; }
     explicit MobileController(AccountManager& manager);
     ~MobileController() override;
     QAbstractItemModel* workspace() const;
@@ -606,6 +609,7 @@ private:
     QMetaObject::Connection _mentionGroupsConnection;
     QMetaObject::Connection _mentionProfilesConnection;
     InteractiveDialogModel _interactiveDialog;
+    ChannelBookmarks _bookmarks;
     QPointer<Account> _account;
     QPointer<BackendChannel> _channel;
     QObject* _accountContext = nullptr;

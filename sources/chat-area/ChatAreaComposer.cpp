@@ -324,7 +324,7 @@ void ChatArea::setupComposerUi()
     // The editor is the only vertically growing child. The other controls are
     // bottom-aligned in ChatArea.ui, so new lines grow upward from the action row.
     auto* editor = ui->outgoingPostCreator;
-    auto* autocomplete = new ComposerAutocomplete(account_, channel, teamContextId(),
+    auto* autocomplete = new ComposerAutocomplete(account_, channel, teamContextId(), isThread ? root_id : QString(),
         [editor] { editor->refreshCompletions(); }, editor);
     QVector<InteractiveTextEdit::CompletionRule> rules;
     for (const auto& trigger : {QStringLiteral("@"), QStringLiteral("~"), QStringLiteral(":")}) {

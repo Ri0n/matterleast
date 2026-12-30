@@ -2044,8 +2044,16 @@ void MessageContentWidget::addMarkdownContent(const QString& message)
             continue;
         }
 
-        const int codeStart = block.position();
-        addRichTextFragment(fragmentForRange(document, richStart, codeStart));
+        // The fence begins a separate widget. Selecting its preceding paragraph
+        // separator would append an empty paragraph to the prose fragment.
+        // Keep explicit line separators and table frame delimiters intact.
+        int richEnd = block.position();
+        if (richEnd > richStart && document.characterAt(richEnd - 1) == QChar::ParagraphSeparator)
+            --richEnd;
+        if (richStart > 0 && richEnd == richStart && richEnd < block.position())
+            contentLayout->addSpacing(fontMetrics().lineSpacing());
+        else
+            addRichTextFragment(fragmentForRange(document, richStart, richEnd));
 
         QString language = codeLanguage(block);
         QStringList codeLines;

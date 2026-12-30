@@ -15,6 +15,9 @@
 #include "backend/FollowingModel.h"
 #include "backend/ConversationsManager.h"
 #include "backend/PendingPostService.h"
+#include "backend/PostProps.h"
+#include "chat-area/QuotedReplyFormat.h"
+#include "reactions/ReactionUsageTracker.h"
 #include "backend/DraftService.h"
 #include "backend/SessionTokenStore.h"
 #include "backend/LocalMessageCrypto.h"
@@ -327,6 +330,15 @@ PendingPostService& Account::outbox()
     if (!_outbox) {
         _outbox = std::make_unique<PendingPostService>(*_storage, drafts());
         _outbox->setAttachmentService(attachments());
+        // HTTP and WebSocket confirmations converge here before the pending row is removed.
+        connect(_outbox.get(), &PendingPostService::postConfirmed, this,
+                [this](const QString& id, const QString& serverId) {
+            const auto* post = _outbox->pendingPost(id);
+            if (!post || serverId.isEmpty() || post->wireMessage.isEmpty()) return;
+            const auto text = post->props.contains(QString::fromLatin1(PostProps::ReplyToPostId))
+                ? QuotedReplyFormat::stripFallback(post->wireMessage) : post->wireMessage;
+            ReactionUsageTracker::instance(_storage->serverEndpoint()).recordMessage(text, _emojiRegistry);
+        });
     }
     return *_outbox;
 }

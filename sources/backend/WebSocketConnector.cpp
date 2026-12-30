@@ -931,7 +931,12 @@ void WebSocketConnector::onNewPacket (const QString& string)
         emit catalogEventReceived();
     }
 
-	auto it = eventHandlers.find (eventName);
+	if (eventName.startsWith(QLatin1String("channel_bookmark_"))) {
+        eventHandler.bookmarksChanged(jsonObject.value("broadcast").toObject().value("channel_id").toString());
+        return;
+    }
+
+    auto it = eventHandlers.find (eventName);
 	if (it == eventHandlers.end()) {
         if (eventName.startsWith(QStringLiteral("custom_"))) {
             const QJsonObject data = jsonObject.value(QStringLiteral("data")).toObject();

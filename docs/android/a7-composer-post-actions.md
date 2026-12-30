@@ -1,6 +1,14 @@
 # A7 — composer and post actions
 Status: started; immutable submission and draft/service binding accepted (#447). [Roadmap](../android-architecture-plan.md).
 
+## Thread mentions
+
+Quick previously supplied only the channel and team. Pass the conversation
+root at construction. Ranking stays in ComposerAutocomplete alongside the
+Widgets path, without changing session guards or network scope. See
+[mention ordering](../mention-autocomplete.md). The shared regression test
+covers thread and channel contexts. Device behavior remains unverified.
+
 ## Existing and findings
 OutgoingPostCreator inherits MessageTextEditWidget; cpp ~2239 lines at baseline, legacy LGPL header credits Lyubomir Filipov. Mixed methods include startSendPostSequence/prepareAndSendPost/sendPost/finishSend/failSend, startAttachmentUpload/releaseComposerAttachmentUploads, draft save/restore/flush/discard, edit/cancel, priority/poll, emoji popup, voice gesture, file dialog/drag, QTextCursor. Existing DraftService/DraftStore, PendingPostService, PostCreateService, AttachmentUploadService, PostRepository, QuotedReplyFormat/Controller, VoiceRecordingPolicy, MentionAutocomplete, ReactionUsageTracker. See [composer markdown](../composer-markdown.md), [quoted replies](../quoted-replies.md), [mention autocomplete](../mention-autocomplete.md), [post context](../post-context-menu.md), [presentation chain](../post-sources/presentation-chain.md).
 
