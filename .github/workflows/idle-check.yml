@@ -25,6 +25,8 @@ jobs:
           apt-get update -qq
           apt-get install -y --no-install-recommends g++ pkg-config qt6-base-dev libwayland-dev wayland-utils kwin-wayland xvfb xauth xdotool dbus-daemon sway mutter libgl1-mesa-dri libegl-mesa0 xkb-data fonts-dejavu-core
           useradd -m tester
+          # Use a regular unprivileged executable in the nested X11 session.
+          install -m755 /usr/bin/kwin_wayland /usr/local/bin/kwin_wayland
           dpkg-query -W kwin-wayland sway mutter
       - name: Compile production idle provider
         run: |
