@@ -11,7 +11,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ['debian:trixie', 'ubuntu:24.04']
+        include:
+          - image: debian:trixie
+            qt: 6
+            package: qt6-base-dev
+          - image: ubuntu:24.04
+            qt: 5
+            package: qtbase5-dev
     container: ${{ matrix.image }}
     timeout-minutes: 12
     steps:
@@ -23,7 +29,7 @@ jobs:
           DEBIAN_FRONTEND: noninteractive
         run: |
           apt-get update -qq
-          apt-get install -y --no-install-recommends g++ pkg-config qt6-base-dev libwayland-dev wayland-utils kwin-wayland xvfb xauth xdotool dbus-daemon sway mutter libgl1-mesa-dri libegl-mesa0 xkb-data fonts-dejavu-core
+          apt-get install -y --no-install-recommends g++ pkg-config mpv ${{ matrix.package }} libwayland-dev wayland-utils kwin-wayland xvfb xauth xdotool dbus-daemon sway mutter libgl1-mesa-dri libegl-mesa0 xkb-data fonts-dejavu-core
           useradd -m tester
           # Use a regular unprivileged executable in the nested X11 session.
           install -m755 /usr/bin/kwin_wayland /usr/local/bin/kwin_wayland
@@ -34,7 +40,7 @@ jobs:
           wayland-scanner client-header "$src/ext-idle-notify-v1.xml" ext-idle-notify-v1-client.h
           wayland-scanner private-code "$src/ext-idle-notify-v1.xml" idle.c
           gcc -c idle.c
-          g++ -std=c++20 -fPIC -I"$src" -I. -DMATTERLEAST_HAVE_WAYLAND_IDLE -DMATTERLEAST_HAVE_MUTTER_IDLE tests/idlecheck/sample.cpp "$src/WaylandIdleSource.cpp" idle.o $(pkg-config --cflags --libs Qt6Core Qt6DBus wayland-client) -o /tmp/sample
+          g++ -std=c++20 -fPIC -I"$src" -I. -DMATTERLEAST_HAVE_WAYLAND_IDLE -DMATTERLEAST_HAVE_MUTTER_IDLE tests/idlecheck/sample.cpp "$src/WaylandIdleSource.cpp" idle.o $(pkg-config --cflags --libs Qt${{ matrix.qt }}Core Qt${{ matrix.qt }}DBus wayland-client) -o /tmp/sample
           cp tests/idlecheck/run.sh /tmp/idlecheck.sh
       - name: Check keyboard, pointer and idle
         run: |
@@ -43,7 +49,7 @@ jobs:
           display=97
           jobs=""
           for wm in kwin sway mutter; do
-            timeout 115 runuser -u tester -- xvfb-run -n "$display" dbus-run-session -- bash /tmp/idlecheck.sh "$wm" >"$wm.log" 2>&1 &
+            timeout 140 runuser -u tester -- xvfb-run -n "$display" dbus-run-session -- bash /tmp/idlecheck.sh "$wm" >"$wm.log" 2>&1 &
             jobs="$jobs $!"
             display=$((display + 1))
           done
