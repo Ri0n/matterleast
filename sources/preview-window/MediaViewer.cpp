@@ -1234,11 +1234,15 @@ void MediaViewer::mousePressEvent(QMouseEvent *event)
 
 void MediaViewer::mouseDoubleClickEvent(QMouseEvent *event)
 {
-    if (event->button() == Qt::LeftButton && event->modifiers() == Qt::NoModifier && video_
-        && video_->geometry().contains(event->pos())
+    const bool onMedia = video_ ? video_->geometry().contains(event->pos())
+                                : displayedImageRect().contains(event->pos());
+    if (event->button() == Qt::LeftButton && event->modifiers() == Qt::NoModifier && onMedia
         && !insideVisibleWidget(videoControls_, globalMousePoint(event))
         && !insideVisibleWidget(controls_, globalMousePoint(event))) {
-        handleVideoDoubleClick();
+        if (video_)
+            handleVideoDoubleClick();
+        else
+            toggleFullscreen();
         event->accept();
         return;
     }

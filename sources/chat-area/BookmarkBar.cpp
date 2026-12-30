@@ -130,9 +130,9 @@ void BookmarkBar::report(const QString& message)
     dialog->open();
 }
 
-void BookmarkBar::openFile(const QVariantMap& data)
+void BookmarkBar::openFile(const QVariantMap& fileData)
 {
-    BackendFile file(QJsonObject::fromVariantMap(data));
+    BackendFile file(QJsonObject::fromVariantMap(fileData));
     if (file.mimeType.isEmpty() || file.mimeType == QStringLiteral("application/octet-stream"))
         file.mimeType = QMimeDatabase().mimeTypeForFile(file.name, QMimeDatabase::MatchExtension).name();
     auto& service = account_.attachments();
@@ -140,19 +140,19 @@ void BookmarkBar::openFile(const QVariantMap& data)
 
     // Markdown pages are handled by ChannelBookmarks before fileRequested.
     // Never launch an arbitrary binary from a shared bookmark.
-    const qint64 size = data.value("size", -1).toLongLong();
+    const qint64 size = fileData.value("size", -1).toLongLong();
     if (!isPlainTextAttachment(file.name, file.mimeType) || size < 0 || size > plainTextAttachmentLimit) {
-        saveFile(data);
+        saveFile(fileData);
         return;
     }
     const auto directory = MLOptions::instance()->value<QString>(DOWNLOAD_LOCATION, defaultDownloadLocation());
     service.downloadManagedFile(file.id, file.name, size, directory, {},
         [self = QPointer<BookmarkBar>(this), generation = service.dataGeneration(),
-         data, mime = file.mimeType](const QString& path, const QString& error) {
+         fileData, mime = file.mimeType](const QString& path, const QString& error) {
             if (!self || generation != self->account_.attachments().dataGeneration()) return;
             if (!error.isEmpty()) self->report(error);
             else if (!MessageContentWidget::openPlainTextFile(path, mime, self))
-                self->saveFile(data);
+                self->saveFile(fileData);
         });
 }
 

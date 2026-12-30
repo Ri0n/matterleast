@@ -91,6 +91,19 @@ private slots:
         }
     }
 
+    void doubleClickTogglesFullscreenOnlyOnImage()
+    {
+        MediaViewer viewer(QImage(120, 80, QImage::Format_RGB32));
+        viewer.show();
+        QTest::mouseDClick(&viewer, Qt::LeftButton, Qt::NoModifier, QPoint(8, 8));
+        QVERIFY(!viewer.isFullScreen());
+        const auto center = [&] { return viewer.displayedImageRect().center().toPoint(); };
+        QTest::mouseDClick(&viewer, Qt::LeftButton, Qt::NoModifier, center());
+        QTRY_VERIFY(viewer.isFullScreen());
+        QTest::mouseDClick(&viewer, Qt::LeftButton, Qt::NoModifier, center());
+        QTRY_VERIFY(!viewer.isFullScreen());
+    }
+
     void knownImageDimensionsFitBeforeFirstShow()
     {
         MediaViewer viewer({}, QString());

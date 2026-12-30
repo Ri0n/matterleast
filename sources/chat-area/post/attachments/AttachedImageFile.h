@@ -19,6 +19,7 @@
 
 #pragma once
 
+#include "backend/types/BackendFile.h"
 #include <QImage>
 #include <QPixmap>
 #include <QString>
@@ -33,7 +34,6 @@ class AttachedImageFile;
 namespace Mattermost {
 
 class AttachmentService;
-class BackendFile;
 class BackendPost;
 class AbstractPostSource;
 
@@ -44,7 +44,7 @@ public:
     explicit AttachedImageFile (AttachmentService& attachments, const BackendFile& file, const QString& authorName, QWidget *parent = nullptr);
     ~AttachedImageFile();
 
-    const QString& imageFileId() const { return fileId; }
+    const QString& imageFileId() const { return file_.id; }
     QImage displayedImage() const;
     QSize previewAspectSize() const;
     int previewWidthHint(int availableWidth) const;
@@ -55,9 +55,7 @@ public:
                                                 const BackendPost* post, const BackendFile& selected,
                                                 QWidget* borrowedPlayer, QWidget* origin);
     static bool tryOpenMedia(AttachmentService& attachments, const BackendFile& file, QWidget* owner);
-    static void openPreview(AttachmentService& attachments, const QString& fileId,
-                            const QString& name, const QString& author,
-                            const QString& mimeType, const QString& extension, QWidget* owner,
+    static void openPreview(AttachmentService& attachments, const BackendFile& selected, QWidget* owner,
                             QWidget* borrowedPlayer = nullptr, bool fullscreen = false);
 
     // Copies the original file, falling back to an already rendered image when
@@ -78,13 +76,8 @@ signals:
 
 private:
     Ui::AttachedImageFile*	ui;
-    QString                     fileId;
-    QString                     fileName;
-    QString                     fileAuthor;
-    QString                     fileMimeType;
-    QString                     fileExtension;
+    BackendFile                 file_;
     QPixmap                     sourcePixmap;
-    QSize                       metadataSize;
     QSize                       tileSize;
     int                         availableWidth = QWIDGETSIZE_MAX;
     QPoint                      _pressPosition;

@@ -29,6 +29,7 @@
 #include "AvatarTestData.h"
 #include "FakeMattermostServer.h"
 #include "backend/ChannelBookmarks.h"
+#include "preview-window/MediaViewer.h"
 #include "graphics/AvatarImage.h"
 #include "graphics/AvatarService.h"
 #include "backend/Backend.h"
@@ -293,20 +294,25 @@ private slots:
         QCOMPARE(text.write("sample"), qint64(6));
         text.close();
         const auto imagePath = directory.filePath("sample.png");
-        QImage image(16, 16, QImage::Format_RGB32);
+        QImage image(1600, 1000, QImage::Format_RGB32);
         image.fill(Qt::blue);
         QVERIFY(image.save(imagePath));
-        const auto add = [&](const QString& path, QChar key) {
+        const auto add = [&](const QString& path, QChar key, QSize size = {}) {
             const QString fileId(26, key);
             const QFileInfo info(path);
             fixture.account.attachments().rememberLocalFile(fileId, path);
+            QJsonObject file{{"name", info.fileName()}, {"size", int(info.size())}};
+            if (!size.isEmpty()) {
+                file.insert("width", size.width());
+                file.insert("height", size.height());
+            }
             server.channelBookmarkRows.append(QJsonObject{
                 {"id", QString(26, QChar(key.unicode() + 1))}, {"channel_id", channel},
                 {"type", "file"}, {"file_id", fileId}, {"display_name", info.fileName()},
-                {"file", QJsonObject{{"name", info.fileName()}, {"size", int(info.size())}}}});
+                {"file", file}});
         };
         add(textPath, 'b');
-        add(imagePath, 'd');
+        add(imagePath, 'd', image.size());
         QWidget host;
         ChannelHeaderTextLabel header(&host);
         BookmarkBar bar(fixture.account, header, &host);
@@ -333,6 +339,16 @@ private slots:
         for (auto* window : QApplication::topLevelWidgets())
             if (window->objectName() == "imageViewer") media = window;
         QVERIFY(media && media->isVisible());
+        auto* source = media->findChild<MediaNavigationSource*>();
+        QVERIFY(source);
+        QSize openingSize;
+        QObject context;
+        connect(source, &MediaNavigationSource::changed, &context, [&](const MediaNavigationSource::View& view) {
+            if (view.state == MediaNavigationSource::State::Loading) openingSize = view.imageSize;
+        });
+        // Replay the synchronous loading state before the queued decode finishes.
+        source->retry();
+        QCOMPARE(openingSize, image.size());
         media->close();
     }
 
