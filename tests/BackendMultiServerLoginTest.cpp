@@ -29,6 +29,7 @@
 #include "AvatarTestData.h"
 #include "FakeMattermostServer.h"
 #include "backend/ChannelBookmarks.h"
+#include "preview-window/MediaViewer.h"
 #include "graphics/AvatarImage.h"
 #include "graphics/AvatarService.h"
 #include "backend/Backend.h"
@@ -70,6 +71,9 @@
 #include "chat-area/ThreadPostSource.h"
 #include "chat-area/ChatArea.h"
 #include "chat-area/BookmarkBar.h"
+#include "choose-emoji-dialog/EmojiPickerWidget.h"
+#include <QDialogButtonBox>
+#include <QMenu>
 #include "chat-area/ChannelHeaderTextLabel.h"
 #include "chat-area/post/MessageContentWidget.h"
 #include <QLayout>
@@ -273,6 +277,135 @@ private slots:
         page->close();
         model.bind(nullptr, {});
         QVERIFY(page->text().isEmpty());
+    }
+
+    void bookmarkFilesUseAttachmentViewers()
+    {
+        FakeMattermostServer server("user-a");
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("account-a"));
+        fixture.backend.networkSession().setHost(server.origin());
+        const QString channel(26, 'a');
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto textPath = directory.filePath("sample.txt");
+        QFile text(textPath);
+        QVERIFY(text.open(QIODevice::WriteOnly));
+        QCOMPARE(text.write("sample"), qint64(6));
+        text.close();
+        const auto imagePath = directory.filePath("sample.png");
+        QImage image(1600, 1000, QImage::Format_RGB32);
+        image.fill(Qt::blue);
+        QVERIFY(image.save(imagePath));
+        const auto add = [&](const QString& path, QChar key, QSize size = {}) {
+            const QString fileId(26, key);
+            const QFileInfo info(path);
+            fixture.account.attachments().rememberLocalFile(fileId, path);
+            QJsonObject file{{"name", info.fileName()}, {"size", int(info.size())}};
+            if (!size.isEmpty()) {
+                file.insert("width", size.width());
+                file.insert("height", size.height());
+            }
+            server.channelBookmarkRows.append(QJsonObject{
+                {"id", QString(26, QChar(key.unicode() + 1))}, {"channel_id", channel},
+                {"type", "file"}, {"file_id", fileId}, {"display_name", info.fileName()},
+                {"file", file}});
+        };
+        add(textPath, 'b');
+        add(imagePath, 'd', image.size());
+        QWidget host;
+        ChannelHeaderTextLabel header(&host);
+        BookmarkBar bar(fixture.account, header, &host);
+        bar.resize(600, 40);
+        bar.bind(&fixture.backend, channel);
+        host.show();
+        QTRY_VERIFY(bar.isVisible());
+        const auto button = [&bar](const QString& name) -> QToolButton* {
+            for (auto* item : bar.findChildren<QToolButton*>())
+                if (item->accessibleName() == name) return item;
+            return nullptr;
+        };
+        QVERIFY(button("sample.txt"));
+        button("sample.txt")->click();
+        auto* viewer = host.findChild<QDialog*>("plainTextAttachmentViewer");
+        QVERIFY(viewer);
+        auto* code = viewer->findChild<QPlainTextEdit*>("messageCodeBlock");
+        QVERIFY(code && code->isReadOnly());
+        QCOMPARE(code->toPlainText(), QStringLiteral("sample"));
+        viewer->close();
+        QVERIFY(button("sample.png"));
+        button("sample.png")->click();
+        QWidget* media = nullptr;
+        for (auto* window : QApplication::topLevelWidgets())
+            if (window->objectName() == "imageViewer") media = window;
+        QVERIFY(media && media->isVisible());
+        auto* source = media->findChild<MediaNavigationSource*>();
+        QVERIFY(source);
+        QSize openingSize;
+        QObject context;
+        connect(source, &MediaNavigationSource::changed, &context, [&](const MediaNavigationSource::View& view) {
+            if (view.state == MediaNavigationSource::State::Loading) openingSize = view.imageSize;
+        });
+        // Replay the synchronous loading state before the queued decode finishes.
+        source->retry();
+        QCOMPARE(openingSize, image.size());
+        media->close();
+    }
+
+    void bookmarkEditorPicksEmojiAndShowsUpload()
+    {
+        FakeMattermostServer server("user-a");
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("account-a"));
+        fixture.backend.networkSession().setHost(server.origin());
+        const QString channel(26, 'a');
+        auto& storage = fixture.backend.getStorage();
+        QVERIFY(storage.addTeam({{"id", "team-a"}, {"name", "team-a"}}));
+        QVERIFY(storage.addOwnChannel({{"id", channel}, {"team_id", "team-a"},
+                                      {"type", "O"}, {"name", "channel-a"}}));
+        server.pageUploadId = QString(26, 'b');
+        QWidget host;
+        ChannelHeaderTextLabel header(&host);
+        BookmarkBar bar(fixture.account, header, &host);
+        QMenu menu;
+        bar.installMenu(&menu);
+        bar.bind(&fixture.backend, channel);
+        host.show();
+        auto* add = menu.findChild<QAction*>("addChannelBookmark");
+        QVERIFY(add);
+        QTRY_VERIFY(add->isEnabled());
+        add->trigger();
+        auto* choose = host.findChild<QPushButton*>("bookmarkEmojiButton");
+        QVERIFY(choose);
+        choose->click();
+        EmojiPickerWidget* picker = nullptr;
+        for (auto* window : QApplication::topLevelWidgets())
+            if (window->objectName() == "accountEmojiChooser" && window->isVisible())
+                picker = window->findChild<EmojiPickerWidget*>();
+        QVERIFY(picker);
+        emit picker->emojiChosen({QStringLiteral("eyes"), QStringLiteral("👀")});
+        QTemporaryDir directory;
+        QFile text(directory.filePath("sample.txt"));
+        QVERIFY(text.open(QIODevice::WriteOnly));
+        text.write("sample");
+        text.close();
+        auto* title = host.findChild<QLineEdit*>("bookmarkTitle");
+        auto* file = host.findChild<QPushButton*>("bookmarkFile");
+        auto* box = host.findChild<QDialogButtonBox*>();
+        auto* spinner = host.findChild<QWidget*>("bookmarkSaveSpinner");
+        QVERIFY(title && file && box && spinner);
+        title->setText("Sample");
+        file->setProperty("selectedFile", QUrl::fromLocalFile(text.fileName()));
+        QVERIFY(!spinner->isVisible());
+        box->button(QDialogButtonBox::Save)->click();
+        QVERIFY(spinner->isVisible());
+        QVERIFY(!box->button(QDialogButtonBox::Save)->isEnabled());
+        QTRY_COMPARE(server.pageUploads.size(), 1);
+        QTRY_VERIFY(server.bookmarkBodies.size() >= 2);
+        const auto payload = QJsonDocument::fromJson(server.bookmarkBodies.at(1)).object();
+        QCOMPARE(payload.value("emoji").toString(), QStringLiteral("eyes"));
+        QCOMPARE(payload.value("file_id").toString(), server.pageUploadId);
+        QTRY_VERIFY(!host.findChild<QWidget*>("bookmarkSaveSpinner"));
     }
 
     void sharedChannelBookmarks()

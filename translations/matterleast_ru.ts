@@ -13991,6 +13991,18 @@ Failed to change plugin state.</source>
 <context>
     <name>Mattermost::BookmarkBar</name>
     <message>
+        <source>Choose emoji</source>
+        <translation>Выбрать эмодзи</translation>
+    </message>
+    <message>
+        <source>Saving…</source>
+        <translation>Сохранение…</translation>
+    </message>
+    <message>
+        <source>Uploading…</source>
+        <translation>Загрузка файла…</translation>
+    </message>
+    <message>
         <source>Add bookmark</source>
         <translation>Добавить закладку</translation>
     </message>

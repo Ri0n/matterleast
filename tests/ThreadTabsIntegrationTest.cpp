@@ -74,6 +74,7 @@
 #include "backend/ThreadFollowService.h"
 #include "application/ThreadFollowModel.h"
 #include "ui/ApplicationAppearance.h"
+#include "ui/HeaderMetrics.h"
 #include "ui/DocumentTabBar.h"
 #include <QProxyStyle>
 #include <QStyleOptionTabWidgetFrame>
@@ -98,6 +99,7 @@
 #include "channel-tree/SidebarItem.h"
 #include "channel-tree/FollowingNavigation.h"
 #include "chat-area/ChatArea.h"
+#include "chat-area/ChannelHeaderTextLabel.h"
 #include "chat-area/FormattingToolbarOverlay.h"
 #include "graphics/AppearancePalette.h"
 #include "chat-area/ChatLogWidget.h"
@@ -4735,7 +4737,9 @@ private slots:
             auto* border = window.findChild<QWidget*>("vimZone");
             QVERIFY(tabs && border && border->isVisible());
             QCOMPARE(border->mapTo(&window, QPoint()).y(), channelArea->mapTo(&window, QPoint()).y());
-            QCOMPARE(list->mapTo(&window, QPoint()).y(), channelArea->chatLog()->mapTo(&window, QPoint()).y());
+            QCOMPARE(list->mapTo(&window, QPoint()).y(), channelArea->mapTo(&window, QPoint()).y()
+                     + conversationHeaderHeight(channelArea->font()));
+            QCOMPARE(channelArea->chatLog()->y(), headerToolbarHeight(channelArea->font()));
             QVERIFY(tabs->tabBar()->mapTo(&window, QPoint()).y() < border->mapTo(&window, QPoint()).y());
             auto* parent = border->parentWidget();
             for (auto* widget : {static_cast<QWidget*>(filter), list}) {
@@ -5625,6 +5629,64 @@ private slots:
         QVERIFY(tabbed->findChild<QLineEdit*>(QStringLiteral("threadFindInput"))->hasFocus());
     }
 
+    void channelTopicMovesBetweenTitleAndSecondRow()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        AccountTestSession::seedLoginUser(fixture.backend, {{"id", "user"}, {"username", "user-a"}});
+        auto* group = fixture.account.storage()->addGroupChannel({{"id", "group"}, {"type", "G"}});
+        QVERIFY(group);
+        ChatArea area(&fixture.account, *group, QString(), false);
+        auto* title = area.findChild<QLabel*>("titleLabel");
+        auto* topic = area.findChild<ChannelHeaderTextLabel*>("statusLabel");
+        auto* separator = area.findChild<QLabel*>("topicSeparator");
+        QVERIFY(title && topic && separator);
+        title->setText(QStringLiteral("Channel A"));
+        topic->setText(QStringLiteral("Topic A · Topic B · Topic C · Topic D\n")
+                       + QString(500, QLatin1Char('x')));
+        const int wide = topic->previewWidth() + 600;
+        area.resize(wide, 600);
+        area.show();
+        QTRY_VERIFY(separator->isVisible());
+        QTRY_VERIFY(topic->x() > title->geometry().right()
+                    && topic->geometry().contains(topic->x(), title->geometry().center().y())
+                    && topic->width() >= topic->previewWidth());
+        QCOMPARE(separator->text(), QStringLiteral("·"));
+        QCOMPARE(topic->indent(), 0);
+        const auto baseline = [](QLabel* label) {
+            const auto metrics = label->fontMetrics();
+            return label->y() + label->contentsRect().center().y()
+                + (metrics.ascent() - metrics.descent()) / 2;
+        };
+        QVERIFY(qAbs(baseline(title) - baseline(topic)) <= 1);
+        const int leftGap = separator->x() + separator->contentsRect().left()
+            - title->geometry().right() - 1;
+        const int rightGap = topic->x() + topic->contentsRect().left()
+            - separator->x() - separator->contentsRect().right() - 1;
+        QVERIFY(qAbs(leftGap - rightGap) <= 1);
+        auto* bookmarks = area.findChild<QWidget*>("channelBookmarkBar");
+        QVERIFY(bookmarks);
+        const int timelineTop = headerToolbarHeight(topic->font());
+        const int fullHeight = conversationHeaderHeight(topic->font());
+        QTRY_COMPARE(area.chatLog()->y(), timelineTop);
+        bookmarks->show();
+        QTRY_COMPARE(bookmarks->y(), timelineTop);
+        QTRY_COMPARE(area.chatLog()->y(), fullHeight);
+        bookmarks->hide();
+        QTRY_COMPARE(area.chatLog()->y(), timelineTop);
+
+        area.resize(topic->previewWidth(), 600);
+        QTRY_VERIFY(!separator->isVisible());
+        QTRY_VERIFY(topic->y() > title->geometry().bottom());
+        QTRY_COMPARE(area.chatLog()->y(), fullHeight);
+        area.resize(wide, 600);
+        QTRY_VERIFY(separator->isVisible());
+        QTRY_COMPARE(area.chatLog()->y(), timelineTop);
+        topic->setText(QString());
+        QTRY_VERIFY(!separator->isVisible());
+        QVERIFY(topic->isHidden());
+        QTRY_COMPARE(area.chatLog()->y(), timelineTop);
+    }
+
     void delayedHeaderControlsKeepTimelinePosition()
     {
         SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
@@ -5819,7 +5881,8 @@ private slots:
         QVERIFY(docked->isVisible());
         QVERIFY(!docked->property("threadTabbed").toBool());
 
-        QTRY_COMPARE(tabbed->chatLog()->y(), opened->chatLog()->y());
+        QTRY_COMPARE(opened->chatLog()->y(), headerToolbarHeight(opened->font()));
+        QTRY_COMPARE(tabbed->chatLog()->y(), conversationHeaderHeight(tabbed->font()));
         QTRY_COMPARE(docked->chatLog()->y(), tabbed->chatLog()->y());
         auto* searchAction = window.findChild<QToolButton*>("searchButton");
         QVERIFY(searchAction);

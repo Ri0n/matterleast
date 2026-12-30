@@ -6,7 +6,9 @@
 #include <optional>
 
 namespace Mattermost {
-inline std::optional<QString> plainTextAttachment(const QString& path, const QString& mime)
+inline constexpr qint64 plainTextAttachmentLimit = 1024 * 1024;
+
+inline bool isPlainTextAttachment(const QString& path, const QString& mime)
 {
     const auto ext = QFileInfo(path).suffix().toLower();
     static const QStringList extensions = {QStringLiteral("txt"), QStringLiteral("log"),
@@ -15,11 +17,17 @@ inline std::optional<QString> plainTextAttachment(const QString& path, const QSt
         QStringLiteral("ini"), QStringLiteral("conf"), QStringLiteral("toml"),
         QStringLiteral("cpp"), QStringLiteral("c"), QStringLiteral("h"), QStringLiteral("hpp"),
         QStringLiteral("py"), QStringLiteral("sh"), QStringLiteral("sql"), QStringLiteral("rst")};
-    if (!mime.startsWith(QLatin1String("text/"), Qt::CaseInsensitive) && mime != QLatin1String("application/json")
-        && mime != QLatin1String("application/xml") && !extensions.contains(ext))
+    return mime.startsWith(QLatin1String("text/"), Qt::CaseInsensitive)
+        || mime == QLatin1String("application/json") || mime == QLatin1String("application/xml")
+        || extensions.contains(ext);
+}
+
+inline std::optional<QString> plainTextAttachment(const QString& path, const QString& mime)
+{
+    if (!isPlainTextAttachment(path, mime))
         return std::nullopt;
     QFile file(path);
-    constexpr qint64 maxBytes = 1024 * 1024;
+    constexpr qint64 maxBytes = plainTextAttachmentLimit;
     if (!file.open(QIODevice::ReadOnly) || file.size() > maxBytes)
         return std::nullopt;
     const auto bytes = file.read(maxBytes + 1);

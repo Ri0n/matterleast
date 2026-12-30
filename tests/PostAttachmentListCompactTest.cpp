@@ -744,6 +744,12 @@ private slots:
         QVERIFY(floating != attachments->window());
         QVERIFY(floating->isWindow());
         QVERIFY(floating->findChild<QToolButton*>(QStringLiteral("mediaFullscreen")));
+        QTRY_VERIFY(floating->isFullScreen());
+        QTest::mouseDClick(frame, Qt::LeftButton);
+        QTRY_VERIFY(!floating->isFullScreen());
+        QTest::mouseDClick(frame, Qt::LeftButton);
+        QTRY_VERIFY(floating->isFullScreen());
+        QCOMPARE(player->window(), floating);
         QCoreApplication::processEvents();
         const int floatingRowHeight = list->item(0)->sizeHint().height();
 

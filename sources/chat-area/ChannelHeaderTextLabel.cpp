@@ -281,8 +281,12 @@ void ChannelHeaderTextLabel::setText(const QString& text)
     }
 
     show();
+    // Measure and linkify only the preview. The popover renders sourceText
+    // unchanged, including heading sizes and subsequent lines.
+    const QString firstLine = text.section(QLatin1Char('\n'), 0, 0).trimmed();
     formattedText = formatCollapsedTopic(
-        *_collapsedDocument, text, font(), _emojiRegistry, _linkTeamName, topicPalette());
+        *_collapsedDocument, firstLine.isEmpty() ? text : firstLine,
+        font(), _emojiRegistry, _linkTeamName, topicPalette());
     displayTopic();
     updateCollapsedHeight();
 
@@ -386,13 +390,29 @@ void ChannelHeaderTextLabel::updateCollapsedHeight()
     setMaximumHeight(height);
 }
 
+int ChannelHeaderTextLabel::previewWidth() const
+{
+    return sourceText.isEmpty() || sourceText.startsWith(QLatin1Char('\n'))
+        || !_collapsedDocument || _collapsedDocument->isEmpty()
+        ? 0 : QLabel::sizeHint().width() + 4;
+}
+
+void ChannelHeaderTextLabel::setInlineTitle(QLabel* title)
+{
+    inlineTitle = title;
+    if (popover && popover->isVisible())
+        QTimer::singleShot(0, this, [this] {
+            if (popover && popover->isVisible()) updatePopoverGeometry(false);
+        });
+}
+
 bool ChannelHeaderTextLabel::isOverflowing() const
 {
     if (sourceText.isEmpty() || width() <= 0) {
         return false;
     }
 
-    if (sourceText.contains(QLatin1Char('\n'))) {
+    if (QStringView(sourceText).trimmed().contains(QLatin1Char('\n'))) {
         return true;
     }
 
@@ -531,8 +551,9 @@ void ChannelHeaderTextLabel::updatePopoverMargins()
             collapsedDocumentRect.left() + effectiveIndent);
     }
 
-    const int textLeft = mapTo(
-        host, QPoint(collapsedDocumentRect.left(), 0)).x();
+    const int textLeft = inlineTitle
+        ? inlineTitle->mapTo(host, QPoint()).x()
+        : mapTo(host, QPoint(collapsedDocumentRect.left(), 0)).x();
 
     // MessageContentWidget itself has zero layout margins, but QTextBrowser's
     // actual text origin can still be inset by the active QStyle/viewport and
@@ -598,6 +619,12 @@ void ChannelHeaderTextLabel::configureMarkdownLinks(MessageContentWidget& conten
     }
 }
 
+int ChannelHeaderTextLabel::popoverTop(QWidget* host) const
+{
+    // Leave the channel name and its controls accessible while expanded.
+    return qMax(0, mapTo(host, QPoint(0, inlineTitle ? height() : 0)).y());
+}
+
 QRect ChannelHeaderTextLabel::targetPopoverGeometry() const
 {
     if (!popover || !popoverContent) {
@@ -609,8 +636,7 @@ QRect ChannelHeaderTextLabel::targetPopoverGeometry() const
         return QRect();
     }
 
-    const QPoint labelPos = mapTo(host, QPoint(0, 0));
-    const int top = std::max(0, labelPos.y());
+    const int top = popoverTop(host);
     const int popupWidth = std::max(1, host->width());
     const int availableHeight = std::max(1, host->height() - top);
     const int halfChatHeight = std::max(height(), host->height() / 2);
@@ -733,8 +759,7 @@ void ChannelHeaderTextLabel::showPopover()
     if (!host) {
         return;
     }
-    const QPoint labelPos = mapTo(host, QPoint(0, 0));
-    const QRect collapsed(0, std::max(0, labelPos.y()),
+    const QRect collapsed(0, popoverTop(host),
                           std::max(1, host->width()), std::max(1, height()));
 
     if (!popover->isVisible()) {

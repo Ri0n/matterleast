@@ -131,16 +131,11 @@ namespace Mattermost {
 
 AttachedImageFile::AttachedImageFile(AttachmentService& attachments,
                                      const BackendFile& file,
-                                     const QString& authorName,
+                                     const QString& /*authorName*/,
                                      QWidget* parent)
     : QWidget(parent)
     , ui(new Ui::AttachedImageFile)
-    , fileId(file.id)
-    , fileName(file.name)
-    , fileAuthor(authorName)
-    , fileMimeType(file.mimeType)
-    , fileExtension(file.extension)
-    , metadataSize(file.imageSize)
+    , file_(file)
     , attachments(attachments)
 {
     ui->setupUi(this);
@@ -178,7 +173,7 @@ AttachedImageFile::AttachedImageFile(AttachmentService& attachments,
         previewRequests->enqueue([self] {
             if (!self || !self->attachments.online() || !self->sourcePixmap.isNull()) return;
             self->attachments.retrieveThumbnail(
-                self->fileId,
+                self->file_.id,
                 [self](const QByteArray& thumbnailContents) {
                     if (!self) {
                         return;
@@ -215,7 +210,7 @@ AttachedImageFile::AttachedImageFile(AttachmentService& attachments,
         showPreviewFallback();
         return;
     }
-    const auto localPath = attachments.localFilePath(fileId);
+    const auto localPath = attachments.localFilePath(file_.id);
     if (!localPath.isEmpty()) {
         // Keep disk I/O and image decoding off the GUI thread; ask the decoder
         // for a bounded inline raster rather than allocating the full image.
@@ -253,7 +248,7 @@ AttachedImageFile::AttachedImageFile(AttachmentService& attachments,
         previewRequests->enqueue([self, requestThumbnailFallback] {
             if (!self || !self->attachments.online() || !self->sourcePixmap.isNull()) return;
             self->attachments.retrievePreview(
-                self->fileId,
+                self->file_.id,
                 [self, requestThumbnailFallback](const QByteArray& previewContents) {
                     if (!self) {
                         return;
@@ -324,13 +319,12 @@ void AttachedImageFile::copyFileImageToClipboard(AttachmentService& attachments,
 
 void AttachedImageFile::saveImageAs()
 {
-    AttachmentSaveFile::chooseAndSave(attachments, fileId, fileName, this);
+    AttachmentSaveFile::chooseAndSave(attachments, file_.id, file_.name, this);
 }
 
 QSize AttachedImageFile::previewAspectSize() const
 {
-    return metadataSize.width() > 0 && metadataSize.height() > 0
-        ? metadataSize : sourcePixmap.size();
+    return !file_.imageSize.isEmpty() ? file_.imageSize : sourcePixmap.size();
 }
 
 void AttachedImageFile::setTileSize(const QSize& size)
@@ -346,7 +340,7 @@ void AttachedImageFile::updateTilePreview()
     if (sourcePixmap.isNull()) {
         ui->imagePreview->setPixmap(QPixmap());
         ui->imagePreview->setText(fontMetrics().elidedText(
-            fileName, Qt::ElideMiddle, std::max(0, tileSize.width() - 12)));
+            file_.name, Qt::ElideMiddle, std::max(0, tileSize.width() - 12)));
         ui->imagePreview->setMargin(0);
         ui->imagePreview->setStyleSheet(QStringLiteral(
             "QLabel { border: 1px solid palette(mid); border-radius: 4px; }"));
@@ -387,7 +381,7 @@ void AttachedImageFile::showPreviewFallback(bool notify)
     const int fitWidth = std::min(maxWidth, availableWidth);
     const int availableTextWidth = std::max(1, std::min(fitWidth, 360) - 16);
     const QString displayName = fontMetrics().elidedText(
-        fileName, Qt::ElideMiddle, availableTextWidth);
+        file_.name, Qt::ElideMiddle, availableTextWidth);
 
     ui->imagePreview->setPixmap(QPixmap());
     ui->imagePreview->setText(displayName);
@@ -501,7 +495,7 @@ void AttachedImageFile::mouseReleaseEvent(QMouseEvent* event)
         return;
     }
 
-    openPreview(attachments, fileId, fileName, fileAuthor, fileMimeType, fileExtension, this);
+    openPreview(attachments, file_, this);
 }
 
 namespace {
@@ -944,21 +938,24 @@ MediaNavigationSource* AttachedImageFile::createGallery(AttachmentService& servi
     return new AttachmentGallerySource(service, source, post, selected, borrowedPlayer, origin);
 }
 
-void AttachedImageFile::openPreview(AttachmentService& attachments, const QString& fileId,
-                                   const QString& name, const QString& author,
-                                   const QString& mimeType, const QString& extension, QWidget* owner,
-                                   QWidget* borrowedPlayer, bool fullscreen)
+bool AttachedImageFile::tryOpenMedia(AttachmentService& attachments, const BackendFile& file,
+                                     QWidget* owner)
 {
-    Q_UNUSED(author)
-    BackendFile selected(QJsonObject{{QStringLiteral("id"), fileId}, {QStringLiteral("name"), name},
-                                     {QStringLiteral("mime_type"), mimeType}, {QStringLiteral("extension"), extension}});
+    if (!galleryMedia(file)) return false;
+    openPreview(attachments, file, owner);
+    return true;
+}
+
+void AttachedImageFile::openPreview(AttachmentService& attachments, const BackendFile& selected,
+                                    QWidget* owner, QWidget* borrowedPlayer, bool fullscreen)
+{
     PostWidget* post = nullptr;
     ChatLogWidget* log = nullptr;
     for (auto* widget = owner; widget; widget = widget->parentWidget()) {
         if (!post) post = qobject_cast<PostWidget*>(widget);
         if (!log) log = qobject_cast<ChatLogWidget*>(widget);
     }
-    MediaViewer::showImage({}, name, createGallery(attachments, log ? log->source() : nullptr,
+    MediaViewer::showImage({}, selected.name, createGallery(attachments, log ? log->source() : nullptr,
         post ? &post->post : nullptr, selected, borrowedPlayer, owner), fullscreen);
 }
 

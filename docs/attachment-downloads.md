@@ -24,6 +24,11 @@ after download. The mobile preview has the same bounded text classification:
 up to 1 MiB of valid UTF-8 without NUL bytes; other files use the existing
 external-open path. Viewing does not change the original file or its index.
 
+Desktop file bookmarks use the attachment gallery for supported media and
+the same managed download and read-only viewer for eligible text. Markdown
+bookmarks remain editable pages. Other files use Save As, which is also
+available from the bookmark menu and reuses existing local copies.
+
 The desktop binary card lets its fixed-policy icon label derive its size
 from the logical pixmap extent (including device pixel ratio), not the
 backing-store pixel count. Only the metadata column stretches; the icon

@@ -344,6 +344,12 @@ bool ChatArea::cancelMessageSelection()
 
 bool ChatArea::eventFilter(QObject* watched, QEvent* event)
 {
+    if (ui && watched == ui->headerPanel && event && !topicPlacementPending
+        && (event->type() == QEvent::LayoutRequest || event->type() == QEvent::Resize
+            || event->type() == QEvent::Show)) {
+        topicPlacementPending = true;
+        QTimer::singleShot(0, this, &ChatArea::updateTopicPlacement);
+    }
     if (ui && event && (watched == ui->listWidget || watched == pinnedPostsView)) {
         // The divider belongs to the parent, one pixel outside the moving child.
         // Qt's exposed child region alone can leave the previous line behind.
@@ -431,6 +437,7 @@ ChatArea::~ChatArea()
     auto* list = ui->listWidget;
     disconnect(list, nullptr, this, nullptr);
     disconnect(list->verticalScrollBar(), nullptr, this, nullptr);
+    ui->headerPanel->removeEventFilter(this);
     list->removeEventFilter(this);
     list->viewport()->removeEventFilter(this);
     if (postSource)
@@ -511,6 +518,7 @@ void ChatArea::paintEvent(QPaintEvent* event)
 
 void ChatArea::setupHeaderUi()
 {
+    defaultHeaderMargins = ui->headerLayout->contentsMargins();
     if (isThread) {
         connect(&channel, &BackendChannel::onPostEdited, this, [this](const BackendPost& post) {
             if (post.id == root_id) updateThreadWindowTitle();
@@ -535,6 +543,15 @@ void ChatArea::setupHeaderUi()
         ui->titlelLayout->insertWidget(1, threadAlias, 0, Qt::AlignBaseline);
         ui->titlelLayout->insertWidget(2, threadIn, 0, Qt::AlignBaseline);
         ui->titlelLayout->setAlignment(ui->titleLabel, Qt::AlignBaseline);
+    }
+    if (!isThread && channel.type != BackendChannel::directChannel) {
+        topicSeparator = new QLabel(QStringLiteral("·"), ui->headerPanel);
+        topicSeparator->setAlignment(Qt::AlignCenter);
+        topicSeparator->setObjectName(QStringLiteral("topicSeparator"));
+        topicSeparator->hide();
+        ui->titlelLayout->insertWidget(1, topicSeparator, 0, Qt::AlignVCenter);
+        ui->horizontalSpacer->changeSize(0, 20, QSizePolicy::Expanding, QSizePolicy::Minimum);
+        ui->headerPanel->installEventFilter(this);
     }
     const auto refreshAlias = [this] { refreshHeaderTitle(false, false); };
     Aliases::observe(this, isThread ? Aliases::thread : Aliases::header, refreshAlias);
@@ -621,12 +638,76 @@ void ChatArea::setupHeaderUi()
     refreshHeaderActionIcons();
     followInterfaceFont(this, [this](const QFont& font) {
         setFont(font);
-        ui->headerPanel->setFixedHeight(conversationHeaderHeight(font)
-            - ui->verticalLayout->contentsMargins().top() - ui->verticalLayout->spacing());
         ui->statusLabel->setFont(font);
         updateHeaderTitleFont();
         updateHeaderActionHeight();
+        updateHeaderHeight();
     });
+}
+
+void ChatArea::updateHeaderHeight()
+{
+    const auto font = ui->statusLabel->font();
+    if (topicSeparator) {
+        const auto title = ui->titleLabel->fontMetrics();
+        const auto topic = ui->statusLabel->fontMetrics();
+        // For vertically centered text the baseline is (ascent - descent) / 2
+        // below center. Top padding moves that center by half its size.
+        const int offset = title.ascent() - title.descent() - topic.ascent() + topic.descent();
+        const int inset = 1;
+        ui->statusLabel->setContentsMargins(inset, compactHeader ? qMax(0, offset) : 0,
+                                           0, compactHeader ? qMax(0, -offset) : 3);
+        const int gap = qMax(4, topic.height() / 2);
+        topicSeparator->setContentsMargins(gap + inset, 0, gap, 0);
+    }
+    // Match the sidebar toolbar and filter rows, including the outer
+    // layout's padding and the gap following each visible row.
+    const int toolbar = headerToolbarHeight(font);
+    const int full = conversationHeaderHeight(font);
+    const int spacing = ui->verticalLayout->spacing();
+    const int top = ui->verticalLayout->contentsMargins().top();
+    const auto& margins = defaultHeaderMargins;
+    ui->headerLayout->setContentsMargins(compactHeader
+        ? QMargins(margins.left(), 0, margins.right(), 0) : margins);
+    ui->headerPanel->setFixedHeight((compactHeader ? toolbar : full) - top - spacing);
+    if (bookmarks_)
+        bookmarks_->setFixedHeight(full - toolbar - spacing);
+}
+
+void ChatArea::updateTopicPlacement()
+{
+    topicPlacementPending = false;
+    auto* topic = ui->statusLabel;
+    auto* row = ui->titlelLayout;
+    // Use natural widths independent of the current placement so resizing
+    // across the fit threshold cannot oscillate or squeeze the title.
+    const int available = row->contentsRect().width() - ui->titleLabel->sizeHint().width()
+        - ui->propertieslLayout->sizeHint().width() - topicSeparator->sizeHint().width()
+        - 3 * qMax(0, row->spacing());
+    const int required = topic->previewWidth();
+    const bool fits = !topic->isHidden() && required > 0 && required <= available;
+    // Only the visible preview should respond to hover, not the blank
+    // space between the text and the action buttons.
+    topic->setMaximumWidth(fits ? required : QWIDGETSIZE_MAX);
+    const bool wasInline = !topicSeparator->isHidden();
+    if (fits != wasInline) {
+        topicSeparator->setVisible(fits);
+        if (fits) {
+            ui->topicLayout->removeWidget(topic);
+            row->insertWidget(2, topic, 1, Qt::AlignVCenter);
+        } else {
+            row->removeWidget(topic);
+            ui->topicLayout->addWidget(topic);
+        }
+        topic->setInlineTitle(fits ? ui->titleLabel : nullptr);
+    }
+
+    const bool compact = fits || topic->isHidden();
+    if (compactHeader != compact) {
+        compactHeader = compact;
+        updateHeaderHeight();
+        ui->verticalLayout->activate();
+    }
 }
 
 void ChatArea::updateHeaderActionHeight()

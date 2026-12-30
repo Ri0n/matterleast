@@ -4,6 +4,7 @@
 
 #if BUILD_MULTIMEDIA
 
+#include "backend/types/BackendFile.h"
 #include <QPointer>
 #include <QUrl>
 #include <QWidget>
@@ -18,7 +19,6 @@ class AttachedVideoFile;
 namespace Mattermost {
 
 class AttachmentService;
-class BackendFile;
 
 // Audio shows Qite's idle controls immediately; video creates its surface on demand.
 // In both cases decoder and transfer start only on Play. A floating player is reparented
@@ -52,8 +52,7 @@ private:
     void updateInlinePlayerSize();
 
     AttachmentService& _attachments;
-    QString _fileId;
-    QString _fileName;
+    BackendFile _file;
     QUrl _source;
     bool _audio = false;
     QSize _videoSize;

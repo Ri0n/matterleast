@@ -110,8 +110,7 @@ AttachedVideoFile::AttachedVideoFile(
     AttachmentService& attachments, const BackendFile& file, bool audio, QWidget* parent)
     : QWidget(parent)
     , _attachments(attachments)
-    , _fileId(file.id)
-    , _fileName(file.name)
+    , _file(file)
     , _source(AttachmentMediaOpener::sourceFor(file))
     , _audio(audio)
     , _ui(new Ui::AttachedVideoFile)
@@ -119,7 +118,7 @@ AttachedVideoFile::AttachedVideoFile(
     _ui->setupUi(this);
     _ui->verticalLayout->setContentsMargins(0, 0, 0, 0);
     _ui->verticalLayout->setSpacing(4);
-    _ui->videoName->setText(_fileName);
+    _ui->videoName->setText(_file.name);
     _ui->videoName->setTextInteractionFlags(Qt::TextSelectableByMouse);
     setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
     // The filename must not force a 4K-wide item when the attachment title
@@ -141,7 +140,7 @@ AttachedVideoFile::AttachedVideoFile(
                 [this](const QString& id, const QVariantMap& fields) {
             const QSize size(fields.value(QStringLiteral("videoWidth")).toInt(),
                              fields.value(QStringLiteral("videoHeight")).toInt());
-            if (id != _fileId || size.isEmpty() || _videoSize == size)
+            if (id != _file.id || size.isEmpty() || _videoSize == size)
                 return;
             _videoSize = size;
             if (_player && _player->parentWidget() == this) {
@@ -152,7 +151,7 @@ AttachedVideoFile::AttachedVideoFile(
                 emit dimensionsChanged();
             }
         });
-        _attachments.requestMediaMetadata(_fileId);
+        _attachments.requestMediaMetadata(_file.id);
         syncPresentation();
     }
 }
@@ -175,7 +174,7 @@ AttachedVideoFile::~AttachedVideoFile()
 
 void AttachedVideoFile::openInWindow(AttachmentService& attachments, const BackendFile& file)
 {
-    AttachedImageFile::openPreview(attachments, file.id, file.name, {}, file.mimeType, file.extension, nullptr);
+    AttachedImageFile::openPreview(attachments, file, nullptr);
 }
 
 void AttachedVideoFile::openMedia()
@@ -197,7 +196,7 @@ void AttachedVideoFile::openMedia()
     QWidget* player = ITEVideoController::createPlayer(
         _source, &AttachmentMediaOpener::instance(_attachments), this, std::move(fullscreen), 0, _audio,
         _audio, !_audio); // Audio shows idle controls; only real album art warrants extra height.
-    new AttachmentMediaMenu(_attachments, _source, _fileName, player);
+    new AttachmentMediaMenu(_attachments, _source, _file.name, player);
     // qite paints into ordinary QWidget children, not QVideoWidget. The
     // surrounding chat sets a bounded, aspect-correct inline size; detached
     // and fullscreen windows are free to expand.
@@ -209,7 +208,7 @@ void AttachedVideoFile::openMedia()
                     this, [this](const QSize& size) {
                 if (!size.isValid() || _videoSize == size) return;
                 _videoSize = size;
-                _attachments.updateMediaMetadata(_fileId, {{QStringLiteral("videoWidth"), size.width()},
+                _attachments.updateMediaMetadata(_file.id, {{QStringLiteral("videoWidth"), size.width()},
                                                           {QStringLiteral("videoHeight"), size.height()}});
                 updateInlinePlayerSize();
                 if (_player && _player->parentWidget() == this) {
@@ -251,9 +250,7 @@ void AttachedVideoFile::showViewer(bool fullscreen)
         }
         return;
     }
-    AttachedImageFile::openPreview(_attachments, _fileId, _fileName, {},
-        _audio ? QStringLiteral("audio/unknown") : QStringLiteral("video/unknown"),
-        {}, this, _player, fullscreen);
+    AttachedImageFile::openPreview(_attachments, _file, this, _player, fullscreen);
 }
 
 void AttachedVideoFile::syncVideoActions()
@@ -286,7 +283,7 @@ void AttachedVideoFile::syncVideoActions()
                      Visibility::AlwaysVisible, ITEVideoController::fullscreenIcon(_player->palette(), false));
     connect(full, &QAction::triggered, this, [this] { showViewer(true); });
 
-    const auto link = _attachments.originalFileUrl(_fileId).adjusted(
+    const auto link = _attachments.originalFileUrl(_file.id).adjusted(
         QUrl::RemoveUserInfo | QUrl::RemoveQuery | QUrl::RemoveFragment);
     if (link.isValid() && !link.host().isEmpty()) {
         auto* copy = add(QStringLiteral("inlineVideoCopyLink"), tr("Copy video link"), Visibility::Overflow);
@@ -301,7 +298,7 @@ void AttachedVideoFile::syncVideoActions()
 void AttachedVideoFile::saveAttachmentAs()
 {
     AttachmentSaveFile::chooseAndSave(
-        _attachments, _fileId, _fileName, this,
+        _attachments, _file.id, _file.name, this,
         AttachmentMediaOpener::instance(_attachments).cachedFilePath(_source));
 }
 

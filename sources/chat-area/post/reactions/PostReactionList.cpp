@@ -20,9 +20,11 @@
 #include "PostReactionList.h"
 
 #include <QEvent>
+#include <QResizeEvent>
+#include <QTimer>
 
 #include "PostReaction.h"
-#include "ui_PostReactionList.h"
+#include "ui/FlowLayout.h"
 
 namespace Mattermost {
 
@@ -30,14 +32,21 @@ PostReactionList::PostReactionList(Storage& storage, EmojiRegistry& registry, QW
     : QWidget(parent)
     , storage_(storage)
     , registry_(registry)
-    , ui_(new Ui::PostReactionList)
 {
-    ui_->setupUi(this);
+    new FlowLayout(this, 0, 4);
 }
 
-PostReactionList::~PostReactionList()
+QSize PostReactionList::sizeHint() const
 {
-    delete ui_;
+    // Let short bubbles grow to fit one row, without making that width
+    // a minimum when the viewport or the thread summary limits space.
+    QSize hint(0, 0);
+    for (int i = 0; i < layout()->count(); ++i) {
+        const auto chip = layout()->itemAt(i)->sizeHint();
+        hint.rwidth() += chip.width() + (i ? layout()->spacing() : 0);
+        hint.setHeight(qMax(hint.height(), chip.height()));
+    }
+    return hint;
 }
 
 void PostReactionList::retirePresentation()
@@ -56,34 +65,38 @@ void PostReactionList::addReaction(const QString& emojiName,
     reaction->setPresentationFont(font());
     connect(reaction, &PostReaction::clicked,
             this, &PostReactionList::reactionClicked);
-    ui_->horizontalLayout_2->addWidget(reaction, 0, Qt::AlignLeft);
-    applyPresentationFont();
+    layout()->addWidget(reaction);
+    setMinimumHeight(qMax(minimumHeight(), reaction->minimumHeight()));
+    updateGeometry();
+}
+
+void PostReactionList::resizeEvent(QResizeEvent* event)
+{
+    QWidget::resizeEvent(event);
+    if (event->size().width() != event->oldSize().width())
+        updateRowHeight();
 }
 
 void PostReactionList::changeEvent(QEvent* event)
 {
     QWidget::changeEvent(event);
-    if (event && event->type() == QEvent::FontChange) {
-        applyPresentationFont();
+    if (event->type() == QEvent::FontChange) {
+        for (auto* chip : findChildren<PostReaction*>(QString(), Qt::FindDirectChildrenOnly))
+            chip->setPresentationFont(font());
+        layout()->invalidate();
+        updateRowHeight();
     }
 }
 
-void PostReactionList::applyPresentationFont()
+void PostReactionList::updateRowHeight()
 {
-    const auto chips = findChildren<PostReaction*>(QString(), Qt::FindDirectChildrenOnly);
-    for (PostReaction* reaction : chips) {
-        if (reaction) {
-            reaction->setPresentationFont(font());
-        }
+    // LongListWidget also measures the settled minimum height of the post.
+    const int height = layout()->heightForWidth(width());
+    if (height != minimumHeight()) {
+        setMinimumHeight(height);
+        // Let the parent layout settle before the timeline commits geometry.
+        QTimer::singleShot(0, this, &PostReactionList::dimensionsChanged);
     }
-    ui_->horizontalLayout_2->invalidate();
-    ui_->horizontalLayout_2->activate();
-
-    const int requiredHeight = ui_->horizontalLayout_2->sizeHint().height();
-    setMinimumHeight(requiredHeight);
-    setMaximumHeight(QWIDGETSIZE_MAX);
-    updateGeometry();
-    emit dimensionsChanged();
 }
 
 } /* namespace Mattermost */
