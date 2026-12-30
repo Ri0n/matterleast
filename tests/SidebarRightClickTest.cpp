@@ -247,6 +247,179 @@ private slots:
         check(&attention);
     }
 
+    void explicitlyUnreadThreadTrees()
+    {
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("account-a"));
+        auto session = AccountTestSession::create(account);
+        account.storage()->addUser(QJsonObject{{"id", "user-a"}, {"username", "user-a"}}, true);
+        QVERIFY(account.storage()->addGroupChannel(QJsonObject{
+            {"id", "group-a"}, {"type", "G"}, {"display_name", "Group A"}}));
+        ChannelTree tree;
+        QVERIFY(tree.registerAccount(account));
+        auto* category = tree.appendNode();
+        category->setData(SidebarItem::KindRole, SidebarItem::Category);
+        auto* parent = category->appendChild();
+        parent->setData(SidebarItem::KindRole, SidebarItem::Channel);
+        parent->setData(SidebarItem::AccountIdRole, account.id());
+        parent->setData(SidebarItem::IdRole, "group-a");
+        tree.setNodeExpanded(category, true);
+        tree.show();
+        const quint64 now = QDateTime::currentMSecsSinceEpoch();
+        account.following().markPostUnread("group-a", "root-a", "reply-a", now);
+        account.following().markPostUnread("group-a", "old", "reply-b", now - 61ULL * 86400000);
+        QCOMPARE(parent->childCount(), 0);
+        tree.setThreadFilter(2, true);
+        QTRY_COMPARE(parent->childCount(), 1);
+        QVERIFY(tree.hasUnreadThread(account.id(), "group-a"));
+        QVERIFY(!parent->data(SidebarItem::UnreadRole).toBool());
+        QCOMPARE(parent->childNode(0)->data(SidebarItem::ThreadIdRole).toString(), QString("root-a"));
+        QVERIFY(tree.isNodeExpanded(parent));
+        QVERIFY(!parent->childNode(0)->flags().testFlag(Qt::ItemIsDragEnabled));
+        tree.setNodeExpanded(parent, false);
+        QVERIFY(tree.isNodeExpanded(parent));
+        const auto rect = tree.visualItemRect(parent->childNode(0));
+        const auto gutter = QPoint(rect.left() + 12, rect.center().y());
+        QSignalSpy navigation(&tree, &SidebarTreeView::currentItemChanged);
+        QTest::mousePress(tree.viewport(), Qt::LeftButton, {}, gutter);
+        QTest::mouseRelease(tree.viewport(), Qt::LeftButton, {}, rect.center());
+        QCOMPARE(parent->childNode(0)->data(SidebarItem::KindRole).toInt(), int(SidebarItem::Thread));
+        QTest::mouseClick(tree.viewport(), Qt::LeftButton, {}, gutter);
+        QTRY_COMPARE(parent->childNode(0)->data(SidebarItem::KindRole).toInt(), int(SidebarItem::ThreadBranch));
+        const auto folded = tree.visualItemRect(parent->childNode(0));
+        QVERIFY(folded.height() >= 12 && folded.height() < rect.height());
+        QVERIFY(parent->childNode(0)->data(SidebarItem::UnreadRole).toBool());
+        QVERIFY(tree.hasUnreadThread(account.id(), "group-a"));
+        account.setThreadMode("group-a", ThreadDisplayMode::Inline);
+        QTRY_COMPARE(parent->childCount(), 0);
+        QVERIFY(!tree.hasUnreadThread(account.id(), "group-a"));
+        account.setThreadMode("group-a", ThreadDisplayMode::Default);
+        QTRY_COMPARE(parent->childCount(), 1);
+        QCOMPARE(parent->childNode(0)->data(SidebarItem::KindRole).toInt(), int(SidebarItem::ThreadBranch));
+        QTest::mouseClick(tree.viewport(), Qt::LeftButton, {}, folded.center());
+        QTRY_COMPARE(parent->childNode(0)->data(SidebarItem::KindRole).toInt(), int(SidebarItem::Thread));
+        QCOMPARE(navigation.size(), 0);
+        const auto render = [&] { return tree.viewport()->grab(rect).toImage(); };
+        const auto original = render();
+        account.aliases().save("group-a", {}, "Channel alias");
+        QCOMPARE(render(), original);
+        account.aliases().save("group-a", "root-a", "Thread alias");
+        QVERIFY(render() != original);
+        account.aliases().save("group-a", "root-a", {});
+        account.aliases().save("group-a", {}, {});
+        account.backend()->serverPostEdited("group-a", QJsonObject{
+            {"id", "root-a"}, {"message", " "}, {"file_ids", QJsonArray{"file-a"}}});
+        QTRY_COMPARE(parent->childNode(0)->text(), ChannelTree::tr("Attachment"));
+        tree.setCurrentItem(parent);
+        QTest::keyClick(&tree, Qt::Key_Left);
+        QTRY_COMPARE(parent->childNode(0)->data(SidebarItem::KindRole).toInt(), int(SidebarItem::ThreadBranch));
+        tree.setContextMenuPolicy(Qt::CustomContextMenu);
+        const auto toggleTree = [&tree, parent] {
+            QString label;
+            QObject timerContext;
+            QTimer::singleShot(0, &timerContext, [&tree, &label] {
+                auto* menu = tree.findChild<QMenu*>("conversationActionsMenu");
+                if (!menu) return;
+                menu->close();
+                if (auto* action = menu->findChild<QAction*>("toggleThreadTree")) {
+                    label = action->text();
+                    action->trigger();
+                }
+            });
+            const QPoint pos = tree.visualItemRect(parent).center();
+            QContextMenuEvent context(QContextMenuEvent::Mouse, pos, tree.viewport()->mapToGlobal(pos));
+            QApplication::sendEvent(tree.viewport(), &context);
+            return label;
+        };
+        QCOMPARE(toggleTree(), ChannelTree::tr("Disable thread tree"));
+        QTRY_COMPARE(parent->childCount(), 0);
+        QVERIFY(!tree.hasUnreadThread(account.id(), "group-a"));
+        QVERIFY(account.following().manuallyUnread("group-a", "root-a"));
+        QCOMPARE(toggleTree(), ChannelTree::tr("Enable thread tree"));
+        QTRY_COMPARE(parent->childCount(), 1);
+        QVERIFY(tree.hasUnreadThread(account.id(), "group-a"));
+        QCOMPARE(parent->childNode(0)->data(SidebarItem::KindRole).toInt(), int(SidebarItem::ThreadBranch));
+        QTest::keyClick(&tree, Qt::Key_Right);
+        QTRY_COMPARE(parent->childNode(0)->data(SidebarItem::KindRole).toInt(), int(SidebarItem::Thread));
+        QCOMPARE(tree.currentItem(), parent);
+        QVERIFY(ThreadFollowService::hasAttachment({{"props", QJsonObject{{"attachments", QJsonArray{QJsonObject{}}}}}}));
+        QVERIFY(!ThreadFollowService::hasAttachment({}));
+        tree.setThreadFilter(0, false);
+        QTRY_COMPARE(parent->childCount(), 0);
+        QVERIFY(account.following().manuallyUnread("group-a", "root-a"));
+    }
+
+    void largeThreadTrees_data()
+    {
+        QTest::addColumn<int>("channels");
+        QTest::newRow("many-channels") << 1000;
+        QTest::newRow("one-channel") << 1;
+    }
+
+    void largeThreadTrees()
+    {
+        QFETCH(int, channels);
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("account-a"));
+        auto session = AccountTestSession::create(account);
+        account.storage()->addUser(QJsonObject{{"id", "user-a"}, {"username", "user-a"}}, true);
+        ChannelTree tree;
+        QVERIFY(tree.registerAccount(account));
+        auto* category = tree.appendNode();
+        category->setData(SidebarItem::KindRole, SidebarItem::Category);
+        const quint64 now = QDateTime::currentMSecsSinceEpoch();
+        for (int i = 0; i < channels; ++i) {
+            const auto id = QString("group-%1").arg(i);
+            QVERIFY(account.storage()->addGroupChannel(QJsonObject{
+                {"id", id}, {"type", "G"}, {"display_name", id}}));
+            auto* parent = category->appendChild();
+            parent->setData(SidebarItem::KindRole, SidebarItem::Channel);
+            parent->setData(SidebarItem::AccountIdRole, account.id());
+            parent->setData(SidebarItem::IdRole, id);
+            for (int j = i; j < 5000; j += channels)
+                account.following().markPostUnread(id, QString("root-%1").arg(j), "reply", now - j);
+        }
+        tree.setNodeExpanded(category, true);
+        tree.show();
+        QElapsedTimer timer;
+        timer.start();
+        tree.setThreadFilter(2, false);
+        auto* parent = category->childNode(0);
+        QTRY_COMPARE(parent->childCount(), 5000 / channels);
+        const auto initial = timer.restart();
+        const QPersistentModelIndex original(tree.indexFromItem(parent->childNode(0)));
+        QSignalSpy inserted(tree.model(), &QAbstractItemModel::rowsInserted);
+        account.following().markPostUnread("group-0", "root-new", "reply-new", now + 1);
+        QTRY_COMPARE(parent->childCount(), 5000 / channels + 1);
+        qInfo() << "Thread tree initial and single insert (ms)" << initial << timer.elapsed();
+        QCOMPARE(inserted.size(), 1);
+        QVERIFY(original.isValid());
+        QCOMPARE(original.row(), 1);
+        const auto first = tree.visualItemRect(parent->childNode(0));
+        const auto second = tree.visualItemRect(parent->childNode(1));
+        const auto connector = [&] { return tree.viewport()->grab(
+            QRect(second.left(), second.top(), 22, second.height())).toImage(); };
+        const auto movePointer = [&](const QPoint& pos) {
+            QMouseEvent event(QEvent::MouseMove, QPointF(pos), QPointF(tree.viewport()->mapToGlobal(pos)),
+                              Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(tree.viewport(), &event);
+        };
+        movePointer(first.center());
+        const auto idle = connector();
+        const QPoint gutter(first.left() + 12, first.center().y());
+        movePointer(gutter);
+        QVERIFY(connector() != idle);
+        movePointer(first.center());
+        QCOMPARE(connector(), idle);
+        QTest::mouseClick(tree.viewport(), Qt::LeftButton, {}, gutter);
+        QTRY_COMPARE(parent->childCount(), 1);
+        QCOMPARE(parent->childNode(0)->data(SidebarItem::KindRole).toInt(), int(SidebarItem::ThreadBranch));
+        QTest::mouseClick(tree.viewport(), Qt::LeftButton, {}, tree.visualItemRect(parent->childNode(0)).center());
+        QTRY_COMPARE(parent->childCount(), 5000 / channels + 1);
+        tree.setThreadFilter(0, false);
+        QTRY_COMPARE(parent->childCount(), 0);
+    }
+
     void mergedActivityReplaysRefreshDuringCountNotification()
     {
         AccountManager manager;

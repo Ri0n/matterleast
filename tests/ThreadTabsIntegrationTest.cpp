@@ -287,7 +287,9 @@ public:
     }
     bool failUnreadThreadSnapshot = false;
     bool pagedThreads = false;
+    qint64 pageTime = 0;
     QStringList olderRequests;
+    QUrl lastOlderRequest;
     bool emptyThreadSnapshot = false;
     int threadMembershipStatus = 404;
     int membershipRequests = 0;
@@ -472,10 +474,13 @@ public:
                             const auto before = QUrlQuery(url).queryItemValue("before");
                             if (before.isEmpty()) {
                                 for (int i = 125; i > 100; --i)
-                                    threads.append(QJsonObject{{"id", rootId(i)}, {"post", post(i)}});
+                                    threads.append(QJsonObject{{"id", rootId(i)}, {"post", post(i)},
+                                        {"last_reply_at", pageTime ? pageTime + i : 0}});
                             } else {
                                 olderRequests.append(before);
-                                threads.append(QJsonObject{{"id", rootId(100)}, {"post", post(100)}});
+                                lastOlderRequest = url;
+                                threads.append(QJsonObject{{"id", rootId(100)}, {"post", post(100)},
+                                    {"last_reply_at", pageTime ? pageTime + 100 : 0}});
                             }
                         } else if (!emptyThreadSnapshot) {
                             threads.append(QJsonObject{
@@ -3840,6 +3845,50 @@ private slots:
         QCOMPARE(server.membershipRequests, 0);
     }
 
+    void channelTreeHistoryRequiresStableVisibleDemand()
+    {
+        Server server;
+        server.threadSnapshotFixture = server.pagedThreads = true;
+        server.pageTime = QDateTime::currentMSecsSinceEpoch() - 1000;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("tree-history"));
+        auto& account = fixture.account;
+        auto& session = fixture.backend;
+        session.networkSession().setHost(serverBaseUrl(server));
+        QVERIFY(AccountTestSession::seedLoginUser(session, {{"id", "user-a"}, {"username", "user-a"}}));
+        auto& storage = session.getStorage();
+        QVERIFY(storage.addTeam({{"id", "team-a"}, {"name", "team-a"}}));
+        QVERIFY(storage.addGroupChannel({{"id", "channel"}, {"type", "G"}}));
+        auto& model = account.following();
+        emit session.onAllTeamChannelsPopulated();
+        model.refreshThreads();
+        QTRY_VERIFY(model.findEntry("channel", rootId(125)));
+        ChannelTree tree;
+        QVERIFY(tree.registerAccount(account));
+        auto* team = tree.appendNode();
+        team->setData(SidebarItem::KindRole, SidebarItem::Team);
+        team->setData(SidebarItem::AccountIdRole, account.id());
+        team->setData(SidebarItem::IdRole, "team-a");
+        tree.show();
+        tree.setThreadFilter(1, false);
+        tree.setThreadFilter(2, false);
+        QTest::qWait(450);
+        QVERIFY(server.olderRequests.isEmpty());
+        tree.setThreadFilter(1, true);
+        QTest::qWait(450);
+        QVERIFY(server.olderRequests.isEmpty());
+        tree.setThreadFilter(1, false);
+        QTRY_VERIFY(model.treeHistory().contains(rootId(100)));
+        QCOMPARE(server.olderRequests.size(), 1);
+        QVERIFY(model.olderThreads().isEmpty());
+        tree.hide();
+        tree.show();
+        QTest::qWait(450);
+        QCOMPARE(server.olderRequests.size(), 1);
+        tree.setThreadFilter(0, false);
+        QVERIFY(model.treeHistory().isEmpty());
+    }
+
     void activityPagesAreTemporary()
     {
         Server server;
@@ -3877,8 +3926,42 @@ private slots:
         model.loadOlderThreads();
         QTRY_VERIFY(model.olderThreads().contains(rootId(100)));
         QCOMPARE(server.olderRequests.size(), 3);
-        ThreadFollowService::instance(*session).applyServerFollowingState("team", rootId(100), false);
+        model.clearOlderThreads();
+        model.requestTreeHistory({"team"}, 1000000000000ULL);
+        QTRY_VERIFY(model.treeHistory().contains(rootId(100)));
+        const QUrlQuery query(server.lastOlderRequest);
+        QCOMPARE(query.queryItemValue("per_page"), QString("100"));
+        QCOMPARE(query.queryItemValue("extended"), QString("false"));
+        QCOMPARE(query.queryItemValue("since"), QString("1000000000000"));
         QVERIFY(model.olderThreads().isEmpty());
+        QVERIFY(!model.findEntry("channel", rootId(100)));
+        model.requestTreeHistory({"team"}, 1000000000000ULL);
+        QCOMPARE(server.olderRequests.size(), 4);
+        QMenu historyMenu;
+        ConversationActionsMenu::populate(historyMenu, account, "channel", "team", nullptr, rootId(100));
+        auto* historyAction = historyMenu.findChild<QAction*>("unfollowThread");
+        QVERIFY(historyAction && historyAction->isEnabled());
+        ThreadFollowService::instance(*session).applyServerFollowingState("team", rootId(100), false);
+        QVERIFY(!historyAction->isEnabled());
+        QVERIFY(model.olderThreads().isEmpty());
+        QVERIFY(!model.treeHistory().contains(rootId(100)));
+
+        QMenu menu;
+        ConversationActionsMenu::populate(menu, account, "channel", "team", nullptr, rootId(101));
+        auto* unfollow = menu.findChild<QAction*>("unfollowThread");
+        QVERIFY(unfollow && unfollow->isEnabled());
+        model.markPostUnread("channel", rootId(101), "reply-a", QDateTime::currentMSecsSinceEpoch());
+        const auto lookups = server.membershipRequests;
+        unfollow->trigger();
+        QVERIFY(!unfollow->isEnabled());
+        QTRY_COMPARE(server.followMutations, QList<QByteArray>{"DELETE"});
+        QTRY_VERIFY(!ThreadFollowService::instance(*session).followUpdatePending(rootId(101)));
+        QVERIFY(!unfollow->isEnabled());
+        QCOMPARE(server.membershipRequests, lookups);
+        QVERIFY(model.manuallyUnread("channel", rootId(101)));
+        QMenu after;
+        ConversationActionsMenu::populate(after, account, "channel", "team", nullptr, rootId(101));
+        QVERIFY(!after.findChild<QAction*>("unfollowThread"));
     }
 
     void failedThreadSnapshotDoesNotDiscardUnreadState()
@@ -9009,6 +9092,29 @@ private slots:
         QVERIFY(tree->isNodeHidden(row) && tree->isNodeHidden(parent));
         QCOMPARE(tree->itemFromIndex(stable), row);
         QCOMPARE(parent->data(Qt::ToolTipRole).toString(), QStringLiteral("Category A"));
+
+        auto* mode = MLOptions::instance()->optionObject<int>(CHANNEL_TREE_MODE, 0);
+        const QVariant previousMode = mode->value();
+        const auto restoreMode = qScopeGuard([&] { mode->setValue(previousMode); });
+        mode->setValue(0);
+        auto* button = window.findChild<QPushButton*>("channelsThreadModeButton");
+        QVERIFY(button && !button->isChecked());
+        QCOMPARE(button->size(), unreadOnly->size());
+        account.following().markPostUnread(channel->id, "root-a", "reply-a", QDateTime::currentMSecsSinceEpoch());
+        button->click();
+        QCOMPARE(mode->value().toInt(), 1);
+        QVERIFY(button->isChecked());
+        QTRY_COMPARE(row->childCount(), 1);
+        QTRY_VERIFY(!tree->isNodeHidden(row) && !tree->isNodeHidden(parent));
+        QVERIFY(!row->data(SidebarItem::UnreadRole).toBool());
+        button->click();
+        QCOMPARE(mode->value().toInt(), 2);
+        QVERIFY(button->isChecked());
+        QCOMPARE(button->property(ThemeIconResourceProperty).toString(), QString(":/icons/message-balloon-unread"));
+        button->click();
+        QCOMPARE(mode->value().toInt(), 0);
+        QTRY_VERIFY(tree->isNodeHidden(row) && tree->isNodeHidden(parent));
+        QTRY_COMPARE(row->childCount(), 0);
     }
 
     void acceptedGroupPostPromotesExistingAndHiddenConversations()

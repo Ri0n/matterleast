@@ -357,6 +357,11 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
         add(ACTIVITY_COMPACT, QT_TRANSLATE_NOOP("ApplicationSettings", "Compact Activity"), "boolean", ACTIVITY_COMPACT_DEFAULT);
     }
     add(SHOW_UNREAD_IN_COLLAPSED, QT_TRANSLATE_NOOP("ApplicationSettings", "Show unread chats in collapsed categories"), "boolean", false);
+    if (features.desktop) {
+        section("sidebar", QT_TRANSLATE_NOOP("ApplicationSettings", "Sidebar"), QT_TRANSLATE_NOOP("ApplicationSettings", "Channels"));
+        integer(CHANNEL_TREE_DAYS, QT_TRANSLATE_NOOP("ApplicationSettings", "Thread history (days)"), 7, 0, 60, "",
+            {{"description", QCoreApplication::translate("ApplicationSettings", "Hide threads older than this many days. Zero shows up to 60 days.")}});
+    }
     section("sidebar", QT_TRANSLATE_NOOP("ApplicationSettings", "Sidebar"), QT_TRANSLATE_NOOP("ApplicationSettings", "Activity"));
     const char* categories[] = {
         QT_TRANSLATE_NOOP("ApplicationSettings", "Unread direct messages"),

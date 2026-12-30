@@ -1156,6 +1156,7 @@ void NavigationUiController::activateTab(int index, bool restoreBookmark)
         }
         if (area) {
             tabifyThread(area, index);
+            if (channelTree) channelTree->setThreadArea(area);
             currentLocation = location;
             activeArea = area;
             if (!location.postId.isEmpty()) {
@@ -1633,6 +1634,11 @@ void NavigationUiController::recordCollection(PostCollectionView* page)
 void NavigationUiController::recordLocation(const Location& next, ChatArea* area)
 {
     if (!next.valid()) return;
+    if (channelTree && !(area && area->property("threadDetached").toBool())) {
+        auto* dock = threadStack && !threadStack->isHidden()
+            ? qobject_cast<ChatArea*>(threadStack->currentWidget()) : nullptr;
+        channelTree->setThreadArea(area && area->isThread ? area : dock, area && area->isThread);
+    }
     // Session restore may temporarily activate a channel before applying its
     // saved tab and history snapshot. Those QWidget events are presentation
     // activity, not new navigation; they must not rewrite the owning model.
@@ -2258,6 +2264,7 @@ void NavigationUiController::attachThread(ChatArea* area)
     if (resizeWindow)
         resizeForThreadPane(true, channelWidth, chrome, frameWidthLimit);
     threadStack->show();
+    if (channelTree) channelTree->setThreadArea(area);
     area->show();
     syncSplitterEdgeGutters();
     if (!wasExpanded)
@@ -2420,6 +2427,7 @@ void NavigationUiController::hideThreadPane()
     if (preservedPane)
         preservedPane->setMaximumWidth(std::min(previousMaximum, sizes.value(0)));
     threadStack->hide();
+    if (channelTree) channelTree->setThreadArea(nullptr);
     if (contentSplitter)
         contentSplitter->refresh();
     if (resizeWindow)

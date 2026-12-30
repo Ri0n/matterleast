@@ -42,6 +42,8 @@
         <file alias="voice-microphone">img/voice-microphone.svg</file>
         <file alias="call-start">img/call-start.svg</file>
         <file alias="call-end">img/call-end.svg</file>
+        <file alias="message-balloon-unread">img/message-balloon-unread.svg</file>
+        <file alias="thread-tree">img/thread-tree.svg</file>
         <file alias="message-balloon">img/message-balloon.svg</file>
         <file alias="reply">sources/mobile/icons/reply.svg</file>
         <file alias="more-horizontal">img/more-horizontal.svg</file>

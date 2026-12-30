@@ -1,4 +1,5 @@
 #include "ChannelTree.h"
+#include "navigation/ThreadNavigationOptions.h"
 #include "ChannelItemDelegate.h"
 
 #include <QApplication>
@@ -85,6 +86,9 @@ bool ChannelTree::openItemInTab(SidebarTreeNode* clickedItem)
     if (!account) return false;
     const int kind = clickedItem->data(ItemKindRole).toInt();
     QString channelId;
+    if (kind == SidebarItem::Thread)
+        return account->navigation().openThreadInTab(clickedItem->data(SidebarItem::ChannelIdRole).toString(),
+                                                     clickedItem->data(SidebarItem::ThreadIdRole).toString());
     if (kind == ChannelItemKind) {
         channelId = clickedItem->data(ItemIdRole).toString();
     } else if (kind == VirtualDestinationItemKind
@@ -97,6 +101,16 @@ bool ChannelTree::openItemInTab(SidebarTreeNode* clickedItem)
     }
     if (channelId.isEmpty()) return false;
     return accountVisible(account->id()) && account->navigation().openChannelInTab(channelId);
+}
+
+QModelIndex ChannelTree::threadBranchAt(const QPoint& point) const
+{
+    const auto index = indexAt(point);
+    const int kind = index.data(ItemKindRole).toInt();
+    if (kind == SidebarItem::ThreadBranch
+        || (kind == SidebarItem::Thread && _channelDelegate->threadGutter(visualRect(index)).contains(point)))
+        return index.parent();
+    return {};
 }
 
 void ChannelTree::mousePressEvent(QMouseEvent* event)
@@ -119,9 +133,18 @@ void ChannelTree::mousePressEvent(QMouseEvent* event)
     const QPoint eventPos = event->pos();
 #endif
 
+    branchPress_ = QModelIndex();
+    if (event->button() == Qt::LeftButton && !renderingSidebar && !sidebarDragActive) {
+        branchPress_ = threadBranchAt(eventPos);
+        if (branchPress_.isValid()) {
+            event->accept();
+            return;
+        }
+    }
     if (!renderingSidebar && event->button() == Qt::MiddleButton) {
         SidebarTreeNode* clickedItem = itemAt(eventPos);
-        if (openItemInTab(clickedItem)) {
+        if ((clickedItem && clickedItem->data(ItemKindRole).toInt() == SidebarItem::Thread
+             && !ThreadNavigation::middleClick()) || openItemInTab(clickedItem)) {
             event->accept();
             return;
         }
@@ -152,7 +175,8 @@ void ChannelTree::mousePressEvent(QMouseEvent* event)
     if (!renderingSidebar && previousItem && previousItem == currentItem()) {
         SidebarTreeNode* clickedItem = itemAt(eventPos);
         if (clickedItem == previousItem
-            && clickedItem->data(ItemKindRole).toInt() == ChannelItemKind) {
+            && (clickedItem->data(ItemKindRole).toInt() == ChannelItemKind
+                || clickedItem->data(ItemKindRole).toInt() == SidebarItem::Thread)) {
             activateChannelItem(clickedItem);
             refreshCurrentChannelReadState(clickedItem);
         }
@@ -167,6 +191,12 @@ void ChannelTree::mouseMoveEvent(QMouseEvent* event)
         return;
     }
 
+    if (threadBranchAt(event->pos()).isValid()) viewport()->setCursor(Qt::PointingHandCursor);
+    else viewport()->unsetCursor();
+    if (branchPress_.isValid()) {
+        event->accept();
+        return;
+    }
     if (_channelDelegate->setCategoryHover(indexAt(event->pos()), event->pos()))
         viewport()->update();
 
@@ -194,6 +224,14 @@ void ChannelTree::mouseReleaseEvent(QMouseEvent* event)
         return;
     }
     if (event->button() == Qt::LeftButton) {
+        if (branchPress_.isValid()) {
+            const QModelIndex target = branchPress_;
+            branchPress_ = QModelIndex();
+            event->accept();
+            if (threadBranchAt(event->pos()) == target)
+                toggleThreadBranch(target.data(ItemAccountIdRole).toString(), target.data(ItemIdRole).toString());
+            return;
+        }
         const QModelIndex pressed = categoryPress;
         categoryPress = QModelIndex();
         if (sidebarDragActive) {
@@ -221,6 +259,15 @@ void ChannelTree::keyPressEvent(QKeyEvent* event)
     const auto header = highlightedIndex();
     const bool onHeader = SidebarItem::isCategory(header.data(ItemKindRole).toInt());
     const int key = event->key();
+    auto* row = currentItem();
+    if (!onHeader && row && row->data(ItemKindRole).toInt() == ChannelItemKind && row->childCount()
+        && event->modifiers() == Qt::NoModifier && (key == Qt::Key_Left || key == Qt::Key_Right)) {
+        const bool folded = row->childNode(0)->data(ItemKindRole).toInt() == SidebarItem::ThreadBranch;
+        if (!event->isAutoRepeat() && folded == (key == Qt::Key_Right))
+            toggleThreadBranch(row->data(ItemAccountIdRole).toString(), row->data(ItemIdRole).toString());
+        event->accept();
+        return;
+    }
     if (onHeader && (key == Qt::Key_Return || key == Qt::Key_Enter)
         && (event->modifiers() == Qt::NoModifier || event->modifiers() == Qt::KeypadModifier)) {
         if (!event->isAutoRepeat()) toggleBranch(header);
@@ -257,7 +304,8 @@ QModelIndex ChannelTree::moveCursor(CursorAction action, Qt::KeyboardModifiers m
     auto index = SidebarTreeView::moveCursor(action, modifiers);
     const bool backwards = action == MoveUp || action == MoveEnd
         || action == MovePageUp || action == MovePrevious;
-    while (SidebarItem::isCategory(index.data(ItemKindRole).toInt())) {
+    while (SidebarItem::isCategory(index.data(ItemKindRole).toInt())
+           || index.data(ItemKindRole).toInt() == SidebarItem::ThreadBranch) {
         if (action == MoveLeft || action == MoveRight)
             return currentIndex();
         index = backwards ? indexAbove(index) : indexBelow(index);
@@ -268,6 +316,7 @@ QModelIndex ChannelTree::moveCursor(CursorAction action, Qt::KeyboardModifiers m
 
 void ChannelTree::leaveEvent(QEvent* event)
 {
+    viewport()->unsetCursor();
     if (_channelDelegate->setCategoryHover({}, {}))
         viewport()->update();
     SidebarTreeView::leaveEvent(event);

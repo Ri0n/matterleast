@@ -94,6 +94,13 @@ QString ThreadFollowService::threadPath(const QString& teamId, const QString& th
         + QStringLiteral("/threads/") + threadId;
 }
 
+bool ThreadFollowService::hasAttachment(const QJsonObject& post)
+{
+    return !post.value("file_ids").toArray().isEmpty()
+        || !post.value("metadata").toObject().value("files").toArray().isEmpty()
+        || !post.value("props").toObject().value("attachments").toArray().isEmpty();
+}
+
 void ThreadFollowService::queryThread(const QString& teamId,
                                       const QString& threadId,
                                       ThreadStateCallback callback)
@@ -116,6 +123,11 @@ void ThreadFollowService::queryThread(const QString& teamId,
             state.notFound = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 404;
             if (state.available) {
                 const QJsonObject object = doc.object();
+                const auto post = object.value("post").toObject();
+                state.channelId = post.value("channel_id").toString();
+                state.authorId = post.value("user_id").toString();
+                state.hasAttachment = hasAttachment(post);
+                state.message = post.value("message").toString();
                 state.verifiedActivity = verifiedActivity(object, threadId);
                 state.lastViewedAt = object.value(QStringLiteral("last_viewed_at"))
                     .toVariant().toULongLong();
@@ -361,7 +373,8 @@ void ThreadFollowService::queryTeamPage(
 
     const QString teamId = teamIds->at(teamIndex);
     const QString before = cursor ? cursor->before.value(teamId) : previous;
-    const int perPage = (unreadOnly || history) ? UnreadThreadsPerPage : FollowingThreadsPerPage;
+    const bool bounded = cursor && cursor->since;
+    const int perPage = (unreadOnly || history || bounded) ? UnreadThreadsPerPage : FollowingThreadsPerPage;
 
     // Mattermost stores DM/GM threads with an empty ThreadTeamId. A team-scoped
     // query includes them unless excludeDirect=true. Fetch them together with
@@ -371,11 +384,13 @@ void ThreadFollowService::queryTeamPage(
     QString path = QStringLiteral("users/") + _backend.getLoginUser().id
         + QStringLiteral("/teams/") + teamId
         + QStringLiteral("/threads?threadsOnly=true&extended=")
-        + (history ? QStringLiteral("false") : QStringLiteral("true"))
+        + ((history || bounded) ? QStringLiteral("false") : QStringLiteral("true"))
         + QStringLiteral("&excludeDirect=")
         + (excludeDirect ? QStringLiteral("true") : QStringLiteral("false"))
         + QStringLiteral("&per_page=")
         + QString::number(perPage);
+    if (bounded)
+        path += QStringLiteral("&since=") + QString::number(cursor->since);
     if (unreadOnly) {
         path += QStringLiteral("&unread=true");
     }
@@ -457,6 +472,7 @@ void ThreadFollowService::queryTeamPage(
                     continue;
                 }
                 entry.authorId = post.value(QStringLiteral("user_id")).toString();
+                entry.hasAttachment = hasAttachment(post);
                 entry.message = post.value(QStringLiteral("message")).toString();
                 entry.lastViewedAt = object.value(QStringLiteral("last_viewed_at"))
                     .toVariant().toULongLong();
@@ -470,6 +486,8 @@ void ThreadFollowService::queryTeamPage(
                 entry.unreadMentions = object.value(QStringLiteral("unread_mentions")).toInt();
                 entry.urgent = object.value(QStringLiteral("is_urgent")).toBool();
 
+                if (cursor && entry.lastReplyAt)
+                    cursor->oldest.insert(teamId, entry.lastReplyAt);
                 if (entry.channelId.isEmpty()) {
                     ++missingChannelId;
                 }
@@ -496,6 +514,11 @@ void ThreadFollowService::queryTeamPage(
             // requested by the view on demand instead of being exhausted here.
             if (mode == Listing::Following) {
                 if (cursor) {
+                    if (cursor->since && threads.size() == perPage
+                        && (lastThreadId.isEmpty() || lastThreadId == before)) {
+                        if (callback) callback(false, {});
+                        return;
+                    }
                     if (threads.size() == perPage && !lastThreadId.isEmpty() && lastThreadId != before)
                         cursor->before.insert(teamId, lastThreadId);
                     else

@@ -4,6 +4,18 @@
 <context>
     <name>ApplicationSettings</name>
     <message>
+        <source>Hide threads older than this many days. Zero shows up to 60 days.</source>
+        <translation>Скрывать обсуждения старше указанного числа дней. При нуле показываются обсуждения за последние 60 дней.</translation>
+    </message>
+    <message>
+        <source>Thread history (days)</source>
+        <translation>История обсуждений (дни)</translation>
+    </message>
+    <message>
+        <source>Channels</source>
+        <translation>Каналы</translation>
+    </message>
+    <message>
         <source>Show a bell on followed threads</source>
         <translation>Показывать колокольчик у обсуждений, на которые я подписан</translation>
     </message>
@@ -4635,6 +4647,30 @@
 <context>
     <name>Mattermost::ChannelTree</name>
     <message>
+        <source>Attachment</source>
+        <translation>Вложение</translation>
+    </message>
+    <message>
+        <source>Expand threads (%1 total, %2 unread)</source>
+        <translation>Развернуть обсуждения (всего %1, непрочитанных %2)</translation>
+    </message>
+    <message>
+        <source>Collapse threads</source>
+        <translation>Свернуть обсуждения</translation>
+    </message>
+    <message>
+        <source>Disable thread tree</source>
+        <translation>Отключить дерево обсуждений</translation>
+    </message>
+    <message>
+        <source>Enable thread tree</source>
+        <translation>Включить дерево обсуждений</translation>
+    </message>
+    <message>
+        <source>Thread</source>
+        <translation>Обсуждение</translation>
+    </message>
+    <message>
         <location filename="../sources/channel-tree/SidebarUnreadPreview.h" line="33"/>
         <source>Unread: %1</source>
         <translation>Непрочитанных: %1</translation>
@@ -5665,6 +5701,22 @@
 </context>
 <context>
     <name>Mattermost::MainWindow</name>
+    <message>
+        <source>Thread history incomplete. Switch back to all threads to retry.</source>
+        <translation>История обсуждений загружена не полностью. Чтобы повторить попытку, снова включите все обсуждения.</translation>
+    </message>
+    <message>
+        <source>Unread threads. Hide threads</source>
+        <translation>Непрочитанные обсуждения. Скрыть обсуждения</translation>
+    </message>
+    <message>
+        <source>All threads. Show unread threads</source>
+        <translation>Все обсуждения. Показать непрочитанные обсуждения</translation>
+    </message>
+    <message>
+        <source>Threads hidden. Show all threads</source>
+        <translation>Обсуждения скрыты. Показать все обсуждения</translation>
+    </message>
     <message>
         <location filename="../sources/MainWindowProfile.cpp" line="219"/>
         <source>Status update failed</source>
@@ -10980,6 +11032,14 @@ Option 3
 </context>
 <context>
     <name>QObject</name>
+    <message>
+        <source>Could not unfollow this thread.</source>
+        <translation>Не удалось отписаться от обсуждения.</translation>
+    </message>
+    <message>
+        <source>Unfollow thread</source>
+        <translation>Отписаться от обсуждения</translation>
+    </message>
     <message>
         <source>Thread display mode</source>
         <translation>Режим отображения обсуждений</translation>

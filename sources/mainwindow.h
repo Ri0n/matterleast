@@ -152,6 +152,8 @@ private:
     bool handleSidebarSearchKey(QWidget* target, QKeyEvent* key);
     QTimer* filterDelay = nullptr;
 	void refreshChannelUnreadFilter ();
+    void refreshThreadMode();
+    ThemeIconButton* threadModeButton = nullptr;
     void applyChannelUnreadFilter(const QString& accountId, const QString& channelId);
 	void applySidebarTextFilter(SidebarTreeView* tree) const;
 	void openDirectMessageSearch ();

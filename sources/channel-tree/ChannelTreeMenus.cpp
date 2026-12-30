@@ -1,5 +1,6 @@
 #include "ChannelTree.h"
 
+#include <QAction>
 #include <QMenu>
 #include <QPointer>
 
@@ -12,6 +13,7 @@
 #include "channel-tree-dialogs/UserSearchDialog.h"
 #include "channel-tree-dialogs/ViewTeamMembersListDialog.h"
 #include "ui/ConversationActionsMenu.h"
+#include "ui/IconUtils.h"
 
 namespace Mattermost {
 
@@ -21,12 +23,26 @@ void ChannelTree::showConversationContextMenu(const SidebarTreeNode& row, const 
     auto* account = session ? accountForId(accountIdForBackend(session)) : nullptr;
     if (!account || account->backend() != session)
         return;
-    const QString channelId = row.data(ItemIdRole).toString();
+    const auto root = row.data(SidebarItem::ThreadIdRole).toString();
+    const QString channelId = row.data(root.isEmpty() ? SidebarItem::IdRole : SidebarItem::ChannelIdRole).toString();
     const auto* channel = account->storage()->getChannelById(channelId);
     if (!channel)
         return;
-    ConversationActionsMenu::exec(this, globalPos, *account, channelId,
-        teamContextFor(*channel, row.data(ItemTeamIdRole).toString()));
+    QMenu menu(this);
+    menu.setObjectName(QStringLiteral("conversationActionsMenu"));
+    ConversationActionsMenu::populate(menu, *account, channelId,
+        teamContextFor(*channel, row.data(ItemTeamIdRole).toString()), this, root);
+    if (root.isEmpty() && threadMode_ && channel != account->storage()->sidebarPersonalChannel() && !account->inlineThreads(channelId)) {
+        const bool disabled = threadTreeDisabled(account->id(), channelId);
+        auto* action = new QAction(disabled ? tr("Enable thread tree") : tr("Disable thread tree"), &menu);
+        action->setObjectName(QStringLiteral("toggleThreadTree"));
+        IconUtils::setMenuActionIcon(*action, QStringLiteral(":/icons/thread-tree"));
+        menu.insertAction(menu.findChild<QAction*>("threadMode"), action);
+        connect(action, &QAction::triggered, this, [this, id = account->id(), channelId, disabled] {
+            setThreadTreeEnabled(id, channelId, disabled);
+        });
+    }
+    menu.exec(globalPos);
 }
 
 void ChannelTree::showTeamContextMenu(const SidebarTreeNode& row, const QPoint& globalPos)

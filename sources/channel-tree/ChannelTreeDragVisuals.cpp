@@ -29,6 +29,22 @@ namespace {
 
 constexpr int DragAnimationMs = 160;
 
+template<class Visit>
+void visitBlock(const ChannelTree& tree, SidebarTreeNode* row, const Visit& visit)
+{
+    if (!row || tree.isNodeHidden(row)) return;
+    visit(row);
+    if (tree.isNodeExpanded(row))
+        for (int i = 0; i < row->childCount(); ++i)
+            visitBlock(tree, row->childNode(i), visit);
+}
+
+SidebarTreeNode* blockEnd(const ChannelTree& tree, SidebarTreeNode* row)
+{
+    return row->childCount() && tree.isNodeExpanded(row)
+        ? row->childNode(row->childCount() - 1) : row;
+}
+
 void stopAnimation(QVariantAnimation*& animation)
 {
     if (!animation) {
@@ -67,18 +83,9 @@ void ChannelTree::startDrag(Qt::DropActions supportedActions)
     // turning the cursor into "no drop" when it enters the header above us.
     // Keep the drag in the ordinary Qt mouse event loop instead.
     QRect blockRect = visualItemRect(source);
-    if (kind == CategoryItemKind && isNodeExpanded(source)) {
-        for (int i = 0; i < source->childCount(); ++i) {
-            SidebarTreeNode* child = source->childNode(i);
-            if (!child || isNodeHidden(child)) {
-                continue;
-            }
-            const QRect childRect = visualItemRect(child);
-            if (childRect.isValid() && childRect.height() > 0) {
-                blockRect = blockRect.united(childRect);
-            }
-        }
-    }
+    visitBlock(*this, source, [&](SidebarTreeNode* row) {
+        blockRect = blockRect.united(visualItemRect(row));
+    });
 
     const QPoint cursorInViewport = viewport()->mapFromGlobal(QCursor::pos());
     draggedBlockHotSpotY = blockRect.isValid()
@@ -328,12 +335,7 @@ void ChannelTree::ensureDragSourceVisuals(SidebarTreeNode* source)
         draggedRowExtent += rect.height();
     };
 
-    append(source);
-    if (source->data(ItemKindRole).toInt() == CategoryItemKind && isNodeExpanded(source)) {
-        for (int i = 0; i < source->childCount(); ++i) {
-            append(source->childNode(i));
-        }
-    }
+    visitBlock(*this, source, append);
 
     if (draggedRowExtent <= 0) {
         draggedRowExtent = visualItemRect(source).height();
@@ -418,7 +420,7 @@ SidebarTreeNode* ChannelTree::sourceDropGapAnchor(SidebarTreeNode* source,
         SidebarTreeNode* sibling = parent->childNode(i);
         if (sibling && !isNodeHidden(sibling)) {
             gapAfter = true;
-            return sibling;
+            return blockEnd(*this, sibling);
         }
     }
 
@@ -445,22 +447,9 @@ void ChannelTree::prepareCategoryDragBoundaries(SidebarTreeNode* source)
             return 0;
         }
         int extent = 0;
-        const QRect categoryRect = visualItemRect(category);
-        if (categoryRect.isValid() && categoryRect.height() > 0) {
-            extent += categoryRect.height();
-        }
-        if (isNodeExpanded(category)) {
-            for (int i = 0; i < category->childCount(); ++i) {
-                SidebarTreeNode* child = category->childNode(i);
-                if (!child || isNodeHidden(child)) {
-                    continue;
-                }
-                const QRect childRect = visualItemRect(child);
-                if (childRect.isValid() && childRect.height() > 0) {
-                    extent += childRect.height();
-                }
-            }
-        }
+        visitBlock(*this, category, [&](SidebarTreeNode* row) {
+            extent += qMax(0, visualItemRect(row).height());
+        });
         return extent;
     };
 
@@ -789,7 +778,7 @@ SidebarTreeNode* ChannelTree::channelDropGapAnchor(SidebarTreeNode* source,
             if (row && row->data(ItemKindRole).toInt() == ChannelItemKind
                 && row->data(ItemIdRole).toString() == targetChannelId) {
                 gapAfter = afterTarget;
-                return row;
+                return afterTarget ? blockEnd(*this, row) : row;
             }
         }
     }
@@ -802,7 +791,7 @@ SidebarTreeNode* ChannelTree::channelDropGapAnchor(SidebarTreeNode* source,
             SidebarTreeNode* row = targetCategoryItem->childNode(i);
             if (row && row != source && !isNodeHidden(row)) {
                 gapAfter = true;
-                return row;
+                return blockEnd(*this, row);
             }
         }
     }
@@ -822,7 +811,7 @@ SidebarTreeNode* ChannelTree::categoryDropGapAnchor(SidebarTreeNode* targetCateg
             SidebarTreeNode* row = targetCategoryItem->childNode(i);
             if (row && !isNodeHidden(row)) {
                 gapAfter = true;
-                return row;
+                return blockEnd(*this, row);
             }
         }
     }

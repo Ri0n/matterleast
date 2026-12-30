@@ -17,6 +17,27 @@ The Unread view merges sources by stable channel/thread key; it must not
 overwrite followed-thread entries with channel rows or create a second
 Following/read state owner.
 
+## Channels history ownership
+
+The desktop Channels tree consumes the same account snapshot and manual
+attention as Following. Its additional read history is session-local summary
+data. These rows never become read cursors or Attention entries. Activity
+keeps its own temporary scroll cursor and reset lifetime. A history page
+notifies the tree separately from the global Following snapshot.
+
+Only All mode with read rows enabled requests continuations, after a 400 ms
+delay. Skip teams with no eligible non-inline channels or direct conversations.
+Collapsing a branch only changes local presentation. Continue the recent
+cursor for visible teams and the first team for
+direct coverage. Pages use low priority, 100 rows, no extended participants,
+and a server `since` filter. The client checks timestamps as membership
+changes can also satisfy that filter. The server's strict timestamp cursor
+may omit ties across pages. Keep the last successful page on failure.
+Cycle back to All to retry. No history polling or per-row lookups are needed.
+A newly followed old root missing from the recent snapshot can require one
+targeted summary request. The 60-day tree cap does not restrict Activity
+paging, unread synchronization or subscription maintenance.
+
 ## Purpose
 
 Following is a queue of conversations and threads the user may want to return to.

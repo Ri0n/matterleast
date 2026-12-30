@@ -64,6 +64,7 @@ public:
         bool mentioned = false;
         bool urgent = false;
         bool synthetic = false;
+        bool hasAttachment = false;
         bool muted = false;
 
         ResumeState resumeState = ResumeState::Unknown;
@@ -94,6 +95,10 @@ public:
     bool manuallyUnread(const QString& channelId, const QString& threadId) const;
     // Temporary Activity rows never own unread state or read checkpoints.
     void loadOlderThreads();
+    using Summary = ThreadFollowService::ThreadSummary;
+    const QHash<QString, Summary>& treeHistory() const { return treeHistory_; }
+    void requestTreeHistory(QSet<QString> teams, quint64 since);
+    void releaseTreeHistory();
     void clearOlderThreads();
     const QHash<QString, Entry>& olderThreads() const { return olderThreads_; }
     const QVector<Entry>& entries() const { return entries_; }
@@ -160,6 +165,7 @@ public:
 signals:
     // Empty only when an account-wide snapshot or reset changed the projection.
     void changed(QString channelId);
+    void treeHistoryChanged(QSet<QString> channels, bool failed);
 
 private:
     void reconcileCatalog();
@@ -214,6 +220,17 @@ private:
     QSet<QString> manualAttentionKeys_;
     QVector<Entry> entries_;
     ThreadFollowService::Cursor recentCursor_;
+    ThreadFollowService::Cursor treeCursor_, treePending_;
+    QHash<QString, Summary> treeHistory_;
+    QSet<QString> treeTeams_;
+    QHash<QString, QString> newFollows_;
+    QSet<QString> resolvingFollows_;
+    QHash<QString, quint64> coveredSince_;
+    QSet<QString> staleTreeRows_;
+    bool treeFailed_ = false;
+    quint64 treeSince_ = 0;
+    void resolveNewFollows();
+    void continueTreeHistory();
     ThreadFollowService::Cursor olderCursor_;
     ThreadFollowService::Cursor pendingPage_;
     QHash<QString, Entry> olderThreads_;

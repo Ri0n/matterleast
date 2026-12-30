@@ -68,7 +68,9 @@ public:
     SidebarTreeNode* insertChannel(const QString& accountId, const QString& teamId,
                                    SidebarTreeNode& parent, BackendChannel& channel);
 
+    QHash<QString, QSet<QString>> threadParents;
 signals:
+    void threadProjectionChanged(QString accountId, QSet<QString> channels, bool history, bool failed);
     void accountRemoved(const QString& accountId);
     void sessionChanged(const QString& accountId);
     void followingChanged(const QString& accountId);

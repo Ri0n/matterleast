@@ -303,6 +303,7 @@ void WebSocketEventHandler::handleEvent (const PostDeletedEvent& event)
 	// Invalidations are never admission-gated: a cold channel may still have a
 	// previously cached row that is now known to be stale.
 	emit backend.serverPostBodyInvalidated(event.postId);
+    if (event.rootId.isEmpty()) emit backend.serverRootDeleted(event.postId);
     emit backend.callPostEnded(event.channelId, event.postId);
 
 	BackendChannel* channel = storage.getChannelById (event.channelId);

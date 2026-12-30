@@ -433,6 +433,7 @@ signals:
     void serverPostUnread(const QString& channelId, const QJsonObject& data);
     // Raw post observations are delivered synchronously and before model updates.
     void serverPostBodyObserved(const QJsonObject& post);
+    void serverRootDeleted(const QString& postId);
     void serverPostBodyInvalidated(const QString& postId);
     void serverPostReady(const QString& channelId, const QJsonObject& post);
     void serverPostEdited(const QString& channelId, const QJsonObject& post);

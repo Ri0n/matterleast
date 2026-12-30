@@ -124,6 +124,17 @@ bool SidebarChannelSources::admitAccount(Account& account)
             emit categoriesChanged(id, teamId);
     });
     auto& sidebar = account.conversations();
+    connect(&account, &Account::threadModeChanged, context, [this, id](const QString&) {
+        emit threadProjectionChanged(id, {}, false, false);
+    });
+    connect(&account.following(), &FollowingModel::changed, context,
+            [this, id](const QString& channel) {
+        emit threadProjectionChanged(id, channel.isEmpty() ? QSet<QString>{} : QSet<QString>{channel}, false, false);
+    });
+    connect(&account.following(), &FollowingModel::treeHistoryChanged, context,
+            [this, id](const QSet<QString>& channels, bool failed) {
+        emit threadProjectionChanged(id, channels, true, failed);
+    });
     connect(&account.drafts(), &DraftService::draftsChanged, context,
         [this, id] {
             if (auto* owner = this->account(id))
@@ -592,7 +603,8 @@ SidebarChannelData SidebarChannelSources::channelData(const BackendChannel& chan
 
 
 static SidebarTeamProjection projectTeamChannels(Account& account, const SidebarTeamState& state,
-                                                  bool merged, const BackendChannel* current)
+                                                  bool merged, const BackendChannel* current,
+                                                  const QSet<QString>& extra)
 {
     auto& sidebar = account.conversations();
     auto& storage = *account.storage();
@@ -602,8 +614,14 @@ static SidebarTeamProjection projectTeamChannels(Account& account, const Sidebar
     return projectSidebarTeam(
         state, merged, sidebar.conversationSearchActive(),
         personal ? personal->id : QString(),
-        [&sidebar, current](const SidebarCategory& category, bool applySearch) {
-            return sidebar.visibleChannelIds(category, applySearch, current);
+        [&](const SidebarCategory& category, bool applySearch) {
+            auto ids = sidebar.visibleChannelIds(category, applySearch, current);
+            if (category.type == "direct_messages" && !(applySearch && sidebar.conversationSearchActive())) {
+                for (const auto& id : extra)
+                    if (category.channelIds.contains(id) && !ids.contains(id))
+                        ids.append(id);
+            }
+            return ids;
         },
         [&storage](const QString& id) {
             const auto* channel = storage.getChannelById(id);
@@ -647,7 +665,7 @@ void SidebarChannelSources::reconcileDirectCategories(const QString& accountId,
             if (const auto* favorites = state->categoryByType(QStringLiteral("favorites"));
                 favorites && state->order.contains(favorites->id))
                 subset.order.append(favorites->id);
-            const auto projection = projectTeamChannels(*owner, subset, false, current);
+            const auto projection = projectTeamChannels(*owner, subset, false, current, threadParents.value(accountId));
             reconcileSidebarDirectCategory(*row, projection.channelIds.value(direct->id), input);
             break;
         }
@@ -665,7 +683,7 @@ SidebarTeamReconcileResult SidebarChannelSources::reconcileTeam(
     auto& storage = *owner->storage();
     auto& sidebar = owner->conversations();
     const auto* personal = storage.sidebarPersonalChannel();
-    const auto projection = projectTeamChannels(*owner, state, merged, current);
+    const auto projection = projectTeamChannels(*owner, state, merged, current, threadParents.value(accountId));
     SidebarTeamReconcileInput input;
     input.destinationLabels = destinationLabels;
     if (manager) {
@@ -708,7 +726,12 @@ SidebarTeamReconcileResult SidebarChannelSources::reconcileMerged(
         auto& storage = *owner->storage();
         auto& sidebar = owner->conversations();
         const auto* retained = current && &current->storage == &storage ? current : nullptr;
-        for (const QString& channelId : sidebar.visibleDirectConversationIds(retained)) {
+        auto ids = sidebar.visibleDirectConversationIds(retained);
+        if (!sidebar.conversationSearchActive()) {
+            for (const auto& extra : threadParents.value(id))
+                if (!ids.contains(extra)) ids.append(extra);
+        }
+        for (const QString& channelId : std::as_const(ids)) {
             if (alreadyShown && !sidebar.conversationSearchActive() && alreadyShown(id, channelId))
                 continue;
             auto* channel = storage.getChannelById(channelId);
