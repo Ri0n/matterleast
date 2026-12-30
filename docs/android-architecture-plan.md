@@ -139,6 +139,9 @@ The semantic navigation/presentation boundary was accepted in #445; the existing
 5. Headless source/model/visibility simulation tests for sparse history, prepend/append, reconnect, local echo/confirm/retry, delete/edit/reaction, filters, seek to unloaded root, multi-window observations, thread unread and passive restore. Desktop manual test long text/image/video, fast scroll, anchor stability, tail, unread and memory/materialization budget; compare baseline.
 
 ### A7 — composer and post actions
+
+Quick passes the active root ID to the shared mention provider. See the
+[A7 verification notes](android/a7-composer-post-actions.md).
 1. Reuse existing DraftService, PendingPostService, PostCreateService and AttachmentUploadService for draft, reply/quote/edit, send/priority/poll, attachments, validation, retry/cancel and outgoing state. Keep a separate shared editor-state object only if it has a real independent lifetime and no appropriate existing owner. Use existing services and durable DraftStore; no second draft cache or second upload. Text widget/QTextCursor/IME, formatting toolbar, clipboard paste, key shortcuts, picker and drag are frontend. Represent text edits via semantic ranges or commands, define UTF-16/selection and Unicode semantics. Recording service may depend on Multimedia in optional target; UI handles microphone gesture and permission.
 2. Extract shared actions for edit/delete/reaction/forward/copy permalink/save/mark unread/follow/poll/server actions; existing permissions, canonical SiteURL, exact account, native/permalink compatibility and async errors preserved. UI confirmation is presentation, not a bypass of core validation.
 3. Reuse semantic markdown/link/mention/emoji and structured attachment parsing; split QTextDocument/color/font/theme/rendering into graphical support/Widgets as appropriate. Do not invent new Markdown parser in A unless unavoidable. Headless exposes original/semantic content, graphical frontends may render differently. Shared media metadata/transfer independent of Qite renderer.
@@ -526,3 +529,17 @@ keeps the test driver separate from the mobile entry point and release package.
 See [B5](android/b5-mobile-lifecycle.md) for browser return and cancellation.
 The shared QtCore/Network sign-in code owns provider selection rules and
 one-time exchanges. Quick owns form state and Android handles browser launch.
+
+### Shared channel bookmarks
+
+The desktop and Quick clients use the same session-bound ChannelBookmarks
+controller for the Mattermost channel bookmarks API. MobileController routes
+link activation through the current account. The existing attachment popup
+owns file actions. See [channel controls](android/b2-basic-text-client.md#channel-bookmarks)
+for visibility, lifecycle and verification.
+
+Markdown pages share the bookmark controller's session fence and upload transport.
+The Quick editor and Widgets preview use the same Markdown formatter. See
+[page lifecycle and conflict handling](android/b2-basic-text-client.md#markdown-pages).
+Qt 6 syntax, QML compilation and isolated merge checks passed. Live concurrent
+editing and Android document-provider checks remain outstanding.

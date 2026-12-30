@@ -819,6 +819,40 @@ private slots:
         QCOMPARE(list.hoverHighlightOverlayColor(), QColor(200, 100, 50, 24));
     }
 
+    void hoverPaintRespectsRowHeader()
+    {
+        struct List : TestLongListWidget {
+            QRect hoverHighlightRect(const QWidget* row) const override
+            {
+                return row->geometry().adjusted(0, 12, 0, 0);
+            }
+            QColor hoverHighlightOverlayColor() const override { return Qt::red; }
+        } list;
+        list.resize(480, 180);
+        list.setDefaultItemHeight(60);
+        list.setItemCount(2);
+        list.setRangeAvailable(0, 1);
+        list.setHoverHighlightEnabled(false);
+        list.show();
+        settleEvents();
+        QWidget* row = list.itemWidget(1);
+        QVERIFY(row);
+        const auto render = [&] {
+            QImage image(list.viewport()->size(), QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::white);
+            list.viewport()->render(&image);
+            return image;
+        };
+        const QPoint header = row->pos() + QPoint(5, 11);
+        const QPoint body = header + QPoint(0, 1);
+        const auto before = render();
+        list.setHoverHighlightEnabled(true);
+        list.retainHoverHighlight(row);
+        const auto after = render();
+        QCOMPARE(after.pixelColor(header), before.pixelColor(header));
+        QCOMPARE(after.pixelColor(body), QColor(Qt::red));
+    }
+
     void hoverHighlightOverrideDoesNotChangePhysicalHoverState()
     {
         TestLongListWidget list;

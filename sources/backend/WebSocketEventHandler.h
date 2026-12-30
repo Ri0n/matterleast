@@ -93,6 +93,7 @@ public:
     void handleScheduledPostEvent();
     void handlePostUnreadEvent(const QJsonObject& data,
                                const QJsonObject& broadcast);
+    void bookmarksChanged(const QString& channelId);
     void handleCustomEvent(const QString& eventName,
                            const QJsonObject& data,
                            const QJsonObject& broadcast);

@@ -57,6 +57,7 @@ protected:
     /** All post-based LongLists use the semantic post ID as their stable row key. */
     QString itemIdentity(const QWidget* widget) const override;
     QColor hoverHighlightOverlayColor() const override;
+    QRect hoverHighlightRect(const QWidget* row) const override;
     bool eventFilter(QObject* watched, QEvent* event) override;
     void changeEvent(QEvent* event) override;
     void paintEvent(QPaintEvent* event) override;

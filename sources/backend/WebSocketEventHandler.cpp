@@ -66,6 +66,11 @@ void WebSocketEventHandler::forwardCallsCustomEvent(
     }
 }
 
+void WebSocketEventHandler::bookmarksChanged(const QString& channelId)
+{
+    emit backend.channelBookmarksChanged(channelId);
+}
+
 void WebSocketEventHandler::handleEvent (const ChannelViewedEvent& event)
 {
 	BackendChannel* channel = storage.getChannelById (event.channelId);

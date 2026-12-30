@@ -26,6 +26,8 @@ class EmojiRegistry final : public QObject
 public:
     explicit EmojiRegistry(QObject* parent = nullptr);
 
+    // Local lookup only. Unknown names never trigger a resolver request.
+    std::optional<Emoji> lookupByName(const QString& emojiName) const;
     std::optional<Emoji> resolveByName(const QString& emojiName);
     // Return the local image path from a registry-produced presentation, or empty for Unicode.
     static QString presentationImagePath(const Emoji& emoji);

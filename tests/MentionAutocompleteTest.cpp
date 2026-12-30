@@ -1,6 +1,8 @@
 #include <QJsonObject>
 #include <QtTest>
 
+#include "backend/Account.h"
+#include "backend/AccountManager.h"
 #include "backend/Backend.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
@@ -109,6 +111,44 @@ private slots:
         QVERIFY(mentionUserMatchesPrefix(user, QStringLiteral("boss")));
         QVERIFY(!mentionUserMatchesPrefix(user, QStringLiteral("arget")));
         QVERIFY(!mentionUserMatchesPrefix(user, QStringLiteral("lice")));
+    }
+
+    void threadPeoplePrecedeChannelMembersAndBroadcasts()
+    {
+        AccountManager manager;
+        auto* account = manager.createAccount();
+        Storage& storage = *account->storage();
+        BackendChannel channel(storage, QJsonObject{{"id", "channel-a"}, {"type", "O"}});
+        for (int i = 0; i < 30; ++i) {
+            const auto id = QStringLiteral("member-%1").arg(i);
+            QVERIFY(storage.addUser(userJson(id, id)));
+            addChannelMember(storage, channel, id);
+        }
+        for (const auto& id : QStringList{"person-a", "person-b", "person-c"}) {
+            QVERIFY(storage.addUser(userJson(id, id)));
+            addChannelMember(storage, channel, id);
+        }
+        channel.addPost({{"id", "root-a"}, {"user_id", "person-a"}, {"channel_id", channel.id},
+                         {"participants", QJsonArray{"person-a", "person-b"}}});
+        channel.addPost({{"id", "reply-a"}, {"root_id", "root-a"}, {"channel_id", channel.id},
+                         {"user_id", "person-c"}});
+        ComposerAutocomplete thread(*account, channel, {}, "root-a", {}, nullptr);
+        ComposerAutocomplete main(*account, channel, {}, {}, {}, nullptr);
+        const auto tokens = [](ComposerAutocomplete& provider, const QString& query) {
+            provider.setQuery("@", query);
+            QStringList names;
+            for (const auto& row : provider.candidates("@"))
+                names.append(row.insertText);
+            return names;
+        };
+        const auto names = tokens(thread, {});
+        QCOMPARE(names.mid(0, 3), (QStringList{"person-a", "person-b", "person-c"}));
+        QCOMPARE(names.count("person-a"), 1);
+        QVERIFY(names.at(3).startsWith("member-"));
+        QVERIFY(names.indexOf("channel") > 3);
+        QVERIFY(tokens(main, {}).first().startsWith("member-"));
+        QCOMPARE(tokens(thread, "person-c"), QStringList{"person-c"});
+        QCOMPARE(tokens(thread, "here").value(0), QStringLiteral("here"));
     }
 
     void localCandidatesAreBoundedToChannelMembers()

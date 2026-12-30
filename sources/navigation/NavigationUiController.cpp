@@ -33,6 +33,7 @@
 #include <QStackedWidget>
 #include <QStyle>
 #include <QTabBar>
+#include <QStyleOptionTab>
 #include <QStyleOptionTabBarBase>
 #include <QTabWidget>
 #include <QTimer>
@@ -421,8 +422,14 @@ void NavigationUiController::setupThreadPane()
             base.shape = tabs->shape();
             base.documentMode = tabs->documentMode();
             base.tabBarRect = rect();
-            const int overlap = tabs->style()->pixelMetric(QStyle::PM_TabBarBaseOverlap, &base, tabs);
-            base.rect = QRect(0, height() - overlap, width(), overlap);
+            // Match QTabBar: styles query the overlap with a tab option.
+            // Zero overlap (Windows 11) paints the full base, not an empty strip.
+            QStyleOptionTab tab;
+            tab.shape = base.shape;
+            const int overlap = tabs->style()->pixelMetric(QStyle::PM_TabBarBaseOverlap, &tab, tabs);
+            base.rect = rect();
+            if (overlap > 0)
+                base.rect.setTop(height() - overlap);
             QPainter painter(this);
             if (!tabs->isHidden())
                 painter.setClipRegion(QRegion(rect()).subtracted(tabs->geometry()));

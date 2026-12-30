@@ -345,6 +345,18 @@ QString preserveUserLineBreaks(const QString& text)
         if (fenceEnd != -1) {
             result += text.mid(position, fenceEnd - position);
             position = fenceEnd;
+            // The closing fence owns its newline. Preserve one additional
+            // blank line as a separate, whitespace-only paragraph. Prefixing
+            // the next line instead would break headings, lists and fences.
+            int next = position;
+            bool hasBlankLine = false;
+            while (next < text.size() && text.at(next).isSpace()) {
+                if (text.at(next) == QLatin1Char('\n'))
+                    hasBlankLine = true;
+                ++next;
+            }
+            if (hasBlankLine && next < text.size())
+                result += QStringLiteral("\n&#32;\n");
             continue;
         }
 

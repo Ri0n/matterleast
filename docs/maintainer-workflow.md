@@ -107,6 +107,15 @@ See [Debian debug symbols](debian-debug-symbols.md).
 
 The AppImage toolchain is downloaded by immutable GitHub release-asset IDs and checked against recorded SHA-256 digests. When updating linuxdeploy or linuxdeploy-plugin-qt, update the asset ID and digest together. The Qt deployment must include the XCB and Wayland platform plugins, SQLite driver and SVG image plugin. Qt 6.11 consolidated the Wayland QPA entry point into `libqwayland.so`; do not use the older `libqwayland-egl.so` / `libqwayland-generic.so` names from older linuxdeploy-plugin-qt documentation. MatterLeast only needs the SQLite Qt SQL driver; prune the other `libqsql*.so` plugins from the Qt deployment source before running linuxdeploy, because official Qt binaries also contain drivers whose external vendor libraries (for example Mimer SQL) are not part of the AppImage and must not become accidental runtime dependencies. The Ubuntu 24.04 smoke test intentionally forces XCB because the package also serves as the workaround path for old XInput behavior.
 
+The Linux desktop package jobs enable `MATTERLEAST_BUILD_AD_OPENLDAP`.
+The optional `matterleast-ad-openldap` DEB/RPM requires the matching client
+and the distribution's SASL GSSAPI module. The DEB has separate debug symbols.
+The AppImage ships the provider, OpenLDAP, MIT Kerberos, Cyrus SASL and its
+GSSAPI module. AppRun selects the bundled mechanism while retaining the host
+ticket cache, Kerberos configuration and LDAP trust settings. CI loads the
+extracted plugin with an empty ticket cache and checks GSSAPI discovery and
+library origins. A real LDAPS bind still requires a configured domain.
+
 The AppImage explicitly deploys libsecret and the GLib family from the same
 Ubuntu build baseline, because QtKeychain opens libsecret dynamically and
 linuxdeploy cannot discover it from the executable's DT_NEEDED entries.
@@ -381,8 +390,10 @@ pinned key restrict the URL to the expected GitHub release asset. An APK-only
 backfill that changes published bytes requires re-promoting the stable feed.
 
 ### Native update integration
-Run the Native update integration workflow on a branch to exercise the production
-controllers against the temporary signed HTTPS feed in `tests/update-smoke`.
+Pull requests matching the workflow path filters run only the Android probe.
+To test macOS, manually dispatch Native update integration on the target branch.
+Manual runs exercise both controllers against the temporary signed HTTPS feed
+in `tests/update-smoke`.
 The Android 15 emulator uses the system installer for cancellation and upgrade.
 The Mac runner (Intel by default, Apple Silicon via workflow dispatch) stages two DMGs in separate writable directories and
 checks both a confirmed launch and rollback after an early process exit.

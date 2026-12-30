@@ -8,6 +8,22 @@ def build(arch, state="Successfully built"):
 
 
 class PublicationTests(unittest.TestCase):
+    def test_directory_on_both_architectures_including_jammy(self):
+        for series in p.SERIES:
+            self.assertNotIn(p.AD_PACKAGE, p.required_packages(series, "3.6-2~ubuntu22.04.1"))
+            version = "3.7-1~ubuntu" + p.SERIES[series] + ".1"
+            source = {"status": "Published", "source_package_version": version}
+            builds = [build(arch) for arch in p.ARCHES]
+            binaries = [{"status": "Published", "binary_package_name": name,
+                         "source_package_version": version,
+                         "distro_arch_series_link": f"/ubuntu/{series}/{arch}"}
+                        for arch in p.ARCHES for name in p.required_packages(series, version)]
+            self.assertTrue(p.ready(series, source, builds, binaries))
+            for arch in p.ARCHES:
+                partial = [b for b in binaries if b["binary_package_name"] != p.AD_PACKAGE
+                           or not b["distro_arch_series_link"].endswith("/" + arch)]
+                self.assertFalse(p.ready(series, source, builds, partial))
+
     def test_pending_is_not_failure(self):
         source = {"status": "Pending", "source_package_version": "3.1-1"}
         self.assertFalse(p.ready("noble", source, [build("amd64", "Currently building")], []))

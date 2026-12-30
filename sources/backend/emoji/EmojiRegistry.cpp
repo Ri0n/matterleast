@@ -69,7 +69,7 @@ QString EmojiRegistry::presentationImagePath(const Emoji& emoji)
     return normalizedCustomEmojiPath(path);
 }
 
-std::optional<Emoji> EmojiRegistry::resolveByName(const QString& emojiName)
+std::optional<Emoji> EmojiRegistry::lookupByName(const QString& emojiName) const
 {
     if (const auto builtIn = EmojiInfo::resolveBuiltInByName(emojiName)) {
         return builtIn;
@@ -79,6 +79,13 @@ std::optional<Emoji> EmojiRegistry::resolveByName(const QString& emojiName)
         return customEmojiPresentation(emojiName, *customPath);
     }
 
+    return std::nullopt;
+}
+
+std::optional<Emoji> EmojiRegistry::resolveByName(const QString& emojiName)
+{
+    if (const auto emoji = lookupByName(emojiName))
+        return emoji;
     if (isValidCustomEmojiName(emojiName)) {
         emit customEmojiRequested(emojiName);
     }

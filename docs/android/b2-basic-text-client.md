@@ -190,3 +190,52 @@ team IDs on different servers and late catalog arrival. CI and physical
 Android restart verification are pending.
 
 Quick uses the [shared account snapshot](a4-sidebar.md#restart-and-reconnect) during saved login, so the selected space can appear before the server responds. The application asks each account to flush pending changes when hidden or suspended. The local collapse preference participates in reconciliation, and batched profile completions share one avatar revision per event-loop turn. Quick smoke covers an unchanged refresh and removal of a top-level team. Device verification with slow catalog responses remains open.
+
+### Channel bookmarks
+
+Channel bookmarks are shared server data, separate from saved searches and
+personal saved messages. In the conversation menu, Add bookmark creates the
+first entry. An empty list takes no space. Quick uses a horizontal touch list
+under the channel header with a separate add button. Long press edits or
+removes a bookmark. Widgets offers a context menu, drag reordering and overflow.
+
+The visible channel requests the authoritative list on binding, reconnect,
+bookmark events and successful changes. Hidden views defer invalidations.
+A session or channel change clears rows and invalidates asynchronous completions,
+including document imports. The server enforces mutation permissions. Missing
+or disabled endpoints expose no actions. A 501 disables further probes for the
+session. A 403 applies to one channel. Only explicitly named emoji use the
+account registry. Attachments and third-party images are never prefetched. Android imports provider files off the
+GUI thread using the existing attachment limits.
+
+BackendMultiServerLoginTest exercises the list and write routes, event refresh,
+sorting, filtering, and link/file dispatch with synthetic data. Manual checks
+include narrow layouts, Android Back and a channel switch during file selection.
+
+### Markdown pages
+
+The shared BookmarkPage controller opens UTF-8 .md attachments on demand (256 KiB
+editor limit). Quick presents a Back-aware editor and Widgets uses a tabbed dialog.
+Both render through the chat Markdown formatter. Only explicit Save publishes.
+Every bookmark upload uses the bookmark query flag. Page content goes directly
+into multipart data. Editing patches just the file ID. An ownership change can
+replace the bookmark ID, so follow the server's original_id and updated result.
+
+Re-read the list before upload and immediately before PATCH. Merge independent
+line edits against the opened version and require review. Overlap keeps both
+versions until the markers are resolved. The server has no conditional PATCH,
+so the final read/write race remains. An interrupted upload may leave an
+unreferenced file. Encrypted local drafts and five recent snapshots are scoped
+to server, signed-in user, channel and bookmark. Without a usable local key,
+state stays in memory until the conversation binding changes. One new-page
+draft is available per channel. There is no shared revision log.
+
+BackendMultiServerLoginTest covers page uploads, draft recovery, ID replacement,
+merging and conflict refusal. Device checks should include Back, keyboard
+composition, file export and switching accounts while a page loads.
+
+MessageBubble and the page preview share MessageMarkdownBody, including quote
+cards, mentions and emoji. The page has no post attachments and leaves external
+image loading disabled. Widgets uses MessageContentWidget with the topic's link
+bindings and the normal message code controls. The bookmark preview test opens
+a page from the bar and verifies the code text, copy control and channel link.

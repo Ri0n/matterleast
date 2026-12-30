@@ -58,6 +58,7 @@ public:
     void setText(const QString& text);
     void refreshPalette();
     void setLinkHandler(LinkHandler handler);
+    void bindMarkdownLinks(MessageContentWidget& content);
     // The same team slug used to resolve ~channel references in chat posts.
     void setLinkTeamName(const QString& teamName);
     void setPresenceRoutingEnabled(bool enabled) { presenceRoutingEnabled = enabled; }
@@ -87,7 +88,7 @@ private:
     void updatePopoverGeometry(bool animate);
     QRect targetPopoverGeometry() const;
     void updatePopoverMargins();
-    void configurePopoverLinks();
+    void configureMarkdownLinks(MessageContentWidget& content);
     void animatePopoverTo(const QRect& target, bool hideAfterAnimation);
     void schedulePopoverHide();
     void hidePopoverSoon();

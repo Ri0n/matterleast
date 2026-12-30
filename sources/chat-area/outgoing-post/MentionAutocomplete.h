@@ -38,7 +38,7 @@ struct ComposerCompletionCandidate {
 // Backend across replacement, and stores only bounded result snapshots.
 class ComposerAutocomplete final : public QObject {
 public:
-    ComposerAutocomplete(Account& account, BackendChannel& channel, QString teamContext,
+    ComposerAutocomplete(Account& account, BackendChannel& channel, QString teamContext, QString rootId,
                          std::function<void()> changed, QObject* parent);
     void setQuery(const QString& trigger, const QString& query);
     void clear();
@@ -58,6 +58,7 @@ private:
     QPointer<Account> _account;
     QPointer<BackendChannel> _channel;
     QString _teamContext;
+    QString _rootId;
     QString _trigger;
     QString _query;
     quint64 _generation = 0;

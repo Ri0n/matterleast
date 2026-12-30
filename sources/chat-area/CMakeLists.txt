@@ -21,6 +21,8 @@ target_sources(matterleast-core PRIVATE
 if(TARGET matterleast-widgets)
     target_sources(matterleast-widgets PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/ChannelHeaderTextLabel.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/BookmarkBar.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/BookmarkPageDialog.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/ChannelTopicEditDialog.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/ChatArea.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/ChatAreaComposer.cpp"

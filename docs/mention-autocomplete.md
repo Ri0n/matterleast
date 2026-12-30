@@ -14,7 +14,7 @@ global group search.
 
 ## Composer `@` contract
 
-A thread uses its parent channel for mentions regardless of who has replied.
+A thread keeps its parent channel for network searches.
 Local candidates are available immediately. After 180 ms without a change to
 a non-empty prefix, user and group searches run independently.
 Each response is guarded by the same query/generation so an older asynchronous
@@ -23,11 +23,13 @@ closed completion.
 
 The candidate provider merges, in order:
 
-1. special mentions (`@channel`, `@all`, `@here`);
-2. cached team-associated group mentions;
-3. current server group-search results;
-4. bounded local channel users;
-5. server channel members, then out-of-channel matches, then global matches.
+1. In threads, the root author, summary participants and resident reply authors.
+   Look up profiles by ID before sampling channel members. Inspect at most
+   512 reply IDs per projection because identities survive body eviction.
+   Remote matches with known participant IDs join this tier too.
+2. Local and remote channel users, then outside and global users.
+3. Special mentions, cached team groups and server group matches.
+   An exact group or broadcast token moves to the front.
 
 For prefixes of at least two characters, a successful scoped response with
 fewer than eight distinct usernames across local and server results and no

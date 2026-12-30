@@ -28,6 +28,7 @@
 #include "graphics/AvatarImage.h"
 #include "graphics/AvatarService.h"
 #include "backend/Account.h"
+#include "BookmarkBar.h"
 #include "backend/ActiveDirectory.h"
 
 #include <memory>
@@ -144,6 +145,8 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString teamContex
     // one-pixel divider.
     setSplitterEdgeGutters(true, false);
     ui->listWidget->configure(account_, *this);
+    bookmarks_ = new BookmarkBar(account_, *ui->statusLabel, this);
+    ui->verticalLayout->insertWidget(1, bookmarks_);
     setupHeaderUi();
     setupComposerUi();
     displayMode = account_.threadMode(channel.id);
@@ -599,6 +602,7 @@ void ChatArea::rebuildHeaderActions()
     if (session()) {
         ConversationActionsMenu::populate(*chatActionsMenu, account_,
             channel.id, teamContextId(), this, root_id);
+        if (bookmarks_) bookmarks_->installMenu(chatActionsMenu);
     }
 
     if (isThread) {
@@ -669,6 +673,7 @@ void ChatArea::bindSession(Backend* transport)
     delete sessionConnections_;
     sessionConnections_ = nullptr;
     session_ = transport;
+    if (bookmarks_) bookmarks_->bind(transport, channel.id);
     if (!transport && channel.type == BackendChannel::directChannel)
         refreshHeaderTitle();
     refreshScheduledIndicator();

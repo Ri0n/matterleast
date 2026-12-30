@@ -3643,6 +3643,10 @@
         <source>Server user ID</source>
         <translation>ID пользователя на сервере</translation>
     </message>
+    <message>
+        <source>Add bookmark…</source>
+        <translation>Добавить закладку…</translation>
+    </message>
 </context>
 <context>
     <name>MainWindow</name>
@@ -13706,6 +13710,10 @@ Failed to change plugin state.</source>
 <context>
     <name>WorkProfileEditor</name>
     <message>
+        <source>Looking up colleagues for @%1 on %2 requires a Kerberos ticket. You can use krb5-auth-dialog to obtain and renew it. Names change only on this device.</source>
+        <translation>Для поиска коллег в справочнике (@%1 на %2) нужен билет Kerberos. Получить и продлить его можно в krb5-auth-dialog. Имена изменятся только на этом устройстве.</translation>
+    </message>
+    <message>
         <source>Use your system sign-in to look up colleagues for @%1 on %2. Names change only on this device.</source>
         <translation>Используйте системную учётную запись для поиска коллег в справочнике для @%1 на %2. Имена изменятся только на этом устройстве.</translation>
     </message>
@@ -13792,6 +13800,341 @@ Failed to change plugin state.</source>
     <message>
         <source>Work profile</source>
         <translation>Рабочий профиль</translation>
+    </message>
+</context>
+<context>
+    <name>ChannelBookmarkDialog</name>
+    <message>
+        <source>Add bookmark</source>
+        <translation>Добавить закладку</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Отмена</translation>
+    </message>
+    <message>
+        <source>Change file…</source>
+        <translation>Изменить файл…</translation>
+    </message>
+    <message>
+        <source>Channel bookmarks</source>
+        <translation>Закладки канала</translation>
+    </message>
+    <message>
+        <source>Choose file…</source>
+        <translation>Выбрать файл…</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>Удалить</translation>
+    </message>
+    <message>
+        <source>Delete…</source>
+        <translation>Удалить…</translation>
+    </message>
+    <message>
+        <source>Edit bookmark</source>
+        <translation>Изменить закладку</translation>
+    </message>
+    <message>
+        <source>Optional emoji or :name:</source>
+        <translation>Эмодзи или :имя: (необязательно)</translation>
+    </message>
+    <message>
+        <source>Remove this bookmark for everyone in the channel?</source>
+        <translation>Удалить эту закладку у всех участников канала?</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Сохранить</translation>
+    </message>
+    <message>
+        <source>Title</source>
+        <translation>Название</translation>
+    </message>
+    <message>
+        <source>Create page…</source>
+        <translation>Создать страницу…</translation>
+    </message>
+</context>
+<context>
+    <name>Mattermost::BookmarkBar</name>
+    <message>
+        <source>Add bookmark</source>
+        <translation>Добавить закладку</translation>
+    </message>
+    <message>
+        <source>Add bookmark…</source>
+        <translation>Добавить закладку…</translation>
+    </message>
+    <message>
+        <source>Channel bookmarks</source>
+        <translation>Закладки канала</translation>
+    </message>
+    <message>
+        <source>Choose file</source>
+        <translation>Выбрать файл</translation>
+    </message>
+    <message>
+        <source>Choose file…</source>
+        <translation>Выбрать файл…</translation>
+    </message>
+    <message>
+        <source>Copy link</source>
+        <translation>Копировать ссылку</translation>
+    </message>
+    <message>
+        <source>Delete bookmark</source>
+        <translation>Удаление закладки</translation>
+    </message>
+    <message>
+        <source>Delete…</source>
+        <translation>Удалить…</translation>
+    </message>
+    <message>
+        <source>Edit bookmark</source>
+        <translation>Изменить закладку</translation>
+    </message>
+    <message>
+        <source>Edit…</source>
+        <translation>Изменить…</translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation>Файл</translation>
+    </message>
+    <message>
+        <source>Icon</source>
+        <translation>Значок</translation>
+    </message>
+    <message>
+        <source>Link</source>
+        <translation>Ссылка</translation>
+    </message>
+    <message>
+        <source>More bookmarks</source>
+        <translation>Другие закладки</translation>
+    </message>
+    <message>
+        <source>Move left</source>
+        <translation>Переместить влево</translation>
+    </message>
+    <message>
+        <source>Move right</source>
+        <translation>Переместить вправо</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Открыть</translation>
+    </message>
+    <message>
+        <source>Optional emoji or :name:</source>
+        <translation>Эмодзи или :имя: (необязательно)</translation>
+    </message>
+    <message>
+        <source>Or attach</source>
+        <translation>Или вложение</translation>
+    </message>
+    <message>
+        <source>Remove this bookmark for everyone in the channel?</source>
+        <translation>Удалить эту закладку у всех участников канала?</translation>
+    </message>
+    <message>
+        <source>Save bookmark file</source>
+        <translation>Сохранить файл из закладки</translation>
+    </message>
+    <message>
+        <source>Title</source>
+        <translation>Название</translation>
+    </message>
+    <message>
+        <source>Write in Markdown…</source>
+        <translation>Введите текст в формате Markdown…</translation>
+    </message>
+    <message>
+        <source>Preview</source>
+        <translation>Предпросмотр</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <translation>Изменить</translation>
+    </message>
+    <message>
+        <source>Discard draft</source>
+        <translation>Удалить черновик</translation>
+    </message>
+    <message>
+        <source>Export…</source>
+        <translation>Экспорт…</translation>
+    </message>
+    <message>
+        <source>Create page</source>
+        <translation>Создать страницу</translation>
+    </message>
+    <message>
+        <source>Local history</source>
+        <translation>Локальная история</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Сохранить</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation>Обновить</translation>
+    </message>
+    <message>
+        <source>Discard your local changes?</source>
+        <translation>Отменить локальные изменения?</translation>
+    </message>
+    <message>
+        <source>Export Markdown</source>
+        <translation>Экспорт Markdown</translation>
+    </message>
+    <message>
+        <source>Create page…</source>
+        <translation>Создать страницу…</translation>
+    </message>
+</context>
+<context>
+    <name>Mattermost::ChannelBookmarks</name>
+    <message>
+        <source>Cannot open the selected file.</source>
+        <translation>Не удалось открыть выбранный файл.</translation>
+    </message>
+    <message>
+        <source>Could not change channel bookmarks.</source>
+        <translation>Не удалось изменить закладки канала.</translation>
+    </message>
+    <message>
+        <source>Enter a title of up to 64 characters.</source>
+        <translation>Введите название длиной до 64 символов.</translation>
+    </message>
+    <message>
+        <source>Enter a valid HTTP, HTTPS or Mattermost link.</source>
+        <translation>Введите корректную ссылку HTTP, HTTPS или Mattermost.</translation>
+    </message>
+    <message>
+        <source>File upload failed.</source>
+        <translation>Не удалось загрузить файл.</translation>
+    </message>
+    <message>
+        <source>This bookmark is unavailable.</source>
+        <translation>Эта закладка недоступна.</translation>
+    </message>
+    <message>
+        <source>This bookmark no longer exists.</source>
+        <translation>Эта закладка больше не существует.</translation>
+    </message>
+</context>
+<context>
+    <name>Mattermost::BookmarkPage</name>
+    <message>
+        <source>Draft kept in memory only.</source>
+        <translation>Черновик хранится только в памяти.</translation>
+    </message>
+    <message>
+        <source>This page changed on the server. Check for changes before saving.</source>
+        <translation>Страница на сервере изменилась. Перед сохранением проверьте изменения.</translation>
+    </message>
+    <message>
+        <source>Could not save the local draft.</source>
+        <translation>Не удалось сохранить локальный черновик.</translation>
+    </message>
+    <message>
+        <source>Local draft restored.</source>
+        <translation>Локальный черновик восстановлен.</translation>
+    </message>
+    <message>
+        <source>Pages must be UTF-8 Markdown up to 256 KiB.</source>
+        <translation>Для страницы нужен файл Markdown в UTF-8 размером до 256 КиБ.</translation>
+    </message>
+    <message>
+        <source>Could not load this page.</source>
+        <translation>Не удалось загрузить страницу.</translation>
+    </message>
+    <message>
+        <source>Conflicting edits. Combine both versions and remove the conflict markers.</source>
+        <translation>Конфликт правок. Объедините обе версии и удалите маркеры конфликта.</translation>
+    </message>
+    <message>
+        <source>Server changes merged. Review before saving.</source>
+        <translation>Изменения с сервера объединены с вашими. Проверьте результат перед сохранением.</translation>
+    </message>
+    <message>
+        <source>Enter page text and resolve any conflicts first.</source>
+        <translation>Введите текст страницы и устраните конфликты.</translation>
+    </message>
+    <message>
+        <source>Could not check the server version.</source>
+        <translation>Не удалось проверить версию на сервере.</translation>
+    </message>
+    <message>
+        <source>Page unavailable. Your changes have not been published.</source>
+        <translation>Страница недоступна. Ваши изменения не опубликованы.</translation>
+    </message>
+    <message>
+        <source>Could not prepare the page upload.</source>
+        <translation>Не удалось подготовить страницу к отправке.</translation>
+    </message>
+    <message>
+        <source>Could not confirm the save. Check the channel before retrying.</source>
+        <translation>Сохранение не подтверждено. Перед повторной попыткой проверьте канал.</translation>
+    </message>
+</context>
+<context>
+    <name>BookmarkPagePopup</name>
+    <message>
+        <source>Discard your local changes?</source>
+        <translation>Отменить локальные изменения?</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Отмена</translation>
+    </message>
+    <message>
+        <source>Discard</source>
+        <translation>Сбросить</translation>
+    </message>
+    <message>
+        <source>Create page</source>
+        <translation>Создать страницу</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Закрыть</translation>
+    </message>
+    <message>
+        <source>Title</source>
+        <translation>Название</translation>
+    </message>
+    <message>
+        <source>Write in Markdown…</source>
+        <translation>Введите текст в формате Markdown…</translation>
+    </message>
+    <message>
+        <source>Local history</source>
+        <translation>Локальная история</translation>
+    </message>
+    <message>
+        <source>Preview</source>
+        <translation>Предпросмотр</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <translation>Изменить</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Сохранить</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation>Обновить</translation>
+    </message>
+    <message>
+        <source>Export…</source>
+        <translation>Экспорт…</translation>
     </message>
 </context>
 </TS>

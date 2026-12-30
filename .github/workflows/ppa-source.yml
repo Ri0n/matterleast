@@ -132,6 +132,21 @@ jobs:
           shopt -s nullglob
           calls=(deb-build/matterleast-calls-gstreamer_*.deb)
           version=$(jq -er .version ppa-source/manifest.json)
+          test ! -e "$plugin_dir/ad-openldap.so"
+          ad=(deb-build/matterleast-ad-openldap_*.deb)
+          if [[ "$(jq -r .ad ppa-source/manifest.json)" == true ]]; then
+            test "${#ad[@]}" = 1
+            test "$(dpkg-deb -f "${ad[0]}" Version)" = "$version"
+            depends=$(dpkg-deb -f "${ad[0]}" Depends)
+            grep -Fq "matterleast (= $version)" <<< "$depends"
+            grep -Fq libsasl2-modules-gssapi-mit <<< "$depends"
+            "${apt[@]}" install -y "./${ad[0]}"
+            test -s "$plugin_dir/ad-openldap.so"
+            ldd "$plugin_dir/ad-openldap.so" > ad-loader.txt
+            if grep -F 'not found' ad-loader.txt; then exit 1; fi
+          else
+            test "${#ad[@]}" = 0
+          fi
           # Calls must stay separate from the runtime/SDK and be available on
           # the exact same Debian revision, with complete loader dependencies.
           if [[ "$(jq -r .calls ppa-source/manifest.json)" == true ]]; then

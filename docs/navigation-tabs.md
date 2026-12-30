@@ -15,6 +15,9 @@ collapses. Live preview and Cancel move the same controls between layouts.
 Enabling the option moves the toolbar to the top right. The sidebar tab strip and conversation row share a baseline.
 The sidebar page stack sets the row height, including native tab style spacing.
 The native tab base extends behind the toolbar even when tabs are hidden.
+Match QTabBar by querying the overlap with a tab option. A positive overlap
+limits painting to the bottom strip. A zero overlap uses the full row, as
+required by the Windows 11 style.
 Only the tabs scroll. The profile avatar fits the compact row and custom status
 text appears on the emoji tooltip or the avatar for text-only statuses.
 The splitter stays draggable through the row, with its line starting below it.
