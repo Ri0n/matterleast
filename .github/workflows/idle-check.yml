@@ -1,0 +1,45 @@
+name: Wayland idle compatibility
+on:
+  push:
+    branches: [ai/wayland-idle-check]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  idle:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['debian:trixie', 'ubuntu:24.04']
+    container: ${{ matrix.image }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install nested desktops
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends g++ pkg-config qt6-base-dev libwayland-dev wayland-utils kwin-wayland xvfb xauth xdotool dbus-daemon sway mutter libgl1-mesa-dri libegl-mesa0 xkb-data fonts-dejavu-core
+          useradd -m tester
+          dpkg-query -W kwin-wayland sway mutter
+      - name: Compile production idle provider
+        run: |
+          src=sources/platform/desktop/activity
+          wayland-scanner client-header "$src/ext-idle-notify-v1.xml" ext-idle-notify-v1-client.h
+          wayland-scanner private-code "$src/ext-idle-notify-v1.xml" idle.c
+          gcc -c idle.c
+          g++ -std=c++20 -fPIC -I"$src" -I. -DMATTERLEAST_HAVE_WAYLAND_IDLE -DMATTERLEAST_HAVE_MUTTER_IDLE tests/idlecheck/sample.cpp "$src/WaylandIdleSource.cpp" idle.o $(pkg-config --cflags --libs Qt6Core Qt6DBus wayland-client) -o /tmp/sample
+          cp tests/idlecheck/run.sh /tmp/idlecheck.sh
+      - name: Check keyboard, pointer and idle
+        run: |
+          cd /tmp
+          rc=0
+          for wm in kwin sway mutter; do
+            echo "Checking $wm"
+            timeout 55 runuser -u tester -- xvfb-run -a dbus-run-session -- bash /tmp/idlecheck.sh "$wm" || rc=1
+          done
+          exit "$rc"
