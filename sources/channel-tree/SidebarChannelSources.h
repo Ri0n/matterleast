@@ -29,6 +29,19 @@ public:
     explicit SidebarChannelSources(QObject* parent = nullptr);
     ~SidebarChannelSources() override;
 
+    struct ThreadRow {
+        QString id, author, text;
+        quint64 time;
+        int mentions;
+        bool unread, active;
+    };
+    struct ThreadBranch {
+        QVector<ThreadRow> rows;
+        quint64 oldest = 0;
+        bool unread = false, direct = false;
+    };
+    static ThreadBranch threadBranch(Account& account, const QString& channelId, quint64 since,
+                                     bool includeRead, const QString& activeRoot, bool selected);
     bool attach(Account& account, Backend& backend);
     // Queues watch the account even when no transport is admitted.
     bool watchAccount(Account& account);

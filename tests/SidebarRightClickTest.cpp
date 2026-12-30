@@ -387,6 +387,10 @@ private slots:
         auto* parent = category->childNode(0);
         QTRY_COMPARE(parent->childCount(), 5000 / channels);
         const auto initial = timer.restart();
+        QCOMPARE(int(account.following().threadIndexes("group-0").size()), 5000 / channels);
+        const auto branch = SidebarChannelSources::threadBranch(account, "group-0", now - 5001, false, {}, false);
+        QCOMPARE(int(branch.rows.size()), 5000 / channels);
+        QVERIFY(branch.unread);
         const QPersistentModelIndex original(tree.indexFromItem(parent->childNode(0)));
         QSignalSpy inserted(tree.model(), &QAbstractItemModel::rowsInserted);
         account.following().markPostUnread("group-0", "root-new", "reply-new", now + 1);

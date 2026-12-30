@@ -87,6 +87,8 @@ public:
                                    const QString& threadId,
                                    bool following);
     void acceptFollowingSnapshot(const QVector<ThreadSummary>& threads);
+    // Activity consumes one normal page at a time, including cached results.
+    static constexpr int FollowingThreadsPerPage = 25;
     struct FollowingCursor {
         QStringList teams;
         QHash<QString, QString> before;

@@ -211,7 +211,7 @@ public:
     bool retainedThreadParent(const QString& account, const QString& channel) const;
     bool hasUnreadThread(const QString& account, const QString& channel) const;
 signals:
-    void threadRowsChanged();
+    void threadRowsChanged(const QString& account, const QString& channel);
     void threadHistoryFailed(bool failed);
     void categoryPresentationChanged();
     void teamSelectionChanged();
@@ -247,7 +247,7 @@ private:
     int threadMode_ = 0;
     bool threadSelected_ = false;
     bool historyPaused_ = true;
-    bool historyError_ = false;
+    void refreshHistoryError();
     bool threadUnreadOnly_ = false;
     QPointer<ChatArea> threadArea_;
     QTimer* historyDelay_ = nullptr;
@@ -265,6 +265,7 @@ private:
     void attachTeamToAccountRoot(SidebarTreeNode* team);
     using ScopedId = QPair<QString, QString>;
     QSet<ScopedId> changedThreadChannels_;
+    ScopedId activeThreadChannel_;
     // Keep the remote identifier local to its owning account. The row role
     // takes priority for retained/moved items; before login it is unbound.
     ScopedId scopedId(const QString& remoteId) const

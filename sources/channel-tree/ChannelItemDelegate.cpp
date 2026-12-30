@@ -445,7 +445,7 @@ bool ChannelItemDelegate::eventFilter(QObject* watched, QEvent* event)
             QString original = row.data().toString();
             const auto message = row.data(Qt::ToolTipRole).toString();
             if (row.data(SidebarItem::KindRole).toInt() == SidebarItem::Thread && !message.isEmpty())
-                original = row.data(SidebarItem::ThreadTitleRole).toString() + QStringLiteral(" — ") + message;
+                original = (threadTitle ? threadTitle(row) : row.data(SidebarItem::ThreadTitleRole).toString()) + QStringLiteral(" — ") + message;
             else if (directoryName && (channelType(row) == BackendChannel::directChannel
                                        || channelType(row) == BackendChannel::groupChannel)) {
                 const auto local = directoryName(row, false);
@@ -961,7 +961,7 @@ void ChannelItemDelegate::paint(QPainter* painter,
         const QRect second(textRect.left(), textRect.bottom() + 3, textRect.width(), detailMetrics.height());
         QString preview;
         if (thread) {
-            const auto title = index.data(SidebarItem::ThreadTitleRole).toString();
+            const auto title = threadTitle ? threadTitle(index) : index.data(SidebarItem::ThreadTitleRole).toString();
             if (!title.isEmpty()) text = title;
             preview = index.data(SidebarItem::ThreadSnippetRole).toString();
         }

@@ -23,6 +23,7 @@ public:
     QRect threadGutter(const QRect& row) const;
     bool compact = true;
     std::function<bool(const QModelIndex&)> branchOpen;
+    std::function<QString(const QModelIndex&)> threadTitle;
     std::function<QString(const QModelIndex&, bool)> directoryName;
     std::function<QString(const QModelIndex&)> conversationPreview;
     std::function<EmojiRegistry*(const QModelIndex&)> previewEmojiRegistry;

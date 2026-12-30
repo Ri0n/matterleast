@@ -7,6 +7,7 @@
 
 #include "backend/Account.h"
 #include "backend/AccountManager.h"
+#include <QCoreApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include "backend/Backend.h"
@@ -19,8 +20,62 @@
 #include "backend/types/UserCustomStatus.h"
 #include "backend/types/BackendTeam.h"
 #include "backend/types/BackendChannel.h"
+#include "backend/types/BackendPost.h"
 
 namespace Mattermost {
+
+SidebarChannelSources::ThreadBranch SidebarChannelSources::threadBranch(
+    Account& owner, const QString& channelId, quint64 since, bool includeRead,
+    const QString& activeRoot, bool selected)
+{
+    ThreadBranch branch;
+    const auto* parent = owner.storage()->getChannelById(channelId);
+    if (!parent || parent->delete_at || parent == owner.storage()->sidebarPersonalChannel()
+        || owner.inlineThreads(channelId)) return branch;
+    const auto& model = owner.following();
+    QSet<QString> seen;
+    const auto add = [&](const QString& root, QString author, QString text, quint64 time,
+                         int mentions, bool unread, bool attachment) {
+        if (seen.contains(root)) return;
+        seen.insert(root);
+        const bool active = root == activeRoot;
+        if (const auto* post = parent->postIdToPost.value(root)) {
+            if (post->isDeleted || post->delete_at) return;
+            text = post->message;
+            attachment = attachment || !post->files.empty()
+                || !post->props.toObject().value("attachments").toArray().isEmpty();
+            author = post->user_id;
+            time = std::max<quint64>(time, std::max(post->last_reply_at, post->create_at));
+        }
+        if (time < since && !active) return;
+        if (time >= since) {
+            if (!branch.oldest || time < branch.oldest) branch.oldest = time;
+            branch.unread |= unread;
+        }
+        if (((unread && time >= since) || (active && selected))
+            && (parent->type == BackendChannel::directChannel || parent->type == BackendChannel::groupChannel))
+            branch.direct = true;
+        if (!active && !unread && !includeRead) return;
+        if (attachment && text.trimmed().isEmpty())
+            text = QCoreApplication::translate("Mattermost::ChannelTree", "Attachment");
+        branch.rows.append(ThreadRow{root, author, text, time, mentions, unread, active});
+    };
+    for (int index : model.threadIndexes(channelId)) {
+        const auto& row = model.entries().at(index);
+        if (row.synthetic && !model.manuallyUnread(channelId, row.threadId)) continue;
+        add(row.threadId, row.authorId, row.message, row.lastReplyAt,
+            row.unreadMentions, row.requiresAttention(), row.hasAttachment);
+    }
+    if (includeRead) {
+        for (const auto& id : model.historyIds(channelId)) {
+            const auto row = model.treeHistory().constFind(id);
+            if (row != model.treeHistory().cend())
+                add(id, row->authorId, row->message, row->lastReplyAt, 0, false, row->hasAttachment);
+        }
+    }
+    if (!activeRoot.isEmpty()) add(activeRoot, {}, {}, 0, 0, false, false);
+    return branch;
+}
 
 namespace {
 QString branchKey(const SidebarTreeNode& row)

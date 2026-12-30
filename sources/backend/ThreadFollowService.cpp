@@ -37,11 +37,6 @@
 namespace Mattermost {
 namespace {
 
-// Match the web client's normal Followed threads page size. The full followed
-// history can contain thousands of entries, so it must not be exhausted during
-// an ordinary refresh. Unread-only queries are small and are intentionally
-// exhausted so Attention gets an authoritative snapshot.
-constexpr int FollowingThreadsPerPage = 25;
 constexpr int UnreadThreadsPerPage = 100;
 
 uint64_t verifiedActivity(const QJsonObject& object, const QString& id)

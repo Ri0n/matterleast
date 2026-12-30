@@ -3881,12 +3881,72 @@ private slots:
         QTRY_VERIFY(model.treeHistory().contains(rootId(100)));
         QCOMPARE(server.olderRequests.size(), 1);
         QVERIFY(model.olderThreads().isEmpty());
+        model.loadOlderThreads();
+        QTRY_VERIFY(model.olderThreads().contains(rootId(100)));
+        QCOMPARE(server.olderRequests.size(), 1);
+        model.clearOlderThreads();
+        QVERIFY(model.treeHistory().contains(rootId(100)));
         tree.hide();
         tree.show();
         QTest::qWait(450);
         QCOMPARE(server.olderRequests.size(), 1);
         tree.setThreadFilter(0, false);
         QVERIFY(model.treeHistory().isEmpty());
+    }
+
+    void sharedThreadHistory_data()
+    {
+        QTest::addColumn<bool>("treeFirst");
+        QTest::newRow("activity-before-tree") << false;
+        QTest::newRow("concurrent-tree-and-activity") << true;
+    }
+
+    void sharedThreadHistory()
+    {
+        QFETCH(bool, treeFirst);
+        Server server;
+        server.threadSnapshotFixture = server.pagedThreads = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("history"));
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        QVERIFY(AccountTestSession::seedLoginUser(backend, {{"id", "user-a"}, {"username", "user-a"}}));
+        QVERIFY(backend.getStorage().addTeam({{"id", "team-a"}, {"name", "team-a"}}));
+        QVERIFY(backend.getStorage().addGroupChannel({{"id", "channel"}, {"type", "G"}}));
+        auto& model = fixture.account.following();
+        emit backend.onAllTeamChannelsPopulated();
+        model.refreshThreads();
+        QTRY_VERIFY(model.findEntry("channel", rootId(125)));
+        const quint64 since = 1000000040000ULL;
+        if (treeFirst) model.requestTreeHistory({"team-a"}, since);
+        model.loadOlderThreads();
+        QTRY_VERIFY(model.olderThreads().contains(rootId(100)));
+        if (!treeFirst) model.requestTreeHistory({"team-a"}, since);
+        QTRY_VERIFY(model.historyIds("channel").contains(rootId(100)));
+        QCOMPARE(server.olderRequests.size(), 1);
+        model.clearOlderThreads();
+        QVERIFY(model.olderThreads().isEmpty());
+        QSet<QString> removed;
+        QObject observer;
+        connect(&model, &FollowingModel::treeHistoryChanged, &observer,
+                [&](const QSet<QString>& channels, bool) { removed.unite(channels); });
+        if (treeFirst) {
+            // Frequent updates must not postpone expiry indefinitely.
+            for (quint64 delta : {20000ULL, 40000ULL, 60001ULL})
+                model.requestTreeHistory({"team-a"}, since + delta);
+            QVERIFY(model.historyIds("channel").contains(rootId(101)));
+        } else {
+            // Recovery ends on the recent page with no continuation to notify the view.
+            server.pagedThreads = false;
+            server.emptyThreadSnapshot = true;
+            emit backend.onRealtimeRecovered();
+            model.refreshThreads();
+            QTRY_VERIFY(!model.findEntry("channel", rootId(125)));
+            model.requestTreeHistory({"team-a"}, since);
+        }
+        QVERIFY(!model.treeHistory().contains(rootId(100)));
+        QVERIFY(!model.historyIds("channel").contains(rootId(100)));
+        QVERIFY(removed.contains("channel"));
     }
 
     void activityPagesAreTemporary()

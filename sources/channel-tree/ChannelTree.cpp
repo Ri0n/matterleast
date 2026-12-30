@@ -178,9 +178,9 @@ ChannelTree::ChannelTree (QWidget* parent)
             [this](const QString& account, const QSet<QString>& channels, bool history, bool failed) {
         if (!threadMode_ || !accountVisible(account)) return;
         if (history) {
-            if (failed) historyError_ = true;
-            emit threadHistoryFailed(historyError_);
-        } else if (channels.isEmpty() && !historyPaused_ && !historyError_ && !historyDelay_->isActive()) {
+            refreshHistoryError();
+            if (failed && channels.isEmpty()) return;
+        } else if (channels.isEmpty() && !historyPaused_ && !historyDelay_->isActive()) {
             historyDelay_->start(400);
         }
         if (channels.isEmpty()) changedThreadChannels_.clear();
@@ -289,6 +289,7 @@ ChannelTree::ChannelTree (QWidget* parent)
 
     connect(&_sources, &SidebarChannelSources::profileResolved, this,
         [this](const QString& id, const QString& userId) {
+            if (threadMode_ && !_channelDelegate->compact) viewport()->update();
             auto* owner = backendForAccount(id);
             auto* user = owner ? owner->getStorage().getUserById(userId) : nullptr;
             const auto* channel = user ? owner->getStorage().getDirectChannelByUserId(userId) : nullptr;
@@ -328,6 +329,21 @@ ChannelTree::ChannelTree (QWidget* parent)
         });
 
     _channelDelegate = new ChannelItemDelegate(this);
+    _channelDelegate->threadTitle = [this](const QModelIndex& index) {
+        auto* account = accountForId(index.data(ItemAccountIdRole).toString());
+#ifdef MATTERLEAST_HAS_DIRECTORY
+        if (account) {
+            if (auto* directory = ActiveDirectory::forSession(account->backend()))
+                connect(directory, &ActiveDirectory::changed, viewport(),
+                        qOverload<>(&QWidget::update), Qt::UniqueConnection);
+        }
+#endif
+        const auto* user = account ? account->storage()->getUserById(
+            index.data(SidebarItem::UserIdRole).toString()) : nullptr;
+        const auto name = user ? user->getDisplayName(false) : tr("Thread");
+        const auto stamp = index.data(SidebarItem::ThreadTitleRole).toString();
+        return stamp.isEmpty() ? name : name + QStringLiteral(" · ") + stamp;
+    };
 #ifdef MATTERLEAST_HAS_DIRECTORY
     _channelDelegate->directoryName = [this](const QModelIndex& index, bool request) -> QString {
         auto* account = accountForId(index.data(ItemAccountIdRole).toString());

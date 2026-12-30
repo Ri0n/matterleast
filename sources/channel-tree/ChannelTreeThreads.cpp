@@ -47,12 +47,7 @@ quint64 cutoff()
     return QDateTime::currentMSecsSinceEpoch() - (days ? days : 60) * 86400000LL;
 }
 
-struct TreeEntry {
-    QString id, author, text;
-    quint64 time;
-    int mentions;
-    bool unread, active;
-};
+using TreeEntry = SidebarChannelSources::ThreadRow;
 }
 
 bool ChannelTree::threadTreeDisabled(const QString& account, const QString& channel) const
@@ -68,7 +63,8 @@ void ChannelTree::setThreadTreeEnabled(const QString& account, const QString& ch
     if (enabled) disabled.remove(channel);
     else disabled.insert(channel);
     MLOptions::instance()->setValue(disabledKey(account), QStringList(disabled.values()));
-    changedThreadChannels_.clear();
+    if (!threadUpdate_->isActive() || !changedThreadChannels_.isEmpty())
+        changedThreadChannels_.insert({account, channel});
     threadUpdate_->start(0);
     if (threadMode_ == 1 && !threadUnreadOnly_ && !historyPaused_) historyDelay_->start(400);
 }
@@ -96,9 +92,21 @@ void ChannelTree::pauseHistory()
             owner->following().requestTreeHistory({}, cutoff());
 }
 
+void ChannelTree::refreshHistoryError()
+{
+    for (const auto& id : _sources.ids()) {
+        auto* owner = accountForId(id);
+        if (owner && accountVisible(id) && owner->following().treeHistoryFailed()) {
+            emit threadHistoryFailed(true);
+            return;
+        }
+    }
+    emit threadHistoryFailed(false);
+}
+
 void ChannelTree::requestHistory()
 {
-    if (historyPaused_ || historyError_ || threadMode_ != 1 || threadUnreadOnly_ || !isVisible()) return;
+    if (historyPaused_ || threadMode_ != 1 || threadUnreadOnly_ || !isVisible()) return;
     QHash<QString, QSet<QString>> teams;
     for (const auto& key : sidebarModel()->teamRows().keys()) {
         if (!teamRootVisible(key.first, key.second)) continue;
@@ -138,7 +146,7 @@ void ChannelTree::setThreadFilter(int mode, bool unreadOnly)
     threadMode_ = mode;
     threadUnreadOnly_ = unreadOnly;
     pauseHistory();
-    historyError_ = false;
+    refreshHistoryError();
     if (!mode) {
         for (const auto& id : _sources.ids())
             if (auto* owner = accountForId(id)) owner->following().releaseTreeHistory();
@@ -152,7 +160,13 @@ void ChannelTree::setThreadFilter(int mode, bool unreadOnly)
 void ChannelTree::setThreadArea(ChatArea* area, bool select)
 {
     if (!threadArea_ && !area && !threadSelected_) return;
-    changedThreadChannels_.clear();
+    const ScopedId next = area && area->account()
+        ? ScopedId{area->account()->id(), area->getChannel().id} : ScopedId{};
+    if (!threadUpdate_->isActive() || !changedThreadChannels_.isEmpty()) {
+        if (!activeThreadChannel_.first.isEmpty()) changedThreadChannels_.insert(activeThreadChannel_);
+        if (!next.first.isEmpty()) changedThreadChannels_.insert(next);
+    }
+    activeThreadChannel_ = next;
     threadArea_ = area;
     threadSelected_ = area && select;
     if (threadMode_) threadUpdate_->start(0);
@@ -195,70 +209,44 @@ void ChannelTree::updateThreadRows()
     if (dirty.isEmpty()) threadExpiry_->stop();
     const auto since = cutoff();
     quint64 next = 0;
+    const bool includeRead = threadMode_ == 1 && !threadUnreadOnly_;
+    QHash<QString, QSet<QString>> requested;
+    for (const auto& key : std::as_const(dirty))
+        requested[key.first].insert(key.second);
     QHash<QString, QSet<QString>> directs;
-    if (dirty.isEmpty()) {
-        unreadParents_.clear();
-    } else {
-        directs = _sources.threadParents;
-        for (const auto& key : std::as_const(dirty)) {
-            unreadParents_[key.first].remove(key.second);
-            directs[key.first].remove(key.second);
-        }
-    }
+    if (dirty.isEmpty()) unreadParents_.clear();
+    else directs = _sources.threadParents;
     QMap<ScopedId, QVector<TreeEntry>> groups;
     QHash<QString, QSet<QString>> folded;
-    for (const auto& account : _sources.ids()) {
+    const auto accounts = dirty.isEmpty() ? _sources.ids()
+        : QSet<QString>(requested.keyBegin(), requested.keyEnd());
+    for (const auto& account : accounts) {
         auto* owner = accountForId(account);
         if (!owner || !accountVisible(account) || !threadMode_) continue;
-        auto& model = owner->following();
-        auto& storage = *owner->storage();
         const auto ids = MLOptions::instance()->value<QStringList>(collapsedKey(account), {});
         folded.insert(account, QSet<QString>(ids.cbegin(), ids.cend()));
         const auto disabled = disabledChannels(account);
-        QHash<QString, bool> inlineMode;
-        QSet<QString> seen;
-        const auto add = [&](const QString& channel, const QString& root, QString author,
-                             QString text, quint64 time, int mentions, bool unread, bool attachment = false) {
-            if (!dirty.isEmpty() && !dirty.contains({account, channel})) return;
-            if (disabled.contains(channel) || seen.contains(root)) return;
-            seen.insert(root);
-            if (!inlineMode.contains(channel)) inlineMode.insert(channel, owner->inlineThreads(channel));
-            if (inlineMode.value(channel)) return;
-            auto* parent = storage.getChannelById(channel);
-            if (!parent || parent->delete_at || parent == storage.sidebarPersonalChannel()) return;
-            const bool active = threadArea_ && threadArea_->account() == owner
-                && threadArea_->getChannel().id == channel && threadArea_->root_id == root;
-            if (const auto* post = parent->postIdToPost.value(root)) {
-                if (post->isDeleted || post->delete_at) return;
-                text = post->message;
-                attachment = attachment || !post->files.empty()
-                    || !post->props.toObject().value("attachments").toArray().isEmpty();
-                author = post->user_id;
-                time = std::max<quint64>(time, std::max(post->last_reply_at, post->create_at));
-            }
-            if (time < since && !active) return;
-            if (time >= since) {
-                if (!next || time < next) next = time;
-                if (unread) unreadParents_[account].insert(channel);
-            }
-            if (((unread && time >= since) || (active && threadSelected_))
-                && (parent->type == BackendChannel::directChannel || parent->type == BackendChannel::groupChannel))
-                directs[account].insert(channel);
-            if (!active && !unread && (threadUnreadOnly_ || threadMode_ == 2)) return;
-            if (attachment && text.trimmed().isEmpty()) text = tr("Attachment");
-            groups[{account, channel}].append(TreeEntry{root, author, text, time, mentions, unread, active});
-        };
-        for (const auto& row : model.entries()) {
-            if (!row.isThread() || (row.synthetic && !model.manuallyUnread(row.channelId, row.threadId)))
-                continue;
-            add(row.channelId, row.threadId, row.authorId, row.message, row.lastReplyAt,
-                row.unreadMentions, row.requiresAttention(), row.hasAttachment);
+        auto channels = requested.value(account);
+        if (dirty.isEmpty()) {
+            owner->following().pruneTreeHistory(since);
+            channels = owner->following().threadChannels(includeRead);
+            if (activeThreadChannel_.first == account) channels.insert(activeThreadChannel_.second);
         }
-        if (threadMode_ == 1 && !threadUnreadOnly_)
-            for (const auto& row : model.treeHistory())
-                add(row.channelId, row.id, row.authorId, row.message, row.lastReplyAt, 0, false, row.hasAttachment);
-        if (threadArea_ && threadArea_->account() == owner)
-            add(threadArea_->getChannel().id, threadArea_->root_id, {}, {}, 0, 0, false);
+        for (const auto& channel : std::as_const(channels)) {
+            const ScopedId key{account, channel};
+            const auto active = threadArea_ && activeThreadChannel_ == key ? threadArea_->root_id : QString();
+            auto branch = disabled.contains(channel) ? SidebarChannelSources::ThreadBranch{}
+                : SidebarChannelSources::threadBranch(*owner, channel, since, includeRead, active, threadSelected_);
+            if (branch.oldest && (!next || branch.oldest < next)) next = branch.oldest;
+            if (branch.unread) unreadParents_[account].insert(channel);
+            else if (!dirty.isEmpty()) unreadParents_[account].remove(channel);
+            if (branch.direct) directs[account].insert(channel);
+            else if (!dirty.isEmpty() && directs.value(account).contains(channel)) {
+                directs[account].remove(channel);
+                if (directs.value(account).isEmpty()) directs.remove(account);
+            }
+            if (!branch.rows.isEmpty()) groups.insert(key, std::move(branch.rows));
+        }
     }
     if (next) {
         const int interval = int(std::min<quint64>(next - since + 1, 3600000));
@@ -277,10 +265,13 @@ void ChannelTree::updateThreadRows()
         refreshMergedConversations();
     }
     SidebarTreeNode* selected = nullptr;
-    const auto& parents = sidebarModel()->channelRows();
+    const auto& allParents = sidebarModel()->channelRows();
+    SidebarTreeModel::ChannelRows affected;
+    for (const auto& key : std::as_const(dirty))
+        affected.insert(key, allParents.value(key));
+    const auto& parents = dirty.isEmpty() ? allParents : affected;
     for (auto it = parents.cbegin(); it != parents.cend(); ++it) {
         const auto& key = it.key();
-        if (!dirty.isEmpty() && !dirty.contains(key)) continue;
         auto rows = groups.take(key);
         const bool fold = folded.value(key.first).contains(key.second);
         if (!fold) std::sort(rows.begin(), rows.end(), [](const TreeEntry& a, const TreeEntry& b) {
@@ -358,11 +349,9 @@ void ChannelTree::updateThreadRows()
                     || child->data(SidebarItem::UserIdRole).toString() != entry.author) {
                     child->setData(SidebarItem::LifetimeRole, entry.time);
                     child->setData(SidebarItem::UserIdRole, entry.author);
-                    const auto* user = owner->storage()->getUserById(entry.author);
-                    auto title = user ? user->getDisplayName(false) : tr("Thread");
-                    if (entry.time)
-                        title += " · " + QLocale().toString(QDateTime::fromMSecsSinceEpoch(qint64(entry.time)), QLocale::ShortFormat);
-                    child->setData(SidebarItem::ThreadTitleRole, title);
+                    const auto stamp = entry.time ? QLocale().toString(
+                        QDateTime::fromMSecsSinceEpoch(qint64(entry.time)), QLocale::ShortFormat) : QString();
+                    child->setData(SidebarItem::ThreadTitleRole, stamp);
                 }
                 auto snippet = entry.text.left(256).simplified();
                 if (snippet.isEmpty()) snippet = tr("Thread");
@@ -386,6 +375,9 @@ void ChannelTree::updateThreadRows()
     else if (!threadMode_ && threadArea_ && threadSelected_ && threadArea_->account())
         selectChannelForAccount(threadArea_->getChannel().id, threadArea_->account()->id());
     verticalScrollBar()->setValue(scroll);
-    QMetaObject::invokeMethod(this, [this] { emit threadRowsChanged(); }, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(this, [this, dirty] {
+        if (dirty.isEmpty()) emit threadRowsChanged({}, {});
+        else for (const auto& key : dirty) emit threadRowsChanged(key.first, key.second);
+    }, Qt::QueuedConnection);
 }
 } // namespace Mattermost

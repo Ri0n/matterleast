@@ -812,7 +812,7 @@ void MainWindow::setupChannelTabs()
         refreshThreadMode();
         refreshChannelUnreadFilter();
     });
-    connect(ui->channelList, &ChannelTree::threadRowsChanged, this, &MainWindow::refreshChannelUnreadFilter);
+    connect(ui->channelList, &ChannelTree::threadRowsChanged, this, &MainWindow::applyChannelUnreadFilter);
     connect(ui->channelList, &ChannelTree::threadHistoryFailed, this, [this](bool failed) {
         if (failed)
             threadModeButton->setToolTip(tr("Thread history incomplete. Switch back to all threads to retry."));

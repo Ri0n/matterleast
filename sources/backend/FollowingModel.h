@@ -97,6 +97,17 @@ public:
     void loadOlderThreads();
     using Summary = ThreadFollowService::ThreadSummary;
     const QHash<QString, Summary>& treeHistory() const { return treeHistory_; }
+    QSet<QString> threadChannels(bool includeHistory) const
+    {
+        QSet<QString> channels(threadsByChannel_.keyBegin(), threadsByChannel_.keyEnd());
+        if (includeHistory)
+            channels.unite(QSet<QString>(historyByChannel_.keyBegin(), historyByChannel_.keyEnd()));
+        return channels;
+    }
+    QVector<int> threadIndexes(const QString& channel) const { return threadsByChannel_.value(channel); }
+    QSet<QString> historyIds(const QString& channel) const { return historyByChannel_.value(channel); }
+    bool treeHistoryFailed() const { return treeFailed_; }
+    void pruneTreeHistory(quint64 since);
     void requestTreeHistory(QSet<QString> teams, quint64 since);
     void releaseTreeHistory();
     void clearOlderThreads();
@@ -219,10 +230,38 @@ private:
     QHash<QString, ManualUnreadMarker> manualUnreadMarkers_;
     QSet<QString> manualAttentionKeys_;
     QVector<Entry> entries_;
+    void indexLastThread();
+    void rebuildThreadIndex();
+    QHash<QString, QVector<int>> threadsByChannel_;
+    QHash<QString, int> threadIndex_;
     ThreadFollowService::Cursor recentCursor_;
     ThreadFollowService::Cursor treeCursor_, treePending_;
     QHash<QString, Summary> treeHistory_;
+    QHash<QString, QSet<QString>> historyByChannel_;
+    void rememberTreeRow(const Summary& row);
+    void forgetTreeRow(const QString& id);
+    QString takeTreeRow(const QString& id);
+    quint64 lastPrunedSince_ = 0;
     QSet<QString> treeTeams_;
+    // Shared continuation metadata. Payloads live only in the consuming projections.
+    struct HistoryPage {
+        QStringList ids;
+        QString next;
+        quint64 oldest = 0, since = 0;
+    };
+    using PageKey = QPair<QString, QString>; // team and before (direct coverage fixed per snapshot)
+    QHash<PageKey, HistoryPage> pages_;
+    using Cursor = ThreadFollowService::Cursor;
+    using PageCallback = ThreadFollowService::ThreadListCallback;
+    struct PendingRead {
+        Cursor cursor;
+        QVector<std::function<void(bool, const HistoryPage&, const QVector<Summary>&)>> waiters;
+    };
+    QHash<PageKey, PendingRead> reads_;
+    void readHistoryPage(const Cursor& cursor, const QString& team, PageCallback done);
+    void readActivityPage(Cursor cursor, int index, QVector<Summary> rows);
+    void trimPages();
+    void resetPages();
     QHash<QString, QString> newFollows_;
     QSet<QString> resolvingFollows_;
     QHash<QString, quint64> coveredSince_;
