@@ -24,7 +24,6 @@
 
 #include "AttachmentPresentation.h"
 #include "AttachedImageFile.h"
-#include "AttachedVideoFile.h"
 #include "AttachmentSavePaths.h"
 #include "AttachmentSaveFile.h"
 #include "Settings.h"
@@ -129,18 +128,8 @@ CompactAttachmentRow::CompactAttachmentRow(
         if (_downloadReply) {
             return;
         }
-        if (file.mimeType.startsWith(QLatin1String("image/"), Qt::CaseInsensitive)) {
-            AttachedImageFile::openPreview(_attachments, file.id, file.name, QString(),
-                                           file.mimeType, file.extension, this);
+        if (AttachedImageFile::tryOpenMedia(_attachments, file, this))
             return;
-        }
-#if BUILD_MULTIMEDIA
-        if (file.mediaKind() != BackendFile::MediaKind::None) {
-            AttachedImageFile::openPreview(_attachments, file.id, file.name, QString(),
-                                           file.mimeType, file.extension, this);
-            return;
-        }
-#endif
         const QString localPath = _attachments
             .localFilePath(_fileId, _fileSize);
         if (!localPath.isEmpty()) {

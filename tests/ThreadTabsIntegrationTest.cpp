@@ -4737,7 +4737,9 @@ private slots:
             auto* border = window.findChild<QWidget*>("vimZone");
             QVERIFY(tabs && border && border->isVisible());
             QCOMPARE(border->mapTo(&window, QPoint()).y(), channelArea->mapTo(&window, QPoint()).y());
-            QCOMPARE(list->mapTo(&window, QPoint()).y(), channelArea->chatLog()->mapTo(&window, QPoint()).y());
+            QCOMPARE(list->mapTo(&window, QPoint()).y(), channelArea->mapTo(&window, QPoint()).y()
+                     + conversationHeaderHeight(channelArea->font()));
+            QCOMPARE(channelArea->chatLog()->y(), headerToolbarHeight(channelArea->font()));
             QVERIFY(tabs->tabBar()->mapTo(&window, QPoint()).y() < border->mapTo(&window, QPoint()).y());
             auto* parent = border->parentWidget();
             for (auto* widget : {static_cast<QWidget*>(filter), list}) {
@@ -5879,7 +5881,8 @@ private slots:
         QVERIFY(docked->isVisible());
         QVERIFY(!docked->property("threadTabbed").toBool());
 
-        QTRY_COMPARE(tabbed->chatLog()->y(), opened->chatLog()->y());
+        QTRY_COMPARE(opened->chatLog()->y(), headerToolbarHeight(opened->font()));
+        QTRY_COMPARE(tabbed->chatLog()->y(), conversationHeaderHeight(tabbed->font()));
         QTRY_COMPARE(docked->chatLog()->y(), tabbed->chatLog()->y());
         auto* searchAction = window.findChild<QToolButton*>("searchButton");
         QVERIFY(searchAction);

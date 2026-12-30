@@ -944,6 +944,14 @@ MediaNavigationSource* AttachedImageFile::createGallery(AttachmentService& servi
     return new AttachmentGallerySource(service, source, post, selected, borrowedPlayer, origin);
 }
 
+bool AttachedImageFile::tryOpenMedia(AttachmentService& attachments, const BackendFile& file,
+                                     QWidget* owner)
+{
+    if (!galleryMedia(file)) return false;
+    openPreview(attachments, file.id, file.name, {}, file.mimeType, file.extension, owner);
+    return true;
+}
+
 void AttachedImageFile::openPreview(AttachmentService& attachments, const QString& fileId,
                                    const QString& name, const QString& author,
                                    const QString& mimeType, const QString& extension, QWidget* owner,

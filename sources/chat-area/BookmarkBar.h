@@ -25,6 +25,7 @@ private:
     void arrange();
     void addActions(QMenu* menu, const QVariantMap& row, int index);
     void edit(const QVariantMap& row = {});
+    void openFile(const QVariantMap& file);
     void saveFile(const QVariantMap& file);
     void report(const QString& message);
     Account& account_;

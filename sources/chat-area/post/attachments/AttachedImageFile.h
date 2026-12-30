@@ -54,6 +54,7 @@ public:
     static MediaNavigationSource* createGallery(AttachmentService& service, AbstractPostSource* source,
                                                 const BackendPost* post, const BackendFile& selected,
                                                 QWidget* borrowedPlayer, QWidget* origin);
+    static bool tryOpenMedia(AttachmentService& attachments, const BackendFile& file, QWidget* owner);
     static void openPreview(AttachmentService& attachments, const QString& fileId,
                             const QString& name, const QString& author,
                             const QString& mimeType, const QString& extension, QWidget* owner,
