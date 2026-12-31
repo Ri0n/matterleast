@@ -65,6 +65,7 @@ public:
         bool mentioned = false;
         bool urgent = false;
         bool synthetic = false;
+        bool personalRootMention = false;
         bool hasAttachment = false;
         bool muted = false;
 
@@ -93,6 +94,9 @@ public:
     void detachBackend(Backend& backend);
     void clear();
 
+    using MentionDetector = std::function<bool(const QString&, const QString&)>;
+    void setPersonalMentionDetector(const MentionDetector& detector) { personalMention_ = detector; }
+    bool hasPersonalMention(const Entry& entry) const;
     bool manuallyUnread(const QString& channelId, const QString& threadId) const;
     // Temporary Activity rows never own unread state or read checkpoints.
     void loadOlderThreads();
@@ -188,7 +192,7 @@ private:
     bool syncConversation(const QString& channelId);
     bool projectConversation(const BackendChannel& channel, Entry& entry);
     bool noteIncomingPost(BackendChannel& channel, const BackendPost& post);
-    bool noteSyntheticMention(BackendChannel& channel, const BackendPost& post);
+    bool noteMention(BackendChannel& channel, const BackendPost& post);
     void channelViewed(const QString& channelId, quint64 viewedAt);
     void scheduleThreadRefresh();
     void scheduleAutoUnfollow();
@@ -225,6 +229,8 @@ private:
     quint64 sessionGeneration_ = 0;
     bool catalogReady_ = false;
     bool initialized_ = false;
+    MentionDetector personalMention_;
+    QHash<QString, uint64_t> personalMentionTimes_;
     QHash<QString, ManualUnreadMarker> manualUnreadMarkers_;
     QSet<QString> manualAttentionKeys_;
     QVector<Entry> entries_;

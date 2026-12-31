@@ -32,6 +32,7 @@ public:
     QVariantMap values() const { return values_; }
     Q_INVOKABLE int maximum(const QString& key) const;
     Q_INVOKABLE bool setValue(const QString& key, const QVariant& value);
+    bool setValues(const QVariantMap& changes);
     QVariantMap pairedRows() const { return pairedRows_; }
     Q_INVOKABLE void sortPairedRows();
     Q_INVOKABLE void reload();

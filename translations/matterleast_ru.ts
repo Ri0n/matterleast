@@ -120,6 +120,10 @@
         <translation>Упоминания</translation>
     </message>
     <message>
+        <source>Unread personal mentions</source>
+        <translation>Непрочитанные личные упоминания</translation>
+    </message>
+    <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="325"/>
         <source>Urgent mentions</source>
         <translation>Срочные упоминания</translation>
@@ -309,7 +313,7 @@
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="311"/>
         <source>Show unread chats in collapsed categories</source>
-        <translation>Показывать непрочитанные чаты в свернутых категориях</translation>
+        <translation>Показывать непрочитанные в свёрнутых категориях</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="346"/>
@@ -12129,6 +12133,57 @@ Failed to change plugin state.</source>
         <location filename="../plugins/seasonal-snow/SeasonalSnowPlugin.cpp" line="589"/>
         <source>Frame rate</source>
         <translation>Частота кадров</translation>
+    </message>
+</context>
+<context>
+    <name>SettingsForm</name>
+    <message>
+        <source>Move group</source>
+        <translation>Переместить группу</translation>
+    </message>
+    <message>
+        <source>Divider</source>
+        <translation>Разделитель</translation>
+    </message>
+    <message>
+        <source>Add divider</source>
+        <translation>Добавить разделитель</translation>
+    </message>
+    <message>
+        <source>Remove divider</source>
+        <translation>Убрать разделитель</translation>
+    </message>
+    <message>
+        <source>Drag the handle to move a group. Drop a category inside a group or between groups. The first matching group wins. Newest items appear first within a group. Dividers only draw lines in Activity.</source>
+        <translation>Тяните за ручку, чтобы переместить группу. Категорию можно перенести в группу или между группами. Если подходит несколько групп, выбирается верхняя. Внутри группы сначала идут новые сообщения. Разделители добавляют линии в «Активности» и не влияют на порядок.</translation>
+    </message>
+    <message>
+        <source>Alt+Up and Alt+Down move the selected group, divider or category.</source>
+        <translation>Alt+↑ и Alt+↓ перемещают выбранную группу, разделитель или категорию.</translation>
+    </message>
+    <message>
+        <source>Move to new group</source>
+        <translation>В отдельную группу</translation>
+    </message>
+    <message>
+        <source>New group</source>
+        <translation>В новую группу</translation>
+    </message>
+    <message>
+        <source>+ Divider</source>
+        <translation>+ Разделитель</translation>
+    </message>
+    <message>
+        <source>− Divider</source>
+        <translation>− Разделитель</translation>
+    </message>
+    <message>
+        <source>Reset</source>
+        <translation>Сбросить</translation>
+    </message>
+    <message>
+        <source>Restore default groups and dividers</source>
+        <translation>Восстановить группы и разделители по умолчанию</translation>
     </message>
 </context>
 <context>

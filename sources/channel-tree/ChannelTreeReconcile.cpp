@@ -105,7 +105,7 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
         return;
     }
 
-    resetDragVisuals(false);
+    resetDragVisuals();
 
     // Removing stale rows can temporarily invalidate Qt's current index. Without an atomic reconciliation Qt may select a nearby
     // row and emit currentItemChanged, which is *navigation* in ChannelTree.

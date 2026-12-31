@@ -207,6 +207,7 @@ private slots:
         QVERIFY(tree.sidebarDragActive);
         QVERIFY(tree.dragScrollTimer);
         QVERIFY(tree.dragScrollTimer->isActive());
+        QVERIFY(tree.window()->findChild<QLabel*>("reorderPreview"));
 
         auto* scroll = tree.verticalScrollBar();
         QVERIFY(scroll);
@@ -241,7 +242,7 @@ private slots:
         QVERIFY(release.isAccepted());
         QVERIFY(!tree.sidebarDragActive);
         QVERIFY(!tree.dragScrollTimer);
-        QVERIFY(!tree.dragPreview);
+        QVERIFY(!tree.window()->findChild<QLabel*>("reorderPreview"));
     }
 };
 

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Sergei Ilinykh
 // SPDX-License-Identifier: MIT
 #include "WidgetsRenderer.h"
+#include "RankedList.h"
 #include "SettingsForm.h"
 
 #include <QCheckBox>
@@ -29,6 +30,7 @@
 #include <QLineEdit>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QToolButton>
 #include <QToolTip>
 #include <QTabWidget>
 #include <QStringList>
@@ -196,6 +198,7 @@ static QWidget* renderFields(Form& form, const QVariantList& fields, QWidget* pa
         if (type != QLatin1String("font") && type != QLatin1String("fontFamily"))
             nonFontGroups.insert(field.value("group").toString());
     }
+    bool expands = false;
     QGridLayout* rows = nullptr;
     QString group;
     int index = 0;
@@ -214,7 +217,8 @@ static QWidget* renderFields(Form& form, const QVariantList& fields, QWidget* pa
             QWidget* container;
             if (!group.isEmpty() && !description.isEmpty())
                 container = new HelpGroup(group, description, key, panel);
-            else if (!group.isEmpty() && groupCounts.value(group) > 1)
+            else if (!group.isEmpty() && groupCounts.value(group) > 1
+                     && descriptor.value("presentation") != QLatin1String("pairedCheck"))
                 container = new QGroupBox(group, panel);
             else
                 container = new QWidget(panel);
@@ -232,58 +236,65 @@ static QWidget* renderFields(Form& form, const QVariantList& fields, QWidget* pa
         QWidget* focusTarget = nullptr;
         const auto presentation = descriptor.value("presentation").toString();
         if (presentation == QLatin1String("pairedCheck")) {
-            const auto checkKey = descriptor.value("checkKey").toString();
-            if (index == 0) {
-                rows->setColumnStretch(1, 0);
-                rows->setColumnStretch(2, 1);
-                const auto headings = descriptor.value("headings").toStringList();
-                for (int column = 0; column < 3; ++column)
-                    rows->addWidget(plainLabel(headings.value(column), panel), index, column);
-                ++index;
+            if (index != 0) continue;
+            QVariantList ranked;
+            for (const auto& candidate : fields) {
+                const auto field = candidate.toMap();
+                if (field.value("group") == section && field.value("presentation") == presentation)
+                    ranked.append(field);
             }
-            auto* spin = new QSpinBox(panel);
-            spin->setObjectName(key);
-            spin->setAccessibleName(title);
-            spin->setRange(descriptor.value("minimum").toInt(), form.maximum(key));
-            auto* check = new QCheckBox(panel);
-            check->setObjectName(checkKey);
-            check->setAccessibleName(title);
-            auto* label = plainLabel(title, panel);
-            label->setWordWrap(true);
-            label->setBuddy(check);
-            auto* separator = new QFrame(panel);
-            separator->setFrameShape(QFrame::HLine);
-            separator->setFrameShadow(QFrame::Sunken);
-            const auto place = [&form, rows, key, spin, check, label, separator] {
-                const auto layout = form.pairedRows().value(key).toMap();
-                const int line = 2 + 2 * layout.value("position").toInt();
-                for (QWidget* widget : QList<QWidget*> {spin, check, label, separator})
-                    rows->removeWidget(widget);
-                rows->addWidget(separator, line - 1, 0, 1, 3);
-                separator->setVisible(layout.value("separator").toBool());
-                rows->addWidget(spin, line, 0);
-                rows->addWidget(check, line, 1, Qt::AlignCenter);
-                rows->addWidget(label, line, 2);
+            expands = true;
+            const auto instructions = QCoreApplication::translate("SettingsForm",
+                "Drag the handle to move a group. Drop a category inside a group or between groups. "
+                "The first matching group wins. Newest items appear first within a group. "
+                "Dividers only draw lines in Activity.")
+                + QLatin1Char('\n') + QCoreApplication::translate("SettingsForm",
+                    "Alt+Up and Alt+Down move the selected group, divider or category.");
+            auto* help = plainLabel({}, panel);
+            configureHelp(help, section, instructions, true);
+            auto* line = new QHBoxLayout;
+            line->addWidget(help);
+            line->addStretch();
+            const auto tool = [&](const QString& name, const QString& text, const QString& hint) {
+                auto* button = new QToolButton(panel);
+                button->setObjectName(name);
+                button->setToolButtonStyle(Qt::ToolButtonTextOnly);
+                button->setAutoRaise(true);
+                button->setText(text);
+                button->setToolTip(hint);
+                line->addWidget(button);
+                return button;
             };
-            QObject::connect(&form, &Form::pairedRowsChanged, spin, place);
-            place();
-            QObject::connect(spin, &QSpinBox::editingFinished, &form, &Form::sortPairedRows,
-                             Qt::QueuedConnection);
-            const auto sync = [&form, spin, check, key, checkKey] {
-                const QSignalBlocker blockSpin(spin), blockCheck(check);
-                spin->setEnabled(form.enabled(key));
-                spin->setValue(form.values().value(key).toInt());
-                check->setChecked(form.values().value(checkKey).toBool());
+            auto* split = tool(QStringLiteral("splitRankedGroup"),
+                QCoreApplication::translate("SettingsForm", "New group"),
+                QCoreApplication::translate("SettingsForm", "Move to new group"));
+            auto* divider = tool(QStringLiteral("toggleRankedDivider"), {}, {});
+            auto* reset = tool(QStringLiteral("resetRankedOrder"),
+                QCoreApplication::translate("SettingsForm", "Reset"),
+                QCoreApplication::translate("SettingsForm", "Restore default groups and dividers"));
+            rows->addLayout(line, index++, 0, 1, 2);
+            auto* list = new RankedList(form, ranked, panel);
+            list->setAccessibleName(section);
+            list->setAccessibleDescription(instructions);
+            rows->addWidget(list, index++, 0, 1, 2);
+            const auto updateActions = [list, split, divider] {
+                const bool remove = list->isDivider();
+                divider->setText(remove
+                    ? QCoreApplication::translate("SettingsForm", "− Divider")
+                    : QCoreApplication::translate("SettingsForm", "+ Divider"));
+                divider->setToolTip(remove
+                    ? QCoreApplication::translate("SettingsForm", "Remove divider")
+                    : QCoreApplication::translate("SettingsForm", "Add divider"));
+                divider->setAccessibleName(divider->toolTip());
+                divider->setEnabled(list->dividerGap() >= 0);
+                auto* selected = list->currentItem();
+                split->setEnabled(selected && selected->parent() && selected->parent()->childCount() > 1);
             };
-            QObject::connect(&form, &Form::valuesChanged, spin, sync);
-            QObject::connect(spin, qOverload<int>(&QSpinBox::valueChanged), spin, [&form, key, sync](int value) {
-                if (!form.setValue(key, value)) sync();
-            });
-            QObject::connect(check, &QCheckBox::toggled, spin, [&form, checkKey, sync](bool value) {
-                if (!form.setValue(checkKey, value)) sync();
-                else form.sortPairedRows();
-            });
-            sync();
+            QObject::connect(list, &QTreeWidget::currentItemChanged, split, updateActions);
+            QObject::connect(divider, &QToolButton::clicked, list, &RankedList::toggleDivider);
+            QObject::connect(split, &QToolButton::clicked, list, &RankedList::separate);
+            QObject::connect(reset, &QToolButton::clicked, list, &RankedList::resetRanks);
+            updateActions();
             continue;
         }
         if (type == QLatin1String("choice") && presentation == QLatin1String("dependentChecks")) {
@@ -744,7 +755,7 @@ static QWidget* renderFields(Form& form, const QVariantList& fields, QWidget* pa
         QObject::connect(&form, &Form::valuesChanged, control, syncEnabled);
         syncEnabled();
     }
-    sections->addStretch(1);
+    if (!expands) sections->addStretch(1);
     panel->alignColumns();
     QObject::connect(&form, &Form::valuesChanged, panel, [panel] { panel->alignColumns(); });
     return panel;

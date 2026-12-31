@@ -66,42 +66,63 @@ For example, Following on + Channels off + Muted on shows the old Following
 queue together with unread muted conversations, without ordinary unmuted
 channels.
 
-**Settings → Sidebar → Activity** assigns each category a saved priority from
-1 to 99 and an independent **Show first** checkbox. The default groups are
+**Settings → Sidebar → Activity** stores a rank from 1 to 99 and a **Show first** flag for each category. The default groups are
 
 | Rank | Show first | Matching rows |
 | --- | --- | --- |
-| 4 | Yes | Unread Following DMs, group conversations, threads (even in muted channels), individual mentions in unmuted channels and manually marked unread rows |
+| 4 | Yes | Unread personal mentions, unread Following DMs, group conversations, threads (even in muted channels), individual mentions in unmuted channels and manually marked unread rows |
 | 3 | Yes | Individual mention posts in muted channels |
 | 2 | Yes | Unread channel-only rows, including eligible muted conversations |
 | 1 | No | Direct messages, group messages, followed threads, mentions and urgent mentions |
 
-The settings table puts checked rows first with a separator before the
-unchecked rows. Both sections sort by descending priority, with ties in
-the order shown above. Checking a box moves its row immediately. Numeric
-edits reorder on Enter or focus loss. Save applies the staged settings
-to Activity and Cancel discards them.
+On desktop the General tab contains channel layout, thread history and unread
+filtering. The Activity tab contains Compact Activity and a list of categories
+grouped by flag and rank. Drag a handle to reorder its group. Drop a
+category on a group to join it, or between groups to create a new group.
+Empty groups disappear. Alt+Up/Down moves a group or divider, or transfers
+a category to the adjacent group. **Reset** affects only this list.
+
+Select a group and use **+ Divider** to place a line after it, or in the
+next available gap. Select a line to remove it with **− Divider** or
+Delete. Lines can be dragged between groups. The desktop editor stages all
+changes until Save. Cancel restores categories and dividers together.
+
+Opening the editor preserves the original keys and sparse ranks. The old
+Show first flag remains the high part of the group rank, so equal numbers
+on opposite sides stay distinct. Quick retains its flag and rank controls.
+Until edited, the visual boundary follows the old flag transition. Then
+`sidebar/activity/dividers` stores a bit per gap after each ordered group
+(0 means no lines, -1 restores legacy placement). Moving just a divider
+never rewrites ranks or flags. Empty sections do not create extra lines.
 
 Each category is independently configurable. A channel mention post and its
 channel conversation are distinct rows. The separate Attention tab retains
 its own membership policy.
 
-Any checked match places the row above the divider. Within each group the
-highest matching priority wins, including unchecked matches. Rows without a
-match use priority 1. Source filters and unread counts remain independent.
-Direct and group messages match
-conversation rows regardless of read state. Followed threads exclude synthetic
-mentions. Mentions use the personal mention state. Urgent mentions use server
+The highest matching group wins as a whole. A lower unchecked match
+cannot lend its numeric rank to another group. Rows without a match use
+priority 1. Source filters and unread counts remain independent.
+Direct and group messages match conversation rows regardless of read state.
+Followed threads exclude synthetic mentions. **Unread personal mentions**
+shares the default group with unread DMs but can be moved independently.
+It requires
+both a server-confirmed recipient and an exact Markdown @username in an
+observed post. Following records the latest such timestamp per conversation
+or thread, scoped to the account. Synthetic rows use their own post.
+Aggregate mention counts alone cannot establish an explicit @username.
+No additional history is requested. Urgent mentions use server
 membership counts, confirmed urgent mention posts or urgent thread metadata
 with unread mentions. Manual unread uses the active Following marker and includes
 public/private channel conversations promoted by Mark as unread while
 acknowledgement is pending.
 
-A single non-interactive divider separates prioritized rows from all others
-when both groups exist. Equal priorities share descending activity order.
-Clearing all checkboxes removes the divider and retains numeric sorting.
-Equal priorities with all boxes clear give a chronological list.
-Threads use `lastReplyAt`, except unread Following threads above the divider
+The view draws a single non-interactive divider between successive
+nonempty sections. It never draws leading or trailing lines. Equal ranks
+share descending activity order. One group gives a chronological list.
+Dragging categories within a group changes only their order in the editor.
+The editor stores this separately in `sidebar/activity/categoryOrder` so
+the original ranks, flags and implicit divider survive a local reorder.
+Threads use `lastReplyAt`, except unread Following threads with Show first
 use `attentionSince` when available. Conversations use `channelLastMessageTime()`.
 Unknown times sort last within a priority and ties use account-qualified keys.
 

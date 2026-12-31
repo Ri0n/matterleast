@@ -168,6 +168,9 @@ static constexpr const char* UNREAD_MODE_IGNORE_WHILE_FILTERING =
     "sidebar/unreadMode/ignoreWhileFiltering";
 static constexpr bool UNREAD_MODE_IGNORE_WHILE_FILTERING_DEFAULT = true;
 
+// -1 derives the legacy boundary. Otherwise bit i draws a line after group i.
+inline constexpr auto ACTIVITY_CATEGORY_ORDER = "sidebar/activity/categoryOrder";
+inline constexpr auto ACTIVITY_DIVIDERS = "sidebar/activity/dividers";
 struct ActivitySetting {
     const char* enabled;
     const char* priority;
@@ -188,6 +191,7 @@ inline constexpr ActivitySetting ActivitySettings[] = {
     {"sidebar/activity/threadsEnabled", "sidebar/activity/threadsPriority", false, 1},
     {"sidebar/activity/mentionsEnabled", "sidebar/activity/mentionsPriority", false, 1},
     {"sidebar/activity/urgentEnabled", "sidebar/activity/urgentPriority", false, 1},
+    {"sidebar/activity/personalEnabled", "sidebar/activity/personalPriority", true, 4},
 };
 
 // Unread tab source filters. Keep Following's historical queue visible by

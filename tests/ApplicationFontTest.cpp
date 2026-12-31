@@ -11,6 +11,8 @@
 #include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QToolButton>
+#include <QTreeWidget>
+#include <QPushButton>
 #include <QCheckBox>
 #include <QRadioButton>
 #include <QTextDocument>
@@ -53,54 +55,216 @@ private slots:
         ApplicationSettingsFeatures features;
         features.desktop = true;
         std::unique_ptr<SettingsForm::Form> form(createApplicationSettings(nullptr, features));
-        std::unique_ptr<QWidget> page(SettingsForm::renderWidgets(*form, QStringLiteral("sidebar")));
-        page->resize(460, 800);
-        page->show();
-        QCoreApplication::processEvents();
-        QVector<QSpinBox*> spins;
-        QVector<QCheckBox*> checks;
-        for (const auto& setting : ActivitySettings) {
-            auto* spin = page->findChild<QSpinBox*>(setting.priority);
-            auto* check = page->findChild<QCheckBox*>(setting.enabled);
-            QVERIFY(spin && check && spin->isVisible() && check->isVisible());
-            QVERIFY(spin->geometry().right() < check->x());
-            QVERIFY(spin->geometry().contains(spin->x(), check->geometry().center().y()));
-            spins.append(spin);
-            checks.append(check);
-            check->setChecked(false);
-            QVERIFY(spin->isEnabled());
-            spin->setValue(2);
+        // Preserve sparse legacy ranks, including ties across the divider.
+        QVariantMap saved;
+        for (const auto& rule : ActivitySettings) {
+            saved.insert(rule.enabled, rule.enabledDefault);
+            saved.insert(rule.priority, rule.priorityDefault == 4 ? 99 : rule.priorityDefault);
         }
-        const auto separators = [&] {
-            int count = 0;
-            for (auto* line : spins.first()->parentWidget()->findChildren<QFrame*>())
-                if (line->frameShape() == QFrame::HLine && line->isVisible())
-                    ++count;
-            return count;
-        };
-        form->sortPairedRows();
-        QCOMPARE(separators(), 0);
-        checks.last()->click();
-        QTRY_VERIFY(spins.last()->y() < spins.first()->y());
-        QCOMPARE(separators(), 1);
-        auto* editor = spins.at(2);
-        editor->setFocus();
-        QTRY_VERIFY(editor->hasFocus());
-        QTest::keyClick(editor, Qt::Key_Up);
-        QTest::keyClick(editor, Qt::Key_Up);
+        saved[ActivitySettings[7].priority] = 99;
+        // Keep an explicitly saved personal-mention group even after its default changes.
+        saved[ActivitySettings[12].enabled] = false;
+        saved[ActivitySettings[12].priority] = 1;
+        int writes = 0;
+        SettingsForm::Form session(form->fields(), [&](const QVariantMap& field) {
+            return saved.value(field.value("key").toString(), field.value("default"));
+        }, [&](const QVariantMap& changes) {
+            ++writes;
+            for (auto it = changes.cbegin(); it != changes.cend(); ++it) saved.insert(it.key(), it.value());
+            return true;
+        });
+        const auto original = session.values();
+        QScrollArea scroll;
+        scroll.setWidgetResizable(true);
+        auto* page = SettingsForm::renderWidgets(session, QStringLiteral("sidebar"));
+        scroll.setWidget(page);
+        auto* tabs = qobject_cast<QTabWidget*>(page);
+        QVERIFY(tabs);
+        QCOMPARE(tabs->count(), 2);
+        QCOMPARE(tabs->currentIndex(), 0);
+        QCOMPARE(tabs->tabText(0), QStringLiteral("General"));
+        QCOMPARE(tabs->tabText(1), QStringLiteral("Activity"));
+        QVERIFY(tabs->widget(0)->findChild<QCheckBox*>(SIDEBAR_COMPACT));
+        QVERIFY(tabs->widget(0)->findChild<QCheckBox*>(SHOW_UNREAD_IN_COLLAPSED));
+        QVERIFY(tabs->widget(0)->findChild<QSpinBox*>(CHANNEL_TREE_DAYS));
+        QVERIFY(tabs->widget(0)->findChild<QCheckBox*>(UNREAD_MODE_IGNORE_WHILE_FILTERING));
+        auto* compact = tabs->widget(1)->findChild<QCheckBox*>(ACTIVITY_COMPACT);
+        QVERIFY(compact);
+        tabs->setCurrentIndex(1);
+        scroll.resize(582, 530);
+        scroll.show();
         QCoreApplication::processEvents();
-        QVERIFY(editor->y() > spins.at(1)->y());
-        QTest::keyClick(editor, Qt::Key_Return);
-        QTRY_VERIFY(editor->y() < spins.first()->y());
-        QVERIFY(editor->hasFocus());
-        QVERIFY(spins.last()->y() < editor->y());
-        editor->setValue(2);
-        checks.first()->setFocus();
-        QTRY_VERIFY(editor->y() > spins.at(1)->y());
-        for (auto* check : checks)
-            check->setChecked(true);
-        QCOMPARE(separators(), 0);
-        QTRY_VERIFY(spins.first()->y() < spins.last()->y());
+        auto* list = tabs->widget(1)->findChild<QTreeWidget*>("rankedList");
+        auto* split = page->findChild<QToolButton*>("splitRankedGroup");
+        auto* reset = page->findChild<QToolButton*>("resetRankedOrder");
+        auto* divider = page->findChild<QToolButton*>("toggleRankedDivider");
+        QVERIFY(list && list->isVisible() && split && reset && divider);
+        QCOMPARE(split->y(), divider->y());
+        QCOMPARE(reset->y(), divider->y());
+        QVERIFY(reset->geometry().bottom() < list->y());
+        QCOMPARE(scroll.horizontalScrollBar()->maximum(), 0);
+        QCOMPARE(list->frameShape(), QFrame::NoFrame);
+        QVERIFY(!tabs->widget(1)->findChild<QGroupBox*>());
+        QCOMPARE(scroll.verticalScrollBar()->maximum(), 0);
+        const int initialHeight = list->height();
+        scroll.resize(582, 800);
+        QCoreApplication::processEvents();
+        QVERIFY(list->height() > initialHeight);
+        QCOMPARE(list->topLevelItemCount(), 6);
+        QCOMPARE(list->topLevelItem(0)->childCount(), 5);
+        QCOMPARE(list->topLevelItem(3)->childCount(), 0);
+        QCOMPARE(list->topLevelItem(5)->childCount(), 5);
+        QCOMPARE(list->topLevelItem(5)->child(4)->text(0), QStringLiteral("Unread personal mentions"));
+        QCOMPARE(session.values(), original);
+        QVERIFY(session.apply());
+        QCOMPARE(writes, 0);
+        const auto move = [list](QTreeWidgetItem* item, Qt::Key key) {
+            list->setCurrentItem(item);
+            QTest::keyClick(list, key, Qt::AltModifier);
+        };
+        const auto rank = [&](int index) { return session.values().value(ActivitySettings[index].priority).toInt(); };
+        const auto first = [&](int index) { return session.values().value(ActivitySettings[index].enabled).toBool(); };
+        QSignalSpy edits(&session, &SettingsForm::Form::valuesChanged);
+        auto* viewport = list->viewport();
+        const auto movePointer = [viewport](QPoint point) {
+            QMouseEvent motion(QEvent::MouseMove, QPointF(point), QPointF(viewport->mapToGlobal(point)),
+                               Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(viewport, &motion);
+        };
+        const auto drag = [&](QTreeWidgetItem* source, QTreeWidgetItem* target) {
+            const auto start = list->visualItemRect(source).center();
+            const auto finish = list->visualItemRect(target).center();
+            QTest::mousePress(viewport, Qt::LeftButton, {}, start);
+            movePointer(finish);
+            QTest::mouseRelease(viewport, Qt::LeftButton, {}, finish);
+        };
+        auto* draggedGroup = list->topLevelItem(0);
+        auto* neighbour = list->topLevelItem(1);
+        const auto start = list->visualItemRect(draggedGroup).center();
+        const auto originalRect = list->visualItemRect(neighbour);
+        const int height = list->visualItemRect(neighbour->child(0)).bottom() - originalRect.top() + 1;
+        const auto finish = start + QPoint(0, height);
+        QTest::mousePress(viewport, Qt::LeftButton, {}, start);
+        movePointer(finish);
+        auto* preview = list->window()->findChild<QLabel*>("reorderPreview");
+        QVERIFY(preview && preview->isVisible());
+        QCOMPARE(preview->height(), originalRect.top());
+        QCOMPARE(preview->mapToGlobal(preview->rect().topLeft()).y(),
+                 viewport->mapToGlobal(QPoint(0, height)).y());
+        QTRY_COMPARE(list->visualItemRect(neighbour).top(), 0);
+        QVERIFY(edits.isEmpty());
+        movePointer(start);
+        movePointer(finish);
+        QTest::keyClick(list, Qt::Key_Escape);
+        QTest::mouseRelease(viewport, Qt::LeftButton, {}, finish);
+        QVERIFY(!list->window()->findChild<QLabel*>("reorderPreview"));
+        QCOMPARE(list->visualItemRect(neighbour), originalRect);
+        QCOMPARE(session.values(), original);
+        QTest::mousePress(viewport, Qt::LeftButton, {}, start);
+        movePointer(finish);
+        QTest::mouseRelease(viewport, Qt::LeftButton, {}, finish);
+        QCOMPARE(edits.size(), 1);
+        const auto reordered = session.values();
+        tabs->setCurrentIndex(0);
+        tabs->setCurrentIndex(1);
+        QCOMPARE(session.values(), reordered);
+        QVERIFY(rank(5) > rank(0));
+        QCOMPARE(rank(0), rank(4));
+        QCOMPARE(rank(7), 99);
+        drag(list->topLevelItem(1)->child(0), list->topLevelItem(2)->child(0));
+        QCOMPARE(rank(0), rank(6));
+        QCOMPARE(list->currentItem()->parent()->childCount(), 2);
+        QVERIFY(split->isEnabled());
+        split->click();
+        QVERIFY(rank(0) < rank(6));
+        QVERIFY(first(0));
+        move(list->currentItem(), Qt::Key_Down);
+        QVERIFY(!first(0));
+        QCOMPARE(rank(0), rank(7));
+        QVERIFY(session.discard());
+        QCOMPARE(writes, 0);
+        QCOMPARE(session.values(), original);
+        // Reordering a tie moves its neighbours before release, then changes
+        // only the editor order, preserving sparse ranks and implicit lines.
+        auto* tied = list->topLevelItem(0);
+        const auto sourceRect = list->visualItemRect(tied->child(0));
+        const auto destination = list->visualItemRect(tied->child(2)).center();
+        const auto movedTitle = tied->child(0)->text(0);
+        QTest::mousePress(viewport, Qt::LeftButton, {}, sourceRect.center());
+        movePointer(destination);
+        QTRY_COMPARE(list->visualItemRect(tied->child(1)).top(), sourceRect.top());
+        QTRY_COMPARE(list->visualItemRect(tied->child(2)).height(), 2 * sourceRect.height());
+        QCOMPARE(session.values(), original);
+        QTest::mouseRelease(viewport, Qt::LeftButton, {}, destination);
+        QCOMPARE(list->topLevelItem(0)->child(2)->text(0), movedTitle);
+        auto withoutOrder = session.values();
+        withoutOrder.insert(ACTIVITY_CATEGORY_ORDER, original.value(ACTIVITY_CATEGORY_ORDER));
+        QCOMPARE(withoutOrder, original);
+        drag(list->topLevelItem(0)->child(2), list->topLevelItem(0)->child(0));
+        QCOMPARE(list->topLevelItem(0)->child(0)->text(0), movedTitle);
+        QVERIFY(session.discard());
+        QCOMPARE(session.values(), original);
+        const auto checkLines = [&](int mask) {
+            auto expected = original;
+            expected.insert(ACTIVITY_DIVIDERS, mask);
+            QCOMPARE(session.values(), expected);
+        };
+        move(list->topLevelItem(3), Qt::Key_Up);
+        checkLines(2);
+        list->setCurrentItem(list->topLevelItem(0));
+        divider->click();
+        checkLines(3);
+        QCOMPARE(list->topLevelItemCount(), 7);
+        QCOMPARE(list->currentItem(), list->topLevelItem(1));
+        divider->click();
+        checkLines(2);
+        QTest::keyClick(list, Qt::Key_Delete);
+        checkLines(2);
+        list->setCurrentItem(list->topLevelItem(2));
+        QTest::keyClick(list, Qt::Key_Delete);
+        checkLines(0);
+        QCOMPARE(list->topLevelItemCount(), 5);
+        list->setCurrentItem(list->topLevelItem(0));
+        divider->click();
+        drag(list->topLevelItem(1), list->topLevelItem(2)->child(0));
+        checkLines(2);
+        list->setCurrentItem(list->topLevelItem(0));
+        divider->click();
+        checkLines(3);
+        QVERIFY(session.apply());
+        QCOMPARE(writes, 1);
+        const auto edited = session.values();
+        session.reload();
+        QCOMPARE(session.values(), edited);
+        QCOMPARE(list->topLevelItemCount(), 7);
+        QCOMPARE(list->topLevelItem(1)->childCount(), 0);
+        QCOMPARE(list->topLevelItem(3)->childCount(), 0);
+        compact->click();
+        reset->click();
+        QCOMPARE(compact->isChecked(), !edited.value(ACTIVITY_COMPACT).toBool());
+        QCOMPARE(list->topLevelItemCount(), 5);
+        QCOMPARE(list->topLevelItem(0)->childCount(), 6);
+        QCOMPARE(list->topLevelItem(0)->child(5)->text(0), QStringLiteral("Unread personal mentions"));
+        QSet<QString> keys;
+        for (int i = 0; i < list->topLevelItemCount(); ++i) {
+            auto* group = list->topLevelItem(i);
+            for (int j = 0; j < group->childCount(); ++j)
+                keys.insert(group->child(j)->data(0, Qt::UserRole).toString());
+        }
+        QCOMPARE(int(keys.size()), int(std::size(ActivitySettings)));
+        for (const auto& rule : ActivitySettings) {
+            QVERIFY(keys.contains(rule.priority));
+            QCOMPARE(session.values().value(rule.enabled).toBool(), rule.enabledDefault);
+            QCOMPARE(session.values().value(rule.priority).toInt(), rule.priorityDefault);
+        }
+        QVERIFY(session.discard());
+        QCOMPARE(session.values(), edited);
+        drag(list->topLevelItem(0)->child(0), list->topLevelItem(0)->child(1));
+        QVERIFY(session.apply());
+        reset->click();
+        QCOMPARE(list->topLevelItem(0)->child(0)->text(0), movedTitle);
+        session.reload();
+        QCOMPARE(list->topLevelItem(0)->child(1)->text(0), movedTitle);
     }
 
     void serverThemeUsesOnlyGlobalBackground()

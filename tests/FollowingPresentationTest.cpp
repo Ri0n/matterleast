@@ -262,8 +262,8 @@ private slots:
         };
         for (size_t i = 0; i < order.size(); ++i) {
             const auto key = category(i, 10);
-            QCOMPARE(key.priority, i < 5 ? 4 : i == 5 ? 3 : i == 6 ? 2 : 1);
-            QCOMPARE(key.showFirst, i < 7);
+            QCOMPARE(key.priority, (i < 5 || i == 12) ? 4 : i == 5 ? 3 : i == 6 ? 2 : 1);
+            QCOMPARE(key.showFirst, i < 7 || i == 12);
         }
         const auto thread = unreadSortKey(order, {false, false, true}, 50, "a", 42);
         const auto mutedMention = category(5, 100);
@@ -282,7 +282,24 @@ private slots:
         matches[0] = matches[7] = true;
         const auto direct = unreadSortKey(order, matches, 10, "a");
         QVERIFY(direct.showFirst);
-        QCOMPARE(direct.priority, 90);
+        QCOMPARE(direct.priority, 4); // Entire highest matching group wins.
+        order[12] = {5, true};
+        matches[12] = true;
+        assignActivitySections(order, -1);
+        const auto personal = unreadSortKey(order, matches, 10, "a");
+        QCOMPARE(personal.priority, 5);
+        QCOMPARE(personal.section, 0);
+        QCOMPARE(category(7, 10).section, 1);
+        assignActivitySections(order, 5); // After groups 1 and 3.
+        QCOMPARE(category(12, 10).section, 0);
+        QCOMPARE(category(0, 10).section, 1);
+        QCOMPARE(category(5, 10).section, 1);
+        QCOMPARE(category(6, 10).section, 2);
+        QCOMPARE(category(7, 10).section, 2);
+        assignActivitySections(order, 0);
+        QCOMPARE(category(7, 10).section, 0);
+        QVERIFY(unreadSortBefore(category(12, 10), category(7, 100)));
+        QCOMPARE(unreadSortKey(order, matches, 10, "a").priority, personal.priority);
         const auto chronological = unreadSortKey({}, {true, true}, 50, "a", 42);
         QCOMPARE(chronological.priority, 1);
         QCOMPARE(chronological.activityAt, 50u);

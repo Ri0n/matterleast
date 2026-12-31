@@ -43,7 +43,6 @@
 #include <QLocale>
 #include <QToolTip>
 #include <QInputDialog>
-#include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
@@ -73,7 +72,7 @@
 #include "channel-tree/SidebarChannelMovePolicy.h"
 #include "ui/IconUtils.h"
 #include "ui/ConversationActionsMenu.h"
-#include "channel-tree/SidebarDragScrollPolicy.h"
+#include "ui/ReorderScroll.h"
 #include "log.h"
 #include "Settings.h"
 #include "options/MLOptions.h"
@@ -156,6 +155,9 @@ ChannelTree::ChannelTree (QWidget* parent)
 :SidebarTreeView (parent)
 ,_sources(this)
 ,renderingSidebar(false)
+,dragVisuals(*this, [this](const QModelIndex& index, int before, int after) {
+    _channelDelegate->setDragGap(index, before, after);
+})
 {
     // Give ordinary rows click focus explicitly, after hit testing.
     setFocusPolicy(Qt::TabFocus);
@@ -584,16 +586,12 @@ ChannelTree::~ChannelTree()
 {
     // Retire branch observers before Qt tears down the delegate and model.
     delete threadUpdate_;
-    // A sidebar can be destroyed by a workspace/window change while a mouse
-    // drag is active. The preview belongs to the top-level window, not to the
-    // tree, and must not linger after the source view disappears.
     if (dragScrollTimer) {
         dragScrollTimer->stop();
     }
     if (qApp) {
         qApp->removeEventFilter(this);
     }
-    delete dragPreview.data();
 }
 
 bool ChannelTree::isChannelActive (const BackendChannel& channel)
@@ -1951,7 +1949,7 @@ bool ChannelTree::resolveCategoryDropTarget(SidebarTreeNode* source,
     // source. Nearest-boundary selection means a neighbour moves once the
     // leading edge has crossed half of that neighbour's extent. Moving up and
     // down therefore naturally use the two different half-overlap thresholds.
-    const int probe = SidebarDragScrollPolicy::categoryProbe(
+    const int probe = ReorderScroll::contentProbe(
         draggedBlockStartLogicalY, pos.y(), dragStartPointerY,
         dragViewportScrollPixels);
     const CategoryDragBoundary* boundary = nearestCategoryDragBoundary(probe);
@@ -1990,12 +1988,12 @@ bool ChannelTree::updateDragTargetAt(const QPoint& pos)
         SidebarTreeNode* targetCategoryItem = nullptr;
         bool afterTarget = false;
         if (!resolveCategoryDropTarget(source, pos, targetCategoryItem, afterTarget)) {
-            restoreSourceDropGap(true);
+            restoreSourceDropGap();
             return false;
         }
         if (!categoryDropChangesPosition(source, targetCategoryItem, afterTarget)) {
             ensureDragSourceVisuals(source);
-            restoreSourceDropGap(true);
+            restoreSourceDropGap();
             return true;
         }
         bool gapAfter = afterTarget;
@@ -2010,14 +2008,14 @@ bool ChannelTree::updateDragTargetAt(const QPoint& pos)
     bool afterTarget = false;
     if (!resolveChannelDropTarget(source, pos, targetCategoryItem,
                                   targetChannelId, afterTarget)) {
-        restoreSourceDropGap(true);
+        restoreSourceDropGap();
         return false;
     }
 
     if (!channelDropChangesPosition(source, targetCategoryItem,
                                     targetChannelId, afterTarget)) {
         ensureDragSourceVisuals(source);
-        restoreSourceDropGap(true);
+        restoreSourceDropGap();
         return true;
     }
     bool gapAfter = afterTarget;
@@ -2058,19 +2056,19 @@ void ChannelTree::dropEvent(QDropEvent* event)
         SidebarTreeNode* targetCategoryItem = nullptr;
         bool afterTarget = false;
         if (!resolveCategoryDropTarget(source, pos, targetCategoryItem, afterTarget)) {
-            resetDragVisuals(false);
+            resetDragVisuals();
             event->ignore();
             return;
         }
 
         const QString targetCategoryId = targetCategoryItem->data(ItemIdRole).toString();
         if (!categoryDropChangesPosition(source, targetCategoryItem, afterTarget)) {
-            resetDragVisuals(false);
+            resetDragVisuals();
             event->setDropAction(Qt::MoveAction);
             event->accept();
             return;
         }
-        resetDragVisuals(false);
+        resetDragVisuals();
         if (!moveCategory(source, targetCategoryId, afterTarget)) {
             event->ignore();
             return;
@@ -2085,7 +2083,7 @@ void ChannelTree::dropEvent(QDropEvent* event)
     bool afterTarget = false;
     if (!resolveChannelDropTarget(source, pos, targetCategoryItem,
                                   targetChannelId, afterTarget)) {
-        resetDragVisuals(false);
+        resetDragVisuals();
         event->ignore();
         return;
     }
@@ -2093,12 +2091,12 @@ void ChannelTree::dropEvent(QDropEvent* event)
     const QString targetCategoryId = targetCategoryItem->data(ItemIdRole).toString();
     if (!channelDropChangesPosition(source, targetCategoryItem,
                                     targetChannelId, afterTarget)) {
-        resetDragVisuals(false);
+        resetDragVisuals();
         event->setDropAction(Qt::MoveAction);
         event->accept();
         return;
     }
-    resetDragVisuals(false);
+    resetDragVisuals();
     if (!moveChannel(source, targetCategoryId, targetChannelId,
                      afterTarget, !targetChannelId.isEmpty())) {
         event->ignore();

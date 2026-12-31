@@ -120,6 +120,10 @@
         <translation>Mentions</translation>
     </message>
     <message>
+        <source>Unread personal mentions</source>
+        <translation>Unread personal mentions</translation>
+    </message>
+    <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="325"/>
         <source>Urgent mentions</source>
         <translation>Urgent mentions</translation>
@@ -11788,6 +11792,57 @@ Failed to change plugin state.</source>
         <location filename="../plugins/seasonal-snow/SeasonalSnowPlugin.cpp" line="589"/>
         <source>Frame rate</source>
         <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>SettingsForm</name>
+    <message>
+        <source>Move group</source>
+        <translation>Move group</translation>
+    </message>
+    <message>
+        <source>Divider</source>
+        <translation>Divider</translation>
+    </message>
+    <message>
+        <source>Add divider</source>
+        <translation>Add divider</translation>
+    </message>
+    <message>
+        <source>Remove divider</source>
+        <translation>Remove divider</translation>
+    </message>
+    <message>
+        <source>Drag the handle to move a group. Drop a category inside a group or between groups. The first matching group wins. Newest items appear first within a group. Dividers only draw lines in Activity.</source>
+        <translation>Drag the handle to move a group. Drop a category inside a group or between groups. The first matching group wins. Newest items appear first within a group. Dividers only draw lines in Activity.</translation>
+    </message>
+    <message>
+        <source>Alt+Up and Alt+Down move the selected group, divider or category.</source>
+        <translation>Alt+Up and Alt+Down move the selected group, divider or category.</translation>
+    </message>
+    <message>
+        <source>Move to new group</source>
+        <translation>Move to new group</translation>
+    </message>
+    <message>
+        <source>New group</source>
+        <translation>New group</translation>
+    </message>
+    <message>
+        <source>+ Divider</source>
+        <translation>+ Divider</translation>
+    </message>
+    <message>
+        <source>− Divider</source>
+        <translation>− Divider</translation>
+    </message>
+    <message>
+        <source>Reset</source>
+        <translation>Reset</translation>
+    </message>
+    <message>
+        <source>Restore default groups and dividers</source>
+        <translation>Restore default groups and dividers</translation>
     </message>
 </context>
 <context>

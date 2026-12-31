@@ -89,6 +89,9 @@ void AccountNotifications::watch(Account& owner)
     auto* session = owner.backend();
     if (!session || subscriptions_.contains(session)) return;
     auto& source = *session;
+    // Install the same frontend Markdown recognizer for Activity, independently
+    // of mute, visibility and sound delivery decisions.
+    owner.following().setPersonalMentionDetector(personalMention_);
     auto* context = new QObject(this);
     subscriptions_.insert(&source, {&owner, &source, context});
     const QPointer<Backend> guard(&source);

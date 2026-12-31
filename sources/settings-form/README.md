@@ -41,12 +41,30 @@ Wide choice, string and composite font editors share a font-relative width cap a
 Use `presentation: pairedCheck` on an integer field in a dedicated group.
 Supply three translated `headings` for the number, checkbox and category.
 Set `checkKey` to the key of a hidden boolean field in the same form.
-Both renderers show its checkbox beside the spin box. The checkbox and
+Quick shows the checkbox beside the spin box. The checkbox and
 integer remain independently editable. Use `enabledKey` only for an actual
 dependency. Each key participates independently in Apply and Discard.
 
 The form exposes visual positions in `pairedRows`. Checked rows precede
 unchecked rows with one separator between nonempty groups. Both groups sort
-by descending integer value, retaining descriptor order for ties. Call
+by descending integer value. For ties, an optional hidden string named by
+`orderKey` stores comma-separated field keys in editor order. Unlisted fields
+follow in descriptor order, including on first use. Call
 `sortPairedRows()` after a checkbox change or when numeric editing finishes.
 Keeping the descriptors in place preserves each editor and its focus.
+
+Widgets presents a dedicated paired section as a single ranked list. All
+rank fields share a range starting at 1 with room for one rank per field.
+Their `dividerKey` names a hidden integer, default -1 for the old checked
+boundary. Nonnegative values mark gaps after groups starting at bit 0
+(up to 30 categories). The value 0 explicitly removes every line. A block is a run of equal checked state and rank in
+`pairedRows`. One drag stages all affected fields through `setValues` and
+sorts once. Reopening a list never normalizes gaps in the saved ranks.
+
+The ranked editor and channel tree use the Widgets helpers in
+`ui/ReorderVisuals.h` and `ui/ReorderScroll.h`. Capture the visible source
+before suppressing it. The delegate applies animated gaps to its size hint
+and excludes them from painting. Hit testing uses pre-drag content coordinates
+plus the scroll delta, so moving rows cannot change the target on their own.
+Only a valid release changes the form. Escape, hiding the tab and releasing
+outside the view discard the preview and restore the source.
