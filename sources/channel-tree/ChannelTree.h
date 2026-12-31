@@ -34,6 +34,7 @@
 #include <QVector>
 
 #include "SidebarTreeView.h"
+#include "ui/ReorderVisuals.h"
 #include "SidebarItem.h"
 #include "SidebarChannelSources.h"
 #include "SidebarDeferredChanges.h"
@@ -43,11 +44,9 @@ class QDragMoveEvent;
 class QDropEvent;
 class QEvent;
 class QMouseEvent;
-class QLabel;
 class QTimer;
 class QPainter;
 class QStackedWidget;
-class QVariantAnimation;
 class ChannelTreeAccountIdentityTest;
 
 namespace Mattermost {
@@ -335,13 +334,10 @@ private:
     const CategoryDragBoundary* nearestCategoryDragBoundary(int probe) const;
     void updateDragVisuals(SidebarTreeNode* source, SidebarTreeNode* gapAnchor,
                            bool gapAfter);
-    void restoreSourceDropGap(bool animate);
-    void clearDropGap(bool animate);
-    void resetDragVisuals(bool animate);
+    void restoreSourceDropGap();
+    void resetDragVisuals();
     void ensureDragSourceVisuals(SidebarTreeNode* source);
     SidebarTreeNode* sourceDropGapAnchor(SidebarTreeNode* source, bool& gapAfter) const;
-    void animateSourceCollapse(qreal target);
-    void animateDropGap(const QPersistentModelIndex& target, bool after, int extent);
     SidebarTreeNode* channelDropGapAnchor(SidebarTreeNode* source,
                                             SidebarTreeNode* targetCategoryItem,
                                             const QString& targetChannelId,
@@ -385,21 +381,13 @@ private:
     // True during an internal sidebar mouse drag. Structural sidebar
     // mutations from network/realtime callbacks are deferred while this is set.
     bool                                sidebarDragActive = false;
-    QPointer<QLabel>                    dragPreview;
+    ReorderVisuals                      dragVisuals;
     QTimer*                             dragScrollTimer = nullptr;
-    QPoint                             dragPreviewHotSpot;
     ChannelItemDelegate*                _channelDelegate = nullptr;
-    QVariantAnimation*                  sourceCollapseAnimation = nullptr;
-    QVariantAnimation*                  dropGapAnimation = nullptr;
     QVector<QPersistentModelIndex>      dragSourceIndexes;
-    QVector<QPersistentModelIndex>      dragGapIndexes;
-    QPersistentModelIndex               currentDragGapIndex;
     QPersistentModelIndex               sourceDragGapIndex;
-    bool                                currentDragGapAfter = false;
     bool                                sourceDragGapAfter = false;
-    int                                 currentDragGapExtent = 0;
     int                                 draggedRowExtent = 0;
-    int                                 draggedBlockHotSpotY = 0;
     int                                 dragStartPointerY = 0;
     // Cumulative pixel offset, not scrollbar item units: category reorder
     // probes must track the content moving beneath a stationary pointer.

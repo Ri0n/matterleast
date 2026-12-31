@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #pragma once
 
 #include <QPoint>
@@ -6,17 +7,17 @@
 
 namespace Mattermost {
 
-// Scroll intent is independent from sidebar drop-target resolution. Qt's
+// Scroll intent is independent from drop-target resolution. Qt's
 // default item-view DnD autoscroll only runs inside the base dragMoveEvent,
-// which ChannelTree intentionally bypasses to retain animated row ordering.
-struct SidebarDragScrollPolicy
+// which local reorders bypass to retain animated row ordering.
+struct ReorderScroll
 {
     static constexpr int EdgePixels = 40;
     static constexpr int HorizontalTolerance = 24;
 
     // Signed scrollbar units per timer tick. Allow moving vertically outside
     // the viewport; the pointer can be over the window frame while dragging.
-    // Do not scroll when the pointer has left the sidebar horizontally.
+    // Do not scroll when the pointer has left the view horizontally.
     static int edgeStep(const QPoint& pointer, const QSize& viewport,
                         int singleStep)
     {
@@ -61,7 +62,7 @@ struct SidebarDragScrollPolicy
             * qMax(1, wheelLines) / 120;
     }
 
-    static int categoryProbe(int sourceLogicalY, int pointerY,
+    static int contentProbe(int sourceLogicalY, int pointerY,
                              int startPointerY, int scrollPixels)
     {
         return sourceLogicalY + (pointerY - startPointerY) + scrollPixels;

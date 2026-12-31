@@ -3,6 +3,8 @@
 #pragma once
 
 #include "SettingsForm.h"
+#include "ui/ReorderVisuals.h"
+#include "ui/ReorderScroll.h"
 #include <QApplication>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -22,16 +24,36 @@ class RankedList final : public QTreeWidget
     class Delegate final : public QStyledItemDelegate {
     public:
         using QStyledItemDelegate::QStyledItemDelegate;
+        QPersistentModelIndex source;
+        QHash<QPersistentModelIndex, QMargins> gaps;
+
+        bool suppressed(const QModelIndex& index) const
+        {
+            return source.isValid() && (source == index || source == index.parent());
+        }
+
+        void setGap(const QModelIndex& index, int before, int after)
+        {
+            if (before || after) gaps.insert(index, QMargins(0, before, 0, after));
+            else gaps.remove(index);
+            emit sizeHintChanged(index);
+        }
+
         QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override
         {
             auto size = QStyledItemDelegate::sizeHint(option, index);
             const int height = option.fontMetrics.height();
-            size.setHeight(index.parent().isValid() ? height + 4 : qMax(14, height));
+            const auto gap = gaps.isEmpty() ? QMargins() : gaps.value(index);
+            const int content = index.parent().isValid() ? height + 4 : qMax(14, height);
+            size.setHeight((suppressed(index) ? 0 : content) + gap.top() + gap.bottom());
             return size;
         }
 
-        void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+        void paint(QPainter* painter, const QStyleOptionViewItem& original, const QModelIndex& index) const override
         {
+            if (suppressed(index)) return;
+            auto option = original;
+            if (!gaps.isEmpty()) option.rect = option.rect.marginsRemoved(gaps.value(index));
             auto style = option;
             const bool heading = !index.parent().isValid();
             const bool selected = option.state.testFlag(QStyle::State_Selected);
@@ -77,7 +99,12 @@ class RankedList final : public QTreeWidget
     Blocks blocks;
     QString dividerKey;
     int restoreDivider = -1;
-    QFrame* marker;
+    Delegate* delegate;
+    Mattermost::ReorderVisuals visuals;
+    QStringList categoryOrder;
+    QVector<QRect> bounds;
+    int extent = 0;
+    int startOffset = 0;
     QTimer edgeScroll;
     QPoint press, pointer;
     bool armed = false;
@@ -231,34 +258,112 @@ class RankedList final : public QTreeWidget
     }
 
     struct Target { int index; bool gap; };
-    Target locate(const QPoint& point)
+    QRect blockRect(QTreeWidgetItem* item) const
     {
-        auto* hit = itemAt(point);
-        const int index = hit ? blockOf(hit) : topLevelItemCount() - 1;
-        auto* header = topLevelItem(index);
-        const QRect head = visualItemRect(header);
-        const auto* last = header->childCount() ? header->child(header->childCount() - 1) : header;
-        const int bottom = visualItemRect(last).bottom() + 1;
-        const bool gap = !currentItem()->parent() || blocks[index].isEmpty() || !hit
-            || point.y() < head.top() + head.height() / 4 || point.y() >= bottom - head.height() / 4;
-        const bool movingBlock = !currentItem()->parent() && index != blockOf(currentItem());
-        const bool after = movingBlock && hit ? index > blockOf(currentItem())
-                                             : gap && point.y() >= (head.top() + bottom) / 2;
-        const auto rect = gap ? QRect(0, (after ? bottom : head.top()) - 1, viewport()->width(), 3)
-                              : QRect(0, head.top(), viewport()->width(), bottom - head.top());
-        marker->setGeometry(rect);
-        marker->setFrameShape(gap ? QFrame::NoFrame : QFrame::Box);
-        marker->setAutoFillBackground(gap);
-        marker->show();
-        return {index + int(after), gap};
+        auto rect = visualItemRect(item);
+        if (item->childCount())
+            rect = rect.united(visualItemRect(item->child(item->childCount() - 1)));
+        return rect;
+    }
+
+    void beginDrag()
+    {
+        // Hit test in the original content coordinates. Moving a gap under
+        // a stationary pointer must never feed back into target selection.
+        startOffset = verticalOffset();
+        for (int i = 0; i < topLevelItemCount(); ++i)
+            bounds.append(blockRect(topLevelItem(i)).translated(0, startOffset));
+        auto* source = currentItem();
+        const auto rect = blockRect(source);
+        extent = rect.height();
+        visuals.capture(rect, press);
+        delegate->source = indexFromItem(source);
+        visuals.open(delegate->source, false, extent, false);
+        viewport()->setCursor(Qt::ClosedHandCursor);
+    }
+
+    Target locate(const QPoint& point) const
+    {
+        if (!currentItem()->parent()) {
+            // Compare the leading edge with boundaries after taking the source
+            // out. A tall group can cross a short neighbour with a short drag.
+            const int from = blockOf(currentItem());
+            const int probe = Mattermost::ReorderScroll::contentProbe(
+                bounds[from].top(), point.y(), press.y(), verticalOffset() - startOffset);
+            int best = from;
+            int distance = qAbs(probe - bounds[from].top());
+            int top = bounds.first().top();
+            for (int i = 0; i < bounds.size(); ++i) {
+                if (i == from) continue;
+                const int gap = i < from ? i : i + 1;
+                const int boundary = i < from ? top : top + bounds[i].height();
+                top += bounds[i].height();
+                if (isDivider() && (!gap || gap == bounds.size()
+                    || blocks[gap - 1].isEmpty() || blocks[gap].isEmpty())) continue;
+                if (qAbs(probe - boundary) < distance) {
+                    best = gap;
+                    distance = qAbs(probe - boundary);
+                }
+            }
+            return {best, true};
+        }
+        const int y = point.y() + verticalOffset();
+        int i = 0;
+        while (i < bounds.size() && y > bounds[i].bottom()) ++i;
+        if (i == bounds.size()) return {i, true};
+        const auto& rect = bounds[i];
+        const int margin = qMax(4, fontMetrics().height() / 4);
+        if (blocks[i].isEmpty()) return {i + int(y > rect.center().y()), true};
+        if (y < rect.top() + margin) return {i, true};
+        if (y > rect.bottom() - margin) return {i + 1, true};
+        return {i, false};
+    }
+
+    void updateDrag()
+    {
+        visuals.movePreview(pointer);
+        if (!Mattermost::ReorderScroll::edgeStep(pointer, viewport()->size(), 1)) edgeScroll.stop();
+        else if (!edgeScroll.isActive()) edgeScroll.start();
+        const auto target = locate(pointer);
+        auto* anchor = topLevelItem(target.index);
+        bool after = false;
+        if (!anchor) {
+            anchor = topLevelItem(topLevelItemCount() - 1);
+            if (anchor->childCount()) anchor = anchor->child(anchor->childCount() - 1);
+            after = true;
+        } else if (!target.gap) {
+            // Ties use descriptor order. Open the actual future slot rather
+            // than suggesting that a drop can reorder tied categories.
+            const int order = categoryOrder.indexOf(keyOf(currentItem()));
+            auto* group = anchor;
+            after = true;
+            for (int i = 0; i < group->childCount(); ++i) {
+                auto* child = group->child(i);
+                if (child == currentItem() || categoryOrder.indexOf(keyOf(child)) > order) break;
+                anchor = child;
+            }
+        }
+        visuals.open(indexFromItem(anchor), after, extent);
     }
 
     void cancelDrag()
     {
         armed = false;
+        if (bounds.isEmpty()) return;
         edgeScroll.stop();
-        marker->hide();
+        bounds.clear();
+        visuals.removePreview();
+        visuals.clear();
+        delegate->source = QPersistentModelIndex();
+        doItemsLayout();
+        viewport()->update();
         viewport()->setCursor(Qt::OpenHandCursor);
+    }
+
+    void wheelEvent(QWheelEvent* event) override
+    {
+        QTreeWidget::wheelEvent(event);
+        if (!bounds.isEmpty()) updateDrag();
     }
 
     void hideEvent(QHideEvent* event) override
@@ -283,18 +388,16 @@ class RankedList final : public QTreeWidget
             return;
         }
         pointer = event->pos();
-        if (marker->isHidden() && (pointer - press).manhattanLength() < QApplication::startDragDistance())
-            return;
-        viewport()->setCursor(Qt::ClosedHandCursor);
-        locate(pointer);
-        const int margin = fontMetrics().height();
-        if (pointer.y() >= margin && pointer.y() < viewport()->height() - margin) edgeScroll.stop();
-        else if (!edgeScroll.isActive()) edgeScroll.start();
+        if (bounds.isEmpty()) {
+            if ((pointer - press).manhattanLength() < QApplication::startDragDistance()) return;
+            beginDrag();
+        }
+        updateDrag();
     }
 
     void mouseReleaseEvent(QMouseEvent* event) override
     {
-        const bool drop = armed && !marker->isHidden() && currentItem()
+        const bool drop = armed && !bounds.isEmpty() && currentItem()
             && event->button() == Qt::LeftButton && viewport()->rect().contains(event->pos());
         if (drop) {
             const auto target = locate(event->pos());
@@ -309,13 +412,13 @@ class RankedList final : public QTreeWidget
 
     void keyPressEvent(QKeyEvent* event) override
     {
-        if (event->key() == Qt::Key_Delete && isDivider()) {
-            toggleDivider();
+        if (armed) {
+            if (event->key() == Qt::Key_Escape) cancelDrag();
+            event->accept();
             return;
         }
-        if (armed && event->key() == Qt::Key_Escape) {
-            cancelDrag();
-            event->accept();
+        if (event->key() == Qt::Key_Delete && isDivider()) {
+            toggleDivider();
             return;
         }
         if (currentItem() && event->modifiers() == Qt::AltModifier
@@ -335,10 +438,14 @@ class RankedList final : public QTreeWidget
 
 public:
     RankedList(Form& owner, const QVariantList& rows, QWidget* parent)
-        : QTreeWidget(parent), form(owner), marker(new QFrame(viewport()))
+        : QTreeWidget(parent), form(owner), delegate(new Delegate(this)),
+          visuals(*this, [this](const QModelIndex& index, int before, int after) {
+              delegate->setGap(index, before, after);
+          })
     {
         setObjectName(QStringLiteral("rankedList"));
-        setItemDelegate(new Delegate(this));
+        setItemDelegate(delegate);
+        viewport()->setCursor(Qt::OpenHandCursor);
         setHeaderHidden(true);
         setRootIsDecorated(false);
         setIndentation(0);
@@ -349,23 +456,15 @@ public:
         setAutoScroll(false);
         edgeScroll.setInterval(70);
         connect(&edgeScroll, &QTimer::timeout, this, [this] {
-            if (!(QApplication::mouseButtons() & Qt::LeftButton)) { cancelDrag(); return; }
-            const int margin = fontMetrics().height();
-            const int step = pointer.y() < margin ? -margin
-                : pointer.y() >= viewport()->height() - margin ? margin : 0;
-            if (step && currentItem()) {
-                auto* bar = verticalScrollBar();
-                bar->setValue(bar->value() + step);
-                locate(pointer);
-            }
+            if (!currentItem() || !(QApplication::mouseButtons() & Qt::LeftButton)) { cancelDrag(); return; }
+            auto* bar = verticalScrollBar();
+            const int step = Mattermost::ReorderScroll::edgeStep(pointer, viewport()->size(), bar->singleStep());
+            const int previous = bar->value();
+            bar->setValue(previous + step);
+            if (previous != bar->value()) updateDrag();
         });
         setVerticalScrollMode(ScrollPerPixel);
         setMinimumHeight(fontMetrics().height() * 5);
-        marker->setAttribute(Qt::WA_TransparentForMouseEvents);
-        marker->setBackgroundRole(QPalette::Highlight);
-        marker->setForegroundRole(QPalette::Highlight);
-        marker->setLineWidth(2);
-        marker->hide();
         dividerKey = rows.first().toMap().value("dividerKey").toString();
         QSet<QString> checks{dividerKey};
         for (const auto& entry : rows) {
@@ -373,6 +472,7 @@ public:
             const auto key = field.value("key").toString();
             checks.insert(field.value("checkKey").toString());
             fields.insert(key, field);
+            categoryOrder.append(key);
             defaults.insert(key, field.value("default"));
         }
         for (const auto& entry : form.fields()) {

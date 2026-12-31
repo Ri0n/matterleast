@@ -58,3 +58,11 @@ boundary. Nonnegative values mark gaps after groups starting at bit 0
 (up to 30 categories). The value 0 explicitly removes every line. A block is a run of equal checked state and rank in
 `pairedRows`. One drag stages all affected fields through `setValues` and
 sorts once. Reopening a list never normalizes gaps in the saved ranks.
+
+The ranked editor and channel tree use the Widgets helpers in
+`ui/ReorderVisuals.h` and `ui/ReorderScroll.h`. Capture the visible source
+before suppressing it. The delegate applies animated gaps to its size hint
+and excludes them from painting. Hit testing uses pre-drag content coordinates
+plus the scroll delta, so moving rows cannot change the target on their own.
+Only a valid release changes the form. Escape, hiding the tab and releasing
+outside the view discard the preview and restore the source.

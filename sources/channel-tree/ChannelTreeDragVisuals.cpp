@@ -10,24 +10,18 @@
 #include <QCursor>
 #include <QDragLeaveEvent>
 #include <QDropEvent>
-#include <QEasingCurve>
 #include <QEvent>
 #include <QKeyEvent>
-#include <QLabel>
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QScrollBar>
-#include <QSignalBlocker>
 #include <QTimer>
-#include <QVariantAnimation>
 #include <QWheelEvent>
 
-#include "SidebarDragScrollPolicy.h"
+#include "ui/ReorderScroll.h"
 
 namespace Mattermost {
 namespace {
-
-constexpr int DragAnimationMs = 160;
 
 template<class Visit>
 void visitBlock(const ChannelTree& tree, SidebarTreeNode* row, const Visit& visit)
@@ -43,16 +37,6 @@ SidebarTreeNode* blockEnd(const ChannelTree& tree, SidebarTreeNode* row)
 {
     return row->childCount() && tree.isNodeExpanded(row)
         ? row->childNode(row->childCount() - 1) : row;
-}
-
-void stopAnimation(QVariantAnimation*& animation)
-{
-    if (!animation) {
-        return;
-    }
-    animation->stop();
-    animation->deleteLater();
-    animation = nullptr;
 }
 
 } // namespace
@@ -88,25 +72,7 @@ void ChannelTree::startDrag(Qt::DropActions supportedActions)
     });
 
     const QPoint cursorInViewport = viewport()->mapFromGlobal(QCursor::pos());
-    draggedBlockHotSpotY = blockRect.isValid()
-        ? qBound(0, cursorInViewport.y() - blockRect.top(), qMax(0, blockRect.height() - 1))
-        : 0;
-
-    const QRect previewRect = blockRect.intersected(viewport()->rect());
-    if (previewRect.isValid() && !previewRect.isEmpty()) {
-        auto* preview = new QLabel(window());
-        preview->setObjectName(QStringLiteral("sidebarDragPreview"));
-        preview->setAttribute(Qt::WA_TransparentForMouseEvents);
-        preview->setAttribute(Qt::WA_NoMousePropagation);
-        preview->setPixmap(viewport()->grab(previewRect));
-        preview->setFixedSize(previewRect.size());
-        dragPreviewHotSpot = cursorInViewport - previewRect.topLeft();
-        dragPreviewHotSpot.setX(qBound(0, dragPreviewHotSpot.x(),
-                                     previewRect.width() - 1));
-        dragPreviewHotSpot.setY(qBound(0, dragPreviewHotSpot.y(),
-                                     previewRect.height() - 1));
-        dragPreview = preview;
-    }
+    dragVisuals.capture(blockRect, cursorInViewport);
 
     sidebarDragActive = true;
     categoryPress = QModelIndex();
@@ -130,14 +96,7 @@ void ChannelTree::updateInternalDragPointer(const QPoint& viewportPos)
     if (!sidebarDragActive) {
         return;
     }
-    if (dragPreview) {
-        dragPreview->move(window()->mapFromGlobal(viewport()->mapToGlobal(viewportPos))
-                          - dragPreviewHotSpot);
-        if (!dragPreview->isVisible()) {
-            dragPreview->show();
-        }
-        dragPreview->raise();
-    }
+    dragVisuals.movePreview(viewportPos);
     // While outside, continue scrolling, but do not advertise an invalid drop
     // or select the header/search control as a target.
     if (viewport()->rect().contains(viewportPos)) {
@@ -163,10 +122,7 @@ void ChannelTree::finishInternalDrag(const QPoint& viewportPos, bool commit)
         dragScrollTimer = nullptr;
     }
     qApp->removeEventFilter(this);
-    if (dragPreview) {
-        delete dragPreview.data();
-        dragPreview = nullptr;
-    }
+    dragVisuals.removePreview();
 
     if (commit && viewport()->rect().contains(viewportPos)) {
         // Reuse the established drop validation, animations and server
@@ -177,8 +133,8 @@ void ChannelTree::finishInternalDrag(const QPoint& viewportPos, bool commit)
         drop.setDropAction(Qt::MoveAction);
         dropEvent(&drop);
     }
-    if (!dragSourceIndexes.isEmpty() || !dragGapIndexes.isEmpty()) {
-        resetDragVisuals(false);
+    if (!dragSourceIndexes.isEmpty()) {
+        resetDragVisuals();
     }
     sidebarDragActive = false;
     dragViewportScrollPixels = 0;
@@ -219,7 +175,7 @@ void ChannelTree::scrollDuringDrag(int scrollUnits, const QPoint& viewportPos)
     // items). A stationary cursor must therefore keep advancing past
     // off-screen categories as the tree scrolls underneath it.
     dragViewportScrollPixels += offsetChange;
-    updateDragTargetAt(SidebarDragScrollPolicy::clampToViewport(
+    updateDragTargetAt(ReorderScroll::clampToViewport(
         viewportPos, viewport()->size()));
 }
 
@@ -233,7 +189,7 @@ void ChannelTree::tickDragAutoScroll()
         return;
     }
     const QPoint pointer = viewport()->mapFromGlobal(QCursor::pos());
-    scrollDuringDrag(SidebarDragScrollPolicy::edgeStep(
+    scrollDuringDrag(ReorderScroll::edgeStep(
         pointer, viewport()->size(), scroll->singleStep()), pointer);
 }
 
@@ -279,7 +235,7 @@ bool ChannelTree::eventFilter(QObject* watched, QEvent* event)
             if (active.contains(pointer)) {
                 QScrollBar* scroll = verticalScrollBar();
                 const int step = scroll
-                    ? SidebarDragScrollPolicy::wheelStep(
+                    ? ReorderScroll::wheelStep(
                         wheel->pixelDelta(), wheel->angleDelta(),
                         scroll->singleStep(), QApplication::wheelScrollLines())
                     : 0;
@@ -297,7 +253,7 @@ bool ChannelTree::eventFilter(QObject* watched, QEvent* event)
 void ChannelTree::dragLeaveEvent(QDragLeaveEvent* event)
 {
     SidebarTreeView::dragLeaveEvent(event);
-    restoreSourceDropGap(true);
+    restoreSourceDropGap();
 }
 
 void ChannelTree::ensureDragSourceVisuals(SidebarTreeNode* source)
@@ -308,7 +264,7 @@ void ChannelTree::ensureDragSourceVisuals(SidebarTreeNode* source)
     const QPersistentModelIndex sourceIndex(indexFromItem(source, 0));
     if (!dragSourceIndexes.isEmpty() && dragSourceIndexes.front() == sourceIndex) {
         // A QTreeView relayout must never be able to resurrect the real source
-        // underneath the native QDrag pixmap. Keep both suppression mechanisms
+        // underneath the floating preview. Keep both suppression mechanisms
         // asserted for every drag-move event.
         for (const QPersistentModelIndex& index : dragSourceIndexes) {
             if (index.isValid()) {
@@ -319,7 +275,7 @@ void ChannelTree::ensureDragSourceVisuals(SidebarTreeNode* source)
         return;
     }
 
-    resetDragVisuals(false);
+    resetDragVisuals();
     draggedRowExtent = 0;
 
     auto append = [this](SidebarTreeNode* row) {
@@ -356,10 +312,6 @@ void ChannelTree::ensureDragSourceVisuals(SidebarTreeNode* source)
         originalAnchor = sourceDropGapAnchor(source, originalGapAfter);
     }
 
-    dragGapIndexes.clear();
-    currentDragGapIndex = QPersistentModelIndex();
-    currentDragGapAfter = false;
-    currentDragGapExtent = 0;
     sourceDragGapIndex = originalAnchor
         ? QPersistentModelIndex(indexFromItem(originalAnchor, 0))
         : QPersistentModelIndex();
@@ -369,24 +321,17 @@ void ChannelTree::ensureDragSourceVisuals(SidebarTreeNode* source)
     // independent delegate-level collapse as well: if the view later treats a
     // hidden row as paintable during its nested drag/layout loop, sizeHint and
     // paint still reduce the real source (and an expanded category subtree) to
-    // zero. Only the QDrag pixmap can then represent the dragged block.
+    // zero. Only the floating preview can then represent the dragged block.
     for (const QPersistentModelIndex& index : dragSourceIndexes) {
         if (index.isValid()) {
             _channelDelegate->setDragCollapse(index, 1.0);
         }
     }
     setNodeHidden(source, true);
-    if (sourceDragGapIndex.isValid()) {
-        _channelDelegate->setDragGap(sourceDragGapIndex,
-                         sourceDragGapAfter ? 0 : draggedRowExtent,
-                         sourceDragGapAfter ? draggedRowExtent : 0);
-        dragGapIndexes.push_back(sourceDragGapIndex);
-        currentDragGapIndex = sourceDragGapIndex;
-        currentDragGapAfter = sourceDragGapAfter;
-        currentDragGapExtent = draggedRowExtent;
-    }
-    doItemsLayout();
-    viewport()->update();
+    if (sourceDragGapIndex.isValid())
+        dragVisuals.open(sourceDragGapIndex, sourceDragGapAfter, draggedRowExtent, false);
+    else
+        doItemsLayout();
 }
 
 SidebarTreeNode* ChannelTree::sourceDropGapAnchor(SidebarTreeNode* source,
@@ -501,257 +446,35 @@ ChannelTree::nearestCategoryDragBoundary(int probe) const
     return best;
 }
 
-void ChannelTree::animateSourceCollapse(qreal target)
-{
-    stopAnimation(sourceCollapseAnimation);
-    if (dragSourceIndexes.isEmpty()) {
-        return;
-    }
-
-    QVector<qreal> starts;
-    starts.reserve(dragSourceIndexes.size());
-    for (const QPersistentModelIndex& index : dragSourceIndexes) {
-        starts.push_back(_channelDelegate->dragGeometry(index).collapse);
-    }
-
-    auto* animation = new QVariantAnimation(this);
-    sourceCollapseAnimation = animation;
-    animation->setDuration(DragAnimationMs);
-    animation->setEasingCurve(QEasingCurve::OutCubic);
-    animation->setStartValue(0.0);
-    animation->setEndValue(1.0);
-
-    const auto indexes = dragSourceIndexes;
-    connect(animation, &QVariantAnimation::valueChanged, this,
-            [this, animation, indexes, starts, target](const QVariant& value) {
-        if (sourceCollapseAnimation != animation) {
-            return;
-        }
-        const qreal progress = value.toReal();
-        for (qsizetype i = 0; i < indexes.size(); ++i) {
-            if (!indexes[i].isValid()) {
-                continue;
-            }
-            const qreal current = starts[i] + (target - starts[i]) * progress;
-            _channelDelegate->setDragCollapse(indexes[i], current);
-        }
-        doItemsLayout();
-        viewport()->update();
-    });
-    connect(animation, &QVariantAnimation::finished, this,
-            [this, animation, target] {
-        if (sourceCollapseAnimation != animation) {
-            return;
-        }
-        sourceCollapseAnimation = nullptr;
-        animation->deleteLater();
-        if (target <= 0.0) {
-            dragSourceIndexes.clear();
-            draggedRowExtent = 0;
-        }
-    });
-    animation->start();
-}
-
-void ChannelTree::animateDropGap(const QPersistentModelIndex& target,
-                                     bool after, int extent)
-{
-    stopAnimation(dropGapAnimation);
-    stopAnimation(sourceCollapseAnimation);
-
-    QVector<QPersistentModelIndex> gapIndexes;
-    for (const QPersistentModelIndex& index : dragGapIndexes) {
-        if (index.isValid() && !gapIndexes.contains(index)) {
-            gapIndexes.push_back(index);
-        }
-    }
-    if (target.isValid() && !gapIndexes.contains(target)) {
-        gapIndexes.push_back(target);
-    }
-    dragGapIndexes = gapIndexes;
-
-    QVector<int> startBefore;
-    QVector<int> startAfter;
-    startBefore.reserve(gapIndexes.size());
-    startAfter.reserve(gapIndexes.size());
-    for (const QPersistentModelIndex& index : gapIndexes) {
-        const auto geometry = _channelDelegate->dragGeometry(index);
-        startBefore.push_back(geometry.before);
-        startAfter.push_back(geometry.after);
-    }
-
-    currentDragGapIndex = target;
-    currentDragGapAfter = after;
-    currentDragGapExtent = target.isValid() ? qMax(0, extent) : 0;
-
-    if (gapIndexes.isEmpty()) {
-        return;
-    }
-
-    auto* animation = new QVariantAnimation(this);
-    dropGapAnimation = animation;
-    animation->setDuration(DragAnimationMs);
-    animation->setEasingCurve(QEasingCurve::OutCubic);
-    animation->setStartValue(0.0);
-    animation->setEndValue(1.0);
-
-    const int wantedExtent = target.isValid() ? qMax(0, extent) : 0;
-
-    connect(animation, &QVariantAnimation::valueChanged, this,
-            [this, animation, gapIndexes, startBefore, startAfter,
-             target, after, wantedExtent](const QVariant& value) {
-        if (dropGapAnimation != animation) {
-            return;
-        }
-        const qreal progress = value.toDouble();
-
-        // The source is hidden by the view. Animate only the insertion gaps;
-        // the delegate invalidates size hints without mutating semantic roles.
-        for (qsizetype i = 0; i < gapIndexes.size(); ++i) {
-            if (!gapIndexes[i].isValid())
-                continue;
-            const bool isTarget = gapIndexes[i] == target;
-            const int wantedBefore = isTarget && !after ? wantedExtent : 0;
-            const int wantedAfter = isTarget && after ? wantedExtent : 0;
-            _channelDelegate->setDragGap(gapIndexes[i],
-                qRound(startBefore[i] + (wantedBefore - startBefore[i]) * progress),
-                qRound(startAfter[i] + (wantedAfter - startAfter[i]) * progress));
-        }
-
-        doItemsLayout();
-        viewport()->update();
-    });
-
-    connect(animation, &QVariantAnimation::finished, this,
-            [this, animation, gapIndexes, target] {
-        if (dropGapAnimation != animation) {
-            return;
-        }
-        for (const QPersistentModelIndex& index : gapIndexes) {
-            if (index.isValid() && index != target) {
-                _channelDelegate->setDragGap(index, 0, 0);
-            }
-        }
-        dropGapAnimation = nullptr;
-        animation->deleteLater();
-        dragGapIndexes.clear();
-        if (target.isValid()) {
-            dragGapIndexes.push_back(target);
-        } else {
-            currentDragGapIndex = QPersistentModelIndex();
-            currentDragGapAfter = false;
-            currentDragGapExtent = 0;
-        }
-    });
-    animation->start();
-}
-
 void ChannelTree::updateDragVisuals(SidebarTreeNode* source,
-                                    SidebarTreeNode* gapAnchor,
-                                    bool gapAfter)
+                                    SidebarTreeNode* gapAnchor, bool gapAfter)
 {
     ensureDragSourceVisuals(source);
-    if (!gapAnchor || draggedRowExtent <= 0) {
-        clearDropGap(true);
-        return;
-    }
-
-    const QPersistentModelIndex target(indexFromItem(gapAnchor, 0));
-    if (target == currentDragGapIndex
-        && gapAfter == currentDragGapAfter
-        && draggedRowExtent == currentDragGapExtent) {
-        return;
-    }
-    animateDropGap(target, gapAfter, draggedRowExtent);
+    if (gapAnchor && draggedRowExtent > 0)
+        dragVisuals.open(indexFromItem(gapAnchor, 0), gapAfter, draggedRowExtent);
+    else
+        restoreSourceDropGap();
 }
 
-void ChannelTree::restoreSourceDropGap(bool animate)
+void ChannelTree::restoreSourceDropGap()
 {
-    if (dragSourceIndexes.isEmpty() || !sourceDragGapIndex.isValid()) {
-        return;
-    }
-
-    if (currentDragGapIndex == sourceDragGapIndex
-        && currentDragGapAfter == sourceDragGapAfter
-        && currentDragGapExtent == draggedRowExtent) {
-        return;
-    }
-
-    if (animate) {
-        animateDropGap(sourceDragGapIndex, sourceDragGapAfter, draggedRowExtent);
-        return;
-    }
-
-    stopAnimation(dropGapAnimation);
-    stopAnimation(sourceCollapseAnimation);
-    for (const QPersistentModelIndex& index : dragGapIndexes) {
-        if (index.isValid()) {
-            _channelDelegate->setDragGap(index, 0, 0);
-        }
-    }
-    dragGapIndexes.clear();
-    dragGapIndexes.push_back(sourceDragGapIndex);
-    _channelDelegate->setDragGap(sourceDragGapIndex,
-                         sourceDragGapAfter ? 0 : draggedRowExtent,
-                         sourceDragGapAfter ? draggedRowExtent : 0);
-    currentDragGapIndex = sourceDragGapIndex;
-    currentDragGapAfter = sourceDragGapAfter;
-    currentDragGapExtent = draggedRowExtent;
-    doItemsLayout();
-    viewport()->update();
+    if (sourceDragGapIndex.isValid())
+        dragVisuals.open(sourceDragGapIndex, sourceDragGapAfter, draggedRowExtent);
 }
 
-void ChannelTree::clearDropGap(bool animate)
+void ChannelTree::resetDragVisuals()
 {
-    if (!dragSourceIndexes.isEmpty()) {
-        restoreSourceDropGap(animate);
-        return;
-    }
-
-    if (dragGapIndexes.isEmpty()) {
-        return;
-    }
-    if (animate) {
-        animateDropGap(QPersistentModelIndex(), false, 0);
-        return;
-    }
-
-    stopAnimation(dropGapAnimation);
-    for (const QPersistentModelIndex& index : dragGapIndexes) {
-        if (index.isValid()) {
-            _channelDelegate->setDragGap(index, 0, 0);
-        }
-    }
-    dragGapIndexes.clear();
-    currentDragGapIndex = QPersistentModelIndex();
-    currentDragGapAfter = false;
-    currentDragGapExtent = 0;
-}
-
-void ChannelTree::resetDragVisuals(bool animate)
-{
-    if (animate) {
-        restoreSourceDropGap(true);
-        return;
-    }
-
-    stopAnimation(dropGapAnimation);
-    stopAnimation(sourceCollapseAnimation);
+    dragVisuals.clear();
     _channelDelegate->clearDragGeometry();
     if (!dragSourceIndexes.isEmpty() && dragSourceIndexes.front().isValid()) {
         if (SidebarTreeNode* source = itemFromIndex(dragSourceIndexes.front())) {
             setNodeHidden(source, false);
         }
     }
-    dragGapIndexes.clear();
-    currentDragGapIndex = QPersistentModelIndex();
     sourceDragGapIndex = QPersistentModelIndex();
-    currentDragGapAfter = false;
     sourceDragGapAfter = false;
-    currentDragGapExtent = 0;
     dragSourceIndexes.clear();
     draggedRowExtent = 0;
-    draggedBlockHotSpotY = 0;
     dragStartPointerY = 0;
     draggedBlockStartLogicalY = 0;
     categoryDragBoundaries.clear();

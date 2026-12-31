@@ -115,17 +115,44 @@ private slots:
         const auto rank = [&](int index) { return session.values().value(ActivitySettings[index].priority).toInt(); };
         const auto first = [&](int index) { return session.values().value(ActivitySettings[index].enabled).toBool(); };
         QSignalSpy edits(&session, &SettingsForm::Form::valuesChanged);
-        const auto drag = [list](QTreeWidgetItem* source, QTreeWidgetItem* target) {
-            auto* viewport = list->viewport();
+        auto* viewport = list->viewport();
+        const auto movePointer = [viewport](QPoint point) {
+            QMouseEvent motion(QEvent::MouseMove, QPointF(point), QPointF(viewport->mapToGlobal(point)),
+                               Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(viewport, &motion);
+        };
+        const auto drag = [&](QTreeWidgetItem* source, QTreeWidgetItem* target) {
             const auto start = list->visualItemRect(source).center();
             const auto finish = list->visualItemRect(target).center();
             QTest::mousePress(viewport, Qt::LeftButton, {}, start);
-            QMouseEvent motion(QEvent::MouseMove, QPointF(finish), QPointF(viewport->mapToGlobal(finish)),
-                               Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
-            QApplication::sendEvent(viewport, &motion);
+            movePointer(finish);
             QTest::mouseRelease(viewport, Qt::LeftButton, {}, finish);
         };
-        drag(list->topLevelItem(0), list->topLevelItem(1));
+        auto* group = list->topLevelItem(0);
+        auto* neighbour = list->topLevelItem(1);
+        const auto start = list->visualItemRect(group).center();
+        const auto originalRect = list->visualItemRect(neighbour);
+        const int height = list->visualItemRect(neighbour->child(0)).bottom() - originalRect.top() + 1;
+        const auto finish = start + QPoint(0, height);
+        QTest::mousePress(viewport, Qt::LeftButton, {}, start);
+        movePointer(finish);
+        auto* preview = list->window()->findChild<QLabel*>("reorderPreview");
+        QVERIFY(preview && preview->isVisible());
+        QCOMPARE(preview->height(), originalRect.top());
+        QCOMPARE(preview->mapToGlobal(preview->rect().topLeft()).y(),
+                 viewport->mapToGlobal(QPoint(0, height)).y());
+        QTRY_COMPARE(list->visualItemRect(neighbour).top(), 0);
+        QVERIFY(edits.isEmpty());
+        movePointer(start);
+        movePointer(finish);
+        QTest::keyClick(list, Qt::Key_Escape);
+        QTest::mouseRelease(viewport, Qt::LeftButton, {}, finish);
+        QVERIFY(!list->window()->findChild<QLabel*>("reorderPreview"));
+        QCOMPARE(list->visualItemRect(neighbour), originalRect);
+        QCOMPARE(session.values(), original);
+        QTest::mousePress(viewport, Qt::LeftButton, {}, start);
+        movePointer(finish);
+        QTest::mouseRelease(viewport, Qt::LeftButton, {}, finish);
         QCOMPARE(edits.size(), 1);
         const auto reordered = session.values();
         tabs->setCurrentIndex(0);
@@ -171,7 +198,7 @@ private slots:
         QCOMPARE(list->topLevelItemCount(), 5);
         list->setCurrentItem(list->topLevelItem(0));
         divider->click();
-        drag(list->topLevelItem(1), list->topLevelItem(2));
+        drag(list->topLevelItem(1), list->topLevelItem(2)->child(0));
         checkLines(2);
         list->setCurrentItem(list->topLevelItem(0));
         divider->click();
