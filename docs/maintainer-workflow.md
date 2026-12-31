@@ -56,9 +56,11 @@ Ubuntu 26.04 and Debian 13. Release passes `include_ubuntu_tui` to Packages
 and requires both Ubuntu DEBs in the exact asset list before publication.
 Manual stable Packages runs keep their default target set.
 
-The Debian 13 terminal package builds bundled QCA even though the desktop
-package uses system QCA. Install `libssl-dev` explicitly before configuring
-the terminal build so the OpenSSL provider has headers and link libraries.
+Keep terminal dependencies and CMake flags in `.github/scripts/tui.sh`.
+CI and Packages use the same DEB build. Debian 13 release packaging uses
+system QCA for the desktop, then installs `libssl-dev` for the terminal
+client’s bundled QCA. Keep the CI terminal filename unversioned so it stays
+outside the desktop installer test’s versioned package glob.
 
 Normal releases start by creating `release/vX.Y[.Z]` at reviewed master HEAD.
 This is a temporary publication request, not a maintenance branch. The release

@@ -131,21 +131,14 @@ class DependencyLockContract(unittest.TestCase):
             self.assertIn("libqca-", section, job)
 
         ubuntu = packages.split("  debian:", 1)[1].split("  ubuntu_tui:", 1)[0]
-        ubuntu_tui = packages.split("  ubuntu_tui:", 1)[1].split("  debian13:", 1)[0]
         debian = packages.split("  debian13:", 1)[1].split("  appimage:", 1)[0]
-        debian_desktop, debian_tui = debian.split("- name: Package Debian 13 terminal client", 1)
+        debian_desktop = debian.split("- name: Package Debian 13 terminal client", 1)[0]
         fedora = packages.split("  fedora:", 1)[1].split("  windows:", 1)[0]
         self.assertNotIn("libssl-dev", ubuntu)
         self.assertNotIn("libssl-dev", debian_desktop)
         self.assertNotIn("openssl-devel", fedora)
         self.assertIn("qca-qt6-ossl", fedora)
         self.assertIn("libqca-qt6-plugins", debian_desktop)
-        for name, section in (("ubuntu_tui", ubuntu_tui), ("debian_tui", debian_tui)):
-            with self.subTest(job=name):
-                self.assertIn("libssl-dev", section)
-                self.assertIn("-DMATTERLEAST_BUNDLED_QCA=ON", section)
-                self.assertIn("-DMATTERLEAST_BUILD_TUI=ON", section)
-
         appimage = packages.split("  appimage:", 1)[1].split("  fedora:", 1)[0]
         self.assertIn("libssl-dev", appimage)
         signing = ci.split("  signed-plugins:", 1)[1]
@@ -182,26 +175,31 @@ class DependencyLockContract(unittest.TestCase):
             self.assertIn(package, packages)
         linux_packages = packages.split("  windows:\n", 1)[0]
         package_jobs = dict(re.findall(r"^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)", linux_packages, re.M | re.S))
-        debian_desktop, debian_tui = package_jobs["debian13"].split("- name: Package Debian 13 terminal client", 1)
         for name, section in (("debian", package_jobs["debian"]),
-                              ("debian13 desktop", debian_desktop),
-                              ("debian13 TUI", debian_tui),
-                              ("ubuntu_tui", package_jobs["ubuntu_tui"]),
+                              ("debian13", package_jobs["debian13"]),
                               ("appimage", package_jobs["appimage"]),
                               ("fedora", package_jobs["fedora"])):
             with self.subTest(job=name):
                 self.assertIn("-DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON", section)
-        for section in (debian_tui, package_jobs["ubuntu_tui"]):
-            self.assertIn("-DMATTERLEAST_BUILD_TUI=ON", section)
         self.assertIn('dpkg-deb --contents "$deb"', packages)
         self.assertIn('rpm -qpl "$rpm_file"', packages)
         self.assertIn('find AppDir -iname', packages)
         # Check each consumer independently. Another job cannot mask a missing flag.
         jobs = dict(re.findall(r"^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)", ci, re.M | re.S))
-        for name in ("debian13", "ubuntu-2404", "ubuntu-2204", "headless-models", "terminal"):
+        for name in ("debian13", "ubuntu-2404", "ubuntu-2204", "headless-models"):
             with self.subTest(job=name):
                 self.assertIn("-DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON", jobs[name])
         self.assertIn("-DMATTERLEAST_USE_KEYCHAIN=ON", jobs["headless-models"])
+
+        # The TUI always builds bundled QCA, even alongside a system-QCA desktop.
+        tui = (ROOT / ".github/scripts/tui.sh").read_text(encoding="utf-8")
+        for flag in ("libssl-dev", "qtkeychain-qt6-dev", "-DMATTERLEAST_BUNDLED_QCA=ON",
+                     "-DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON", "-DMATTERLEAST_BUILD_TUI=ON"):
+            self.assertIn(flag, tui)
+        self.assertIn("install_tui_dependencies ", jobs["terminal"])
+        self.assertIn("configure_tui ", jobs["terminal"])
+        for job in (jobs["debian13"], package_jobs["debian13"], package_jobs["ubuntu_tui"]):
+            self.assertIn("build_tui_deb ", job)
 
 
 if __name__ == "__main__":

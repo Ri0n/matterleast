@@ -138,11 +138,12 @@ jobs:
     steps:
       - uses: Ri0n/ci-toolkit/actions/checkout-source@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
       - name: Install terminal dependencies
+        shell: bash
         run: |
+          set -euo pipefail
+          source .github/scripts/tui.sh
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake ninja-build libssl-dev pkg-config \
-            qt6-base-dev qt6-websockets-dev libqt6sql6-sqlite qt6-tools-dev qt6-l10n-tools \
-            qtkeychain-qt6-dev libtermpaint-dev dbus gnome-keyring tmux
+          install_tui_dependencies dbus gnome-keyring tmux
       - name: Build and exercise the installed terminal client
         shell: bash
         run: |
@@ -156,9 +157,8 @@ jobs:
             fi
             grep -F "The terminal frontend" config.log || { cat config.log; exit 1; }
           done
-          cmake -S . -B build-tui -G Ninja -DMATTERLEAST_BUILD_TUI=ON -DBUILD_TESTING=ON \
-            -DMATTERLEAST_BUNDLED_QCA=ON -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON \
-            -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Gui=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Widgets=ON \
+          source .github/scripts/tui.sh
+          configure_tui -B build-tui -DBUILD_TESTING=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Widgets=ON \
             -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Quick=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Qml=ON
           cmake --build build-tui --parallel 4
           ctest --test-dir build-tui --no-tests=error --output-on-failure -L terminal
@@ -323,14 +323,9 @@ jobs:
         run: |
           set -euo pipefail
           export DEBIAN_FRONTEND=noninteractive
-          apt-get install -y --no-install-recommends libtermpaint-dev
-          cmake -S . -B tui-deb -G Ninja -DCMAKE_BUILD_TYPE=Release -DQT_6=ON \
-            -DMATTERLEAST_BUILD_TUI=ON -DBUILD_TESTING=OFF -DMATTERLEAST_BUNDLED_QCA=ON \
-            -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Gui=ON
-          cmake --build tui-deb --target matterleast-tui --parallel 4
-          cmake --install tui-deb --prefix "$PWD/tui-stage"
+          source .github/scripts/tui.sh
           tui=./package/matterleast-tui-debian-13-amd64.deb
-          bash scripts/package-tui-deb.sh tui-stage/bin/matterleast-tui "$tui"
+          build_tui_deb "$tui" "$(<build/matterleast-version.txt)"
           desktop=(./package/matterleast-[0-9]*-debian-13-amd64.deb)
           test "${#desktop[@]}" -eq 1
           export HOME="$(mktemp -d)"
