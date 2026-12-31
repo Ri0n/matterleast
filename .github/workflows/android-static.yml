@@ -1,0 +1,43 @@
+name: Android static SDK
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/android-static.yml'
+      - '.github/scripts/android-static-sdk.sh'
+permissions:
+  contents: read
+concurrency:
+  group: android-static-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  sdk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r27c
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.12.0'
+          modules: qtshadertools qtwebsockets qtmultimedia
+          cache: true
+      - name: Build static Android ARM64 SDK
+        env:
+          ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ninja-build
+          bash .github/scripts/android-static-sdk.sh "$RUNNER_TEMP/sdk"
+          tar -C "$RUNNER_TEMP/sdk" -czf android-static-sdk.tar.gz .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-static-sdk
+          path: android-static-sdk.tar.gz
+          retention-days: 7
+          if-no-files-found: error
