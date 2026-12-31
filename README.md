@@ -25,6 +25,10 @@ This repository is a maintained fork of [turok-m-a/mattermost-qt](https://github
 ## Download and install
 
 - **[Stable releases](https://github.com/Ri0n/matterleast/releases/latest)** — Windows x64 installer and portable ZIP, macOS DMG (Apple Silicon and Intel), Linux AppImage (x86-64), native Ubuntu/Debian DEBs and Fedora RPMs, and Android ARM64 APKs.
+- **[F-Droid (Android)](https://matterleast.rion4ik.workers.dev/fdroid/repo/)** — add the official MatterLeast repository to F-Droid for stable Android updates. Open the repository page or scan this QR code:
+
+  <a href="https://matterleast.rion4ik.workers.dev/fdroid/repo/"><img src="https://matterleast.rion4ik.workers.dev/fdroid/repo/index.png" alt="Scan to add MatterLeast to F-Droid" width="200"></a>
+
 - **iPhone and iPad (experimental, iOS/iPadOS 18+)** — [Install the unsigned IPA from Linux and renew the signature](docs/ios/install-from-linux.md) with a free Apple Account. The signing profile lasts seven days.
 - **[Nightly builds](https://github.com/Ri0n/matterleast/releases/tag/updates-nightly)** — rolling development builds for testing the latest changes.
 - **Ubuntu PPA:** [ppa:rion4ik/matterleast](https://launchpad.net/~rion4ik/+archive/ubuntu/matterleast), for Ubuntu 22.04, 24.04, 26.04 and 26.10 (amd64 and arm64; see the archive for published versions).
