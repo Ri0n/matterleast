@@ -8,7 +8,7 @@ import sys
 sdk = pathlib.Path(sys.argv[1])
 # QtCore establishes the VM before any QJniEnvironment is constructed.
 components = ("Qt6Core", "Qt6Quick", "Qt6Multimedia", "qtforandroid",
-              "androidmediaplugin", "ffmpegmediaplugin")
+              "androidmediaplugin", "Qt6FFmpegMediaPluginImpl")
 hooks = {}
 for archive in sorted(sdk.rglob("*.a")):
     symbols = subprocess.check_output(["llvm-nm", "--defined-only", "--extern-only", archive], text=True)

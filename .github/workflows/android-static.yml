@@ -28,13 +28,32 @@ jobs:
           version: '6.12.0'
           modules: qtshadertools qtwebsockets qtmultimedia
           cache: true
-      - name: Build static Android ARM64 SDK
+      - name: Restore unmodified target archives
+        uses: actions/cache/restore@v4
+        id: sdk-cache
+        with:
+          key: android-arm64-r27c-v1-${{ hashFiles('.github/scripts/android-static-sdk.sh') }}
+          path: ${{ runner.temp }}/sdk
+      - name: Prepare the Android build environment
         env:
           ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y ninja-build extra-cmake-modules
-          bash .github/scripts/android-static-sdk.sh "$RUNNER_TEMP/sdk"
+      - name: Build static Android ARM64 SDK
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        env:
+          ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
+        run: bash .github/scripts/android-static-sdk.sh "$RUNNER_TEMP/sdk"
+      - uses: actions/cache/save@v4
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        with:
+          key: ${{ steps.sdk-cache.outputs.cache-primary-key }}
+          path: ${{ runner.temp }}/sdk
+      - name: Generate JNI dispatch
+        env:
+          ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
           export PATH="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
           python3 .github/scripts/android-static-jni.py "$RUNNER_TEMP/sdk"
           tar -C "$RUNNER_TEMP/sdk" -czf android-static-sdk.tar.gz .
