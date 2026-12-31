@@ -152,14 +152,24 @@ bool PostCacheStore::initializeSchema(bool newDatabase)
     }
 
     // Different account workers may open a pre-v7 database concurrently.
-    // Check again under the write lock. Existing rowids authenticate payloads.
+    // Check again under the write lock. Keep the account keys for attachment
+    // metadata, but discard old post bodies and their ordered windows together.
     const auto hasLocalId = [this] {
         return database.record(QStringLiteral("accounts")).contains(QStringLiteral("local_id"));
     };
-    if (!hasLocalId()) {
+    const auto hasLegacyWindows = [this] {
+        const auto columns = database.record(QStringLiteral("tail_windows"));
+        return !columns.isEmpty() && !columns.contains(QStringLiteral("include_replies"));
+    };
+    if (!hasLocalId() || hasLegacyWindows()) {
         if (!execStatement(QStringLiteral("BEGIN IMMEDIATE")))
             return false;
-        if ((!hasLocalId() && !execStatement(QStringLiteral("ALTER TABLE accounts ADD COLUMN local_id TEXT")))
+        const bool resetPosts = !hasLocalId();
+        // A previous upgrade could have added local_id before updating windows.
+        const bool resetWindows = resetPosts || hasLegacyWindows();
+        if ((resetPosts && (!execStatement(QStringLiteral("ALTER TABLE accounts ADD COLUMN local_id TEXT"))
+                            || !execStatement(QStringLiteral("DROP TABLE IF EXISTS posts"))))
+            || (resetWindows && !execStatement(QStringLiteral("DROP TABLE IF EXISTS tail_windows")))
             || !database.commit()) {
             database.rollback();
             return false;
@@ -214,7 +224,7 @@ bool PostCacheStore::initializeSchema(bool newDatabase)
     // of cached rows does not prove adjacency because direct lookups, LRU
     // eviction and reaction invalidation can create holes. The ordered ID list
     // records only a server response that actually proved a newest-edge window.
-    const QString createWindows = QStringLiteral(
+    if (!execStatement(QStringLiteral(
             "CREATE TABLE IF NOT EXISTS tail_windows ("
             " account_id INTEGER NOT NULL,"
             " channel_id TEXT NOT NULL,"
@@ -224,24 +234,7 @@ bool PostCacheStore::initializeSchema(bool newDatabase)
             " post_ids BLOB NOT NULL,"
             " PRIMARY KEY(account_id, channel_id, root_id, include_replies),"
             " FOREIGN KEY(account_id) REFERENCES accounts(id) ON DELETE CASCADE"
-            ") WITHOUT ROWID");
-    const auto columns = database.record(QStringLiteral("tail_windows"));
-    if (!columns.isEmpty() && !columns.contains(QStringLiteral("include_replies"))) {
-        // SQLite requires a table rebuild to extend a primary key. Existing
-        // channel and thread windows retain their original scope (default 0).
-        if (!database.transaction())
-            return false;
-        if (!execStatement(QStringLiteral("ALTER TABLE tail_windows RENAME TO old_tail_windows"))
-            || !execStatement(createWindows)
-            || !execStatement(QStringLiteral(
-                "INSERT INTO tail_windows(account_id,channel_id,root_id,observed_at,post_ids) "
-                "SELECT account_id,channel_id,root_id,observed_at,post_ids FROM old_tail_windows"))
-            || !execStatement(QStringLiteral("DROP TABLE old_tail_windows"))
-            || !database.commit()) {
-            database.rollback();
-            return false;
-        }
-    } else if (!execStatement(createWindows)) {
+            ") WITHOUT ROWID"))) {
         return false;
     }
 

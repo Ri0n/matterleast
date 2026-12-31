@@ -43,7 +43,8 @@ private slots:
     void roundTripAndAccountIsolation();
     void selectsChannelRootsAndThreadReplies();
     void tailWindowRequiresProvenanceAndKeepsCompleteSuffix();
-    void migratesAndReopensTailWindows();
+    void resetsPreUuidHistoryOnce_data();
+    void resetsPreUuidHistoryOnce();
     void forgetsOnlyOwnedOrMatchingLegacyCache();
     void enforcesThreadAndGlobalLimits();
     void admitsOnlyRecentlyOpenedChannels();
@@ -215,8 +216,19 @@ void PostCacheStoreTest::tailWindowRequiresProvenanceAndKeepsCompleteSuffix()
                                  QStringLiteral("r2"), 10).isEmpty());
 }
 
-void PostCacheStoreTest::migratesAndReopensTailWindows()
+void PostCacheStoreTest::resetsPreUuidHistoryOnce_data()
 {
+    QTest::addColumn<int>("version");
+    QTest::addColumn<bool>("uuidColumn");
+    QTest::newRow("original-windows") << 5 << false;
+    QTest::newRow("inline-windows") << 6 << false;
+    QTest::newRow("interrupted-upgrade") << 5 << true;
+}
+
+void PostCacheStoreTest::resetsPreUuidHistoryOnce()
+{
+    QFETCH(int, version);
+    QFETCH(bool, uuidColumn);
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
     const auto path = directory.filePath(QStringLiteral("posts.sqlite3"));
@@ -226,6 +238,11 @@ void PostCacheStoreTest::migratesAndReopensTailWindows()
     const auto server = QStringLiteral("https://example.invalid");
     const auto user = QStringLiteral("user-a");
     const auto local = QStringLiteral("account-a");
+    const auto file = QStringLiteral("file-a");
+    const QJsonObject metadata{{QStringLiteral("durationMs"), 42}};
+    QJsonObject posts;
+    insertPost(posts, makePost(root, channel, {}, 10));
+    insertPost(posts, makePost(reply, channel, root, 20));
     const auto open = [&](PostCacheStore& cache, const QString& owner) {
         cache.setEncryptionKey(QByteArray(32, 'k'));
         return cache.open() && cache.setAccount(server, user, owner);
@@ -234,12 +251,12 @@ void PostCacheStoreTest::migratesAndReopensTailWindows()
         PostCacheStore cache(path);
         QVERIFY(open(cache, {}));
         QVERIFY(cache.recordChannelOpened(channel, QDateTime::currentMSecsSinceEpoch()));
-        QJsonObject posts;
-        insertPost(posts, makePost(root, channel, {}, 10));
-        insertPost(posts, makePost(reply, channel, root, 20));
+        QVERIFY(cache.updateAttachmentMetadata(file, metadata));
         QCOMPARE(cache.storePosts(posts), 2);
         QVERIFY(cache.storeTailWindow(channel, {}, {root}));
         QVERIFY(cache.storeTailWindow(channel, root, {reply}));
+        if (version == 6)
+            QVERIFY(cache.storeTailWindow(channel, {}, {root, reply}, ChannelHistoryMode::Inline));
     }
     // Reconstruct the previous schema while retaining the encrypted bodies.
     const auto connection = QStringLiteral("legacy-cache");
@@ -254,17 +271,31 @@ void PostCacheStoreTest::migratesAndReopensTailWindows()
         QVERIFY(query.exec(QStringLiteral("INSERT INTO legacy_accounts SELECT id,server,user_id FROM accounts")));
         QVERIFY(query.exec(QStringLiteral("DROP TABLE accounts")));
         QVERIFY(query.exec(QStringLiteral("ALTER TABLE legacy_accounts RENAME TO accounts")));
-        QVERIFY(query.exec(QStringLiteral("CREATE TABLE legacy AS SELECT account_id, channel_id, "
-                                          "root_id, observed_at, post_ids FROM tail_windows")));
-        QVERIFY(query.exec(QStringLiteral("DROP TABLE tail_windows")));
-        QVERIFY(query.exec(QStringLiteral("ALTER TABLE legacy RENAME TO tail_windows")));
-        QVERIFY(query.exec(QStringLiteral("PRAGMA user_version=5")));
+        if (uuidColumn)
+            QVERIFY(query.exec(QStringLiteral("ALTER TABLE accounts ADD COLUMN local_id TEXT")));
+        if (version == 5) {
+            QVERIFY(query.exec(QStringLiteral("CREATE TABLE legacy AS SELECT account_id, channel_id, "
+                                              "root_id, observed_at, post_ids FROM tail_windows")));
+            QVERIFY(query.exec(QStringLiteral("DROP TABLE tail_windows")));
+            QVERIFY(query.exec(QStringLiteral("ALTER TABLE legacy RENAME TO tail_windows")));
+        }
+        QVERIFY(query.exec(QStringLiteral("PRAGMA user_version=%1").arg(version)));
     }
     QSqlDatabase::removeDatabase(connection);
     {
         PostCacheStore cache(path);
         QVERIFY(open(cache, local));
+        QCOMPARE(cache.loadAttachmentMetadata(file), metadata);
+        QCOMPARE(!cache.loadPost(root).isEmpty(), uuidColumn);
+        QCOMPARE(!cache.loadPost(reply).isEmpty(), uuidColumn);
+        // Refill just the bodies. No pre-upgrade window may survive.
+        QVERIFY(cache.recordChannelOpened(channel, QDateTime::currentMSecsSinceEpoch()));
+        QCOMPARE(cache.storePosts(posts), 2);
+        QVERIFY(cache.loadTailWindow(channel, {}, 10).isEmpty());
+        QVERIFY(cache.loadTailWindow(channel, root, 10).isEmpty());
         QVERIFY(cache.loadTailWindow(channel, {}, 10, ChannelHistoryMode::Inline).isEmpty());
+        QVERIFY(cache.storeTailWindow(channel, {}, {root}));
+        QVERIFY(cache.storeTailWindow(channel, root, {reply}));
         QVERIFY(cache.storeTailWindow(channel, {}, {root, reply}, ChannelHistoryMode::Inline));
     }
     PostCacheStore reopened(path);

@@ -151,8 +151,23 @@ ThreadPostSource::ThreadPostSource(PostRepository& repository,
             << " old=" << postIds.size()
             << " new=" << count
             << " replyCount=" << rootPost.reply_count;
+        const bool firstReplies = postIds.size() == 1 && count > 1;
         resizeLogicalTail(count);
         pruneProvisionalPostIds();
+        if (firstReplies && !_cacheHydrationPending) {
+            // Another request can deliver the root before the replies in
+            // the same batch. Wait for the merge and respect any live placement.
+            _cacheHydrationPending = true;
+            QTimer::singleShot(0, this, [this] {
+                if (!channelGuard || (postIndexes.size() == itemCount() && provisionalPostIds.isEmpty())) {
+                    _cacheHydrationPending = false;
+                    return;
+                }
+                if (postIndexes.size() == 1)
+                    seedCachedPosts();
+                hydrateCachedTail();
+            });
+        }
         qCDebug(lcThreadTimelineTrace).nospace()
             << "THREAD_SLOTS source=" << static_cast<const void*>(this)
             << ' ' << slotSummary(postIds);
@@ -200,7 +215,9 @@ ThreadPostSource::ThreadPostSource(PostRepository& repository,
         }
     });
 
-    QTimer::singleShot(0, this, [this] { hydrateCachedTail(); });
+    _cacheHydrationPending = postIds.size() > 1;
+    if (_cacheHydrationPending)
+        QTimer::singleShot(0, this, [this] { hydrateCachedTail(); });
 
     connect(&repository_, &PostRepository::timelineRecoveryRequested,
             this, &AbstractPostSource::requestRecovery);
@@ -762,7 +779,6 @@ void ThreadPostSource::continueDemand(const std::shared_ptr<Demand>& demand)
                 guard->cursorCreateAtById.insert(guard->rootId, root->create_at);
                 guard->resizeLogicalTail(guard->currentLogicalCount());
                 guard->seedCachedPosts();
-                guard->hydrateCachedTail();
                 guard->continueDemand(demand);
             });
         return;

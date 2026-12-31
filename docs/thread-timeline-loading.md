@@ -55,6 +55,11 @@ contain a tail page, an older context window, or several disjoint windows. Unles
 known, the source must not pack arbitrary cached replies into a synthetic prefix or suffix merely to
 fill logical slots.
 
+When a thread opens before its root or reply count arrives, the first positive
+count schedules the same cache lookup after the current merge finishes. This
+allows a complete set of resident replies to populate the thread even offline.
+Existing placements take precedence and normal viewport demand still owns paging.
+
 The provenance-backed **disk tail window** is different: `PostCacheStore` verifies a
 complete contiguous newest suffix and discards everything before a missing or
 invalid post. On reopening a thread, `ThreadPostSource` can hydrate this
