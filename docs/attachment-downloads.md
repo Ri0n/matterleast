@@ -89,10 +89,14 @@ streaming digest and size are never returned as a filesystem path. Provider
 reservations share the global budget and reject duplicate in-flight writes
 for one identity. Provider documents are counted conservatively at their
 recorded sizes. Android settings exposes managed usage and explicit Recheck
-storage; only a complete successful listing of the current tree removes
-missing index entries. A revoked grant or partial provider listing is not
-proof of deletion, and a snapshot fence preserves concurrently admitted
-records. Neither reconciliation nor the quota deletes provider files. Private media playback files remain separate.
+storage. The worker visits each indexed destination, including previous
+folders with a current read grant and the default collection on a mounted
+volume. A revoked grant, provider error, partial listing or inconsistent
+count leaves that folder's records intact. A later complete listing after
+access returns can retire missing URIs. The writer assigns new records a
+timestamp beyond the snapshot so concurrent saves survive reconciliation.
+Neither reconciliation nor the quota deletes provider files. Private media
+playback files remain separate.
 On Android a default Save or explicit external Open writes to the effective
 MediaStore or SAF destination and records its URI, exact byte count and
 SHA-256. On a later presentation the adapter restores the
@@ -101,10 +105,14 @@ stream size and SHA-256 before reuse. An inaccessible or changed document
 falls back to an ordinary local/remote source; it never confers reuse
 authority. Explicit Save as is still an export. On Android 9 only, without a selected tree, external Open retains its
 platform-private temporary fallback.
-Optional automatic cleanup and recovery of a completed file published
-immediately before index admission fails remain follow-up work in #612. Desktop Settings
-displays indexed usage and a refreshable list with Show in file manager;
-manual deletion through the file manager frees space. The binary card's
+
+If the app stops after saving a file but before recording it in the index,
+the file stays at its destination. A later request can download it again.
+Recheck only reconciles known URIs and never infers ownership from filenames
+or sizes.
+
+Desktop Settings displays indexed usage and a refreshable list with Show in
+file manager. Manual deletion through the file manager frees space. The binary card's
 context menu offers explicit Save as even when the managed limit is reached.
 The index does not delete external files, and its fingerprint check cannot
 detect an edit that deliberately preserves both length and modification time.

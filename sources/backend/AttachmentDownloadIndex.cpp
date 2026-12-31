@@ -479,23 +479,27 @@ bool AttachmentDownloadIndex::recordProvider(
     query.addBindValue(document.uri);
     query.addBindValue(document.digest);
     query.addBindValue(document.size);
-    query.addBindValue(QDateTime::currentMSecsSinceEpoch());
+    query.addBindValue(qMax(QDateTime::currentMSecsSinceEpoch(), providerFence + 1));
     return query.exec();
 }
 
-QHash<QString, qint64> AttachmentDownloadIndex::providerSnapshot(const QString& folder, bool& ok)
+QHash<QString, QHash<QString, qint64>> AttachmentDownloadIndex::providerSnapshots(bool& ok)
 {
     ok = false;
-    QHash<QString, qint64> result;
-    if (folder.isEmpty() || !open())
+    QHash<QString, QHash<QString, qint64>> result;
+    QString error;
+    if (!ensureManagedWriter(error))
         return result;
     QSqlQuery query(database);
-    query.prepare(QStringLiteral("SELECT uri,MAX(saved) FROM provider_downloads WHERE folder=? GROUP BY uri"));
-    query.addBindValue(folder);
-    if (!query.exec())
+    if (!query.exec(QStringLiteral("SELECT folder,uri,MAX(saved) FROM provider_downloads GROUP BY folder,uri")))
         return result;
-    while (query.next())
-        result.insert(query.value(0).toString(), query.value(1).toLongLong());
+    // The writer lease and this high-water mark protect replacement URIs
+    // even if the clock moves backwards during the provider query.
+    while (query.next()) {
+        const qint64 saved = query.value(2).toLongLong();
+        providerFence = qMax(providerFence, saved);
+        result[query.value(0).toString()].insert(query.value(1).toString(), saved);
+    }
     ok = true;
     return result;
 }

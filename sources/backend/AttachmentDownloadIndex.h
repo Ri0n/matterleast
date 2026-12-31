@@ -70,9 +70,8 @@ public:
     bool recordProvider(const QSharedPointer<ProviderReservation>& reservation,
                         const QString& scopeKey, const QString& fileId, const QString& folder,
                         const ProviderDocument& document);
-    // A successful complete listing of the selected tree may retire missing
-    // records; a failed or partial listing must not change accounting.
-    QHash<QString, qint64> providerSnapshot(const QString& folder, bool& ok);
+    // Only reconcile folders whose provider returned a complete listing.
+    QHash<QString, QHash<QString, qint64>> providerSnapshots(bool& ok);
     bool reconcileProvider(const QString& folder, const QHash<QString, qint64>& snapshot,
                            const QSet<QString>& present, QString& error);
     qint64 managedBytes();
@@ -91,6 +90,7 @@ private:
     QString connectionName;
     QSqlDatabase database;
     QHash<QString, qint64> reservations;
+    qint64 providerFence = 0;
     std::unique_ptr<QLockFile> writerLock;
     bool stagingRecovered = false;
 };

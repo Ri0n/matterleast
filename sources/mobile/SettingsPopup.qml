@@ -208,8 +208,7 @@ Popup {
                         Button {
                             text: popup.nativeDownloads && popup.nativeDownloads.checking
                                 ? qsTr("Checking…") : qsTr("Recheck storage")
-                            enabled: !!popup.nativeDownloads && popup.nativeDownloads.label.length > 0
-                                && !popup.nativeDownloads.checking
+                            enabled: !!popup.nativeDownloads && !popup.nativeDownloads.checking
                             onClicked: popup.nativeDownloads.recheckStorage()
                         }
                     }

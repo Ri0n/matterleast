@@ -231,12 +231,30 @@ private slots:
             QVERIFY(!index.reserveProvider(scope, fileId, otherFolder, 4, 6, error));
             QVERIFY(!index.reserveProvider(scope, QStringLiteral("file-b"), folder, 3, 6, error));
             bool ok = false;
-            const auto snapshot = index.providerSnapshot(folder, ok);
+            const QString otherUri = otherFolder + QStringLiteral("/42");
+            auto job = index.reserveProvider(scope, fileId, otherFolder, 4, 8, error);
+            QVERIFY(job);
+            QVERIFY(index.recordProvider(job, scope, fileId, otherFolder, {otherUri, hash, 4}));
+            job.reset();
+            const auto snapshots = index.providerSnapshots(ok);
             QVERIFY(ok);
-            QCOMPARE(snapshot.size(), 1);
-            QVERIFY(index.reconcileProvider(folder, snapshot, QSet<QString>{uri}, error));
+            QCOMPARE(snapshots.size(), 2);
+            QVERIFY(snapshots.value(folder).contains(uri));
+            QVERIFY(snapshots.value(otherFolder).contains(otherUri));
+            // No complete listing for the old destination. A replacement
+            // admitted during the new destination's listing must survive.
+            job = index.reserveProvider(scope, fileId, otherFolder, 4, 12, error);
+            QVERIFY(job);
+            QVERIFY(index.recordProvider(job, scope, fileId, otherFolder, {otherUri, hash, 4}));
+            job.reset();
+            QVERIFY(index.reconcileProvider(otherFolder, snapshots.value(otherFolder), {}, error));
+            QCOMPARE(index.managedBytes(), qint64(8));
+            const auto refreshed = index.providerSnapshots(ok);
+            QVERIFY(ok);
+            QVERIFY(index.reconcileProvider(otherFolder, refreshed.value(otherFolder), {}, error));
+            QVERIFY(index.reconcileProvider(folder, refreshed.value(folder), {uri}, error));
             QCOMPARE(index.managedBytes(), qint64(4));
-            QVERIFY(index.reconcileProvider(folder, snapshot, {}, error));
+            QVERIFY(index.reconcileProvider(folder, refreshed.value(folder), {}, error));
             QCOMPARE(index.managedBytes(), qint64(0));
             QVERIFY(index.providerDocuments(scope, fileId, folder, 4).isEmpty());
             QVERIFY(index.reserveProvider(scope, QStringLiteral("file-b"), folder, 3, 6, error));
