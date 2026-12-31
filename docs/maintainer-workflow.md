@@ -387,8 +387,14 @@ package ID and persistent project certificate; fork PRs still do not receive
 signing secrets. APK output is labeled by build type and signed only after
 package inspection. The audit rejects installer permission, receiver and code
 markers in the packaged manifest, DEX and native libraries, and contacts
-permissions in the manifest. Shared QM catalogs and Qt permission tables
-contain some feature names even when the corresponding capability is absent;
+permissions in the manifest. Standard APKs also enforce an audited permission
+allowlist. The app uses private files, SAF and app-owned MediaStore Downloads
+rows (API 29+); Gradle removes QtCore's legacy shared-storage declarations.
+Legacy Bluetooth access is limited to API 30 and earlier; Telecom owns audio
+routing. Firebase builds may contribute push-transport permissions but may not
+declare broad storage/media or contacts access. Shared QM catalogs and Qt
+permission tables contain some feature names even when the corresponding
+capability is absent;
 check installer API references and mangled C++ symbols rather than translation
 context names. Only the optional Firebase build permits the Google Play
 services read-only installation-session queries, verified by DEX disassembly;
