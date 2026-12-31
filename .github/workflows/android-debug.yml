@@ -162,6 +162,7 @@ jobs:
           "$qt_cmake" -S . -B build-android -G Ninja \
             -DCMAKE_BUILD_TYPE="$ANDROID_BUILD_TYPE" \
             -DQT_ANDROID_DEPLOYMENT_TYPE="$ANDROID_BUILD_TYPE" -DQT_ANDROID_SIGN_APK=OFF \
+            -DMATTERLEAST_ENABLE_UPDATE_CHECKS=OFF \
             -DMATTERLEAST_UPDATE_DEFAULT_CHANNEL="$UPDATE_CHANNEL" -DMATTERLEAST_ANDROID_INSTALL_ID="$INSTALL_ID" \
             -DANDROID_PLATFORM=android-28 \
             -DMATTERLEAST_ANDROID_OPENSSL_DIR="$PWD/android-openssl" \
@@ -189,11 +190,11 @@ jobs:
             echo 'Unexpected desktop dependency in APK'
             exit 1
           fi
-          args=()
+          aapt=$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -type f -name aapt -print | sort -V | tail -1)
+          args=(--aapt "$aapt")
           if [[ "$ANDROID_BUILD_TYPE" == Release ]]; then
-            aapt=$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -type f -name aapt -print | sort -V | tail -1)
             readelf="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
-            args+=(--release --readelf "$readelf" --aapt "$aapt")
+            args+=(--release --readelf "$readelf")
           fi
           python3 .github/scripts/report-android-apk.py "$apk" "${args[@]}"
       - name: C++ compiler cache statistics
@@ -306,9 +307,9 @@ jobs:
           grep -F 'io.github.ri0n.matterleast.ColdCallVerifierService' "$RUNNER_TEMP/fcm-manifest.txt"
           grep -F ':call_verifier' "$RUNNER_TEMP/fcm-manifest.txt"
           grep -F -- '--cold-call-verifier' "$RUNNER_TEMP/fcm-manifest.txt"
-          args=()
+          args=(--aapt "$aapt")
           if [[ "$ANDROID_BUILD_TYPE" == Release ]]; then
-            args+=(--release --readelf "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" --aapt "$aapt")
+            args+=(--release --readelf "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf")
           fi
           python3 .github/scripts/report-android-apk.py "$apk" "${args[@]}"
       - name: Sign operator Firebase APK

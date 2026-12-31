@@ -134,6 +134,17 @@ Device acceptance on Android 15, Mattermost Team Edition 11.7.0, full-screen acc
 - Respect Android DND, lockscreen settings, notification permission and channel settings. Do not bypass notification filters. This is process-local authenticated delivery; cold push missed-call history and acceptance on other devices need separate validation. CI and device checks pending: DND + missed, answered, declined, repeated end, tap, mute and screen off.
 
 ## APK self-update
+
+Public stable, nightly and PR Android packages use
+`MATTERLEAST_ENABLE_UPDATE_CHECKS=OFF` by default. Updates are managed by
+F-Droid or the user's installation channel. Explicit ARM64 builds may enable
+the existing updater using `-DMATTERLEAST_ENABLE_UPDATE_CHECKS=ON`. FCM builds
+always omit it. Disabled packages omit the manifest permission, receiver,
+C++ installer controller, Java installer class and update popup resource. CI scans the actual merged manifest, DEX and native libraries
+for installer markers. It also rejects contacts permissions in the manifest.
+The prebuilt Qt Core library contains generic contacts permission strings even
+though MatterLeast neither declares nor requests those permissions.
+
 Previously only the desktop Windows controller owned release transport. Extract the
 bounded HTTPS fetch, trust checks, package hashing and version comparison first.
 Keep scheduling, consent and the system installer in the Android frontend. Never
@@ -142,7 +153,7 @@ verify the installed package identity before submitting a session. Test release
 and nightly generation, invalid metadata, permission denial, cancelled installs,
 resume and an actual same-key upgrade on device. Preserve all profile data.
 
-The ARM64 client checks on foreground entry and while active, at most once per
+The opt-in ARM64 updater checks on foreground entry and while active, at most once per
 six hours per channel unless manually requested. Automatic downloads start on
 unmetered Wi-Fi and monitor connectivity during transfer. Installation always
 requires a tap. Android may require granting source access and tapping Install

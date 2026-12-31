@@ -13,7 +13,8 @@ rollback logic. Android uses the same transport with an APK target. See the
 
 ## Compile-time update source and cryptographic trust
 
-- `MATTERLEAST_ENABLE_UPDATE_CHECKS` (default `ON`): compile-time switch.
+- `MATTERLEAST_ENABLE_UPDATE_CHECKS` (default `ON` outside Android,
+  `OFF` on Android): compile-time switch.
   `OFF` leaves both update manifest URLs empty and makes the update
   authentication/checking policy refuse requests.
 - `MATTERLEAST_UPDATE_MANIFEST_URL`: a single absolute HTTPS manifest URL.

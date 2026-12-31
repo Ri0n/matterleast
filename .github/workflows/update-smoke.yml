@@ -14,7 +14,7 @@ on:
       - 'sources/update/**'
       - 'sources/main.cpp'
       - 'sources/mobile/AndroidUpdates.*'
-      - 'sources/mobile/android/**/ApkInstaller.java'
+      - 'sources/mobile/android-updater/**/ApkInstaller.java'
       - 'sources/mobile/android/**/RsaSha256Verifier.java'
       - 'sources/mobile/android/AndroidManifest.xml'
       - 'sources/mobile/CMakeLists.txt'

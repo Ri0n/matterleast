@@ -31,11 +31,16 @@ ApplicationWindow {
         target: window.controller.bookmarks
         function onFileRequested(file) { filePopup.showFile(window.controller.attachmentService, file) }
     }
-    UpdatePopup { id: updates; updater: window.updater }
+    Loader {
+        id: updates
+        active: !!window.updater
+        Component.onCompleted: if (active) setSource("UpdatePopup.qml", { updater: window.updater })
+        function open() { if (item) item.open() }
+    }
     Connections {
         target: window.updater
         function onNotifyUser() {
-            if (!updates.visible && Qt.application.state === Qt.ApplicationActive)
+            if (updates.item && !updates.item.visible && Qt.application.state === Qt.ApplicationActive)
                 updateNotice.open()
         }
     }

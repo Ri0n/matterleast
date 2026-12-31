@@ -3,8 +3,14 @@
 #
 # The default GitHub update pointer is public/unsigned.  Corporate builds
 # must explicitly choose an HTTPS URL and authenticate its raw manifest bytes.
+# Standard Android packages are updated by their distribution channel.
+# The optional APK updater remains available to explicitly configured builds.
+set(_default_update_checks ON)
+if(ANDROID)
+    set(_default_update_checks OFF)
+endif()
 option(MATTERLEAST_ENABLE_UPDATE_CHECKS
-    "Compile support for checking for MatterLeast updates" ON)
+    "Compile support for checking for MatterLeast updates" ${_default_update_checks})
 
 # Nightly installers should start on the nightly feed. An explicit user
 # preference in QSettings takes precedence and survives future upgrades.

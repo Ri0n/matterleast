@@ -1,6 +1,18 @@
 # SPDX-License-Identifier: MIT
+set(_apk_updates OFF)
 if(ANDROID)
     qt_policy(SET QTP0002 NEW)
+    set(_tls_abi "${CMAKE_ANDROID_ARCH_ABI}")
+    if(NOT _tls_abi)
+        set(_tls_abi "${ANDROID_ABI}")
+    endif()
+    set(MATTERLEAST_FCM_CONFIG "" CACHE FILEPATH "Operator-supplied Firebase Android resources XML (empty disables FCM)")
+    if(MATTERLEAST_ENABLE_UPDATE_CHECKS AND NOT MATTERLEAST_FCM_CONFIG AND _tls_abi STREQUAL "arm64-v8a")
+        set(_apk_updates ON)
+    endif()
+endif()
+if(_apk_updates)
+    set(_apk_update_qml UpdatePopup.qml)
 endif()
 
 qt_add_executable(matterleast-mobile main.cpp MobileController.cpp MobileController.h
@@ -30,7 +42,7 @@ qt_add_qml_module(matterleast-mobile
         MobileAnimatedEmoji.h MobileAnimatedEmoji.cpp
         MobileVideoFrameSource.h
         MobileFileSource.h MobileFileSource.cpp
-    QML_FILES Main.qml ChannelBookmarkDialog.qml BookmarkPagePopup.qml UpdatePopup.qml WorkspaceLayoutPage.qml DragRowPreview.qml SettingsPopup.qml ../settings-form/SettingsFormView.qml MessagePriorityPopup.qml PostTimePanel.qml UserGroupsPopup.qml MobileBackNavigation.qml BackLayer.qml BackComboBox.qml InteractiveDialogPopup.qml NewPollPopup.qml PollPopup.qml JoinTeamPopup.qml SidebarCategoryPopup.qml UserProfilePopup.qml MessageBubble.qml MessageMarkdownBody.qml InlineTextSelection.qml MessageInsetCard.qml HorizontalSwipeHandler.qml AnimatedRichText.qml ReferencePreview.qml EmojiGlyph.qml CustomStatusEmoji.qml MobileEmojiPicker.qml PostActionsPopup.qml AttachmentFilePopup.qml CollectionPage.qml DirectoryPopup.qml DirectoryPopupBase.qml DirectoryTitle.qml DirectoryAvatar.qml DirectoryInlineAction.qml UserPickerPopup.qml ChannelDetailsPage.qml ChannelCreationPage.qml OwnStatusPopup.qml QueuePage.qml ScrollableToolbar.qml MobileScrollView.qml QuickLongList.qml PasswordField.qml
+    QML_FILES Main.qml ChannelBookmarkDialog.qml BookmarkPagePopup.qml ${_apk_update_qml} WorkspaceLayoutPage.qml DragRowPreview.qml SettingsPopup.qml ../settings-form/SettingsFormView.qml MessagePriorityPopup.qml PostTimePanel.qml UserGroupsPopup.qml MobileBackNavigation.qml BackLayer.qml BackComboBox.qml InteractiveDialogPopup.qml NewPollPopup.qml PollPopup.qml JoinTeamPopup.qml SidebarCategoryPopup.qml UserProfilePopup.qml MessageBubble.qml MessageMarkdownBody.qml InlineTextSelection.qml MessageInsetCard.qml HorizontalSwipeHandler.qml AnimatedRichText.qml ReferencePreview.qml EmojiGlyph.qml CustomStatusEmoji.qml MobileEmojiPicker.qml PostActionsPopup.qml AttachmentFilePopup.qml CollectionPage.qml DirectoryPopup.qml DirectoryPopupBase.qml DirectoryTitle.qml DirectoryAvatar.qml DirectoryInlineAction.qml UserPickerPopup.qml ChannelDetailsPage.qml ChannelCreationPage.qml OwnStatusPopup.qml QueuePage.qml ScrollableToolbar.qml MobileScrollView.qml QuickLongList.qml PasswordField.qml
         MobileTheme.qml MobileDraftPreview.qml VoiceRecordGesture.qml ChatBackground.qml MessageImageGrid.qml MediaGallery.qml MediaTransportControls.qml InlineAudioPlayer.qml CallPopup.qml CallControls.qml MobileCallVideo.qml
     RESOURCES icons/clock.svg icons/show-password.svg icons/hide-password.svg icons/chevron-right.svg icons/back.svg icons/close.svg icons/up.svg icons/down.svg icons/send.svg icons/check.svg icons/call-video.svg icons/call-audio.svg icons/call-screen.svg icons/media-play.svg icons/media-pause.svg icons/media-download.svg icons/reply.svg icons/forward.svg artwork/chat-pattern.svg)
 # Use the original desktop assets, not copies in the QML source directory.
@@ -111,10 +123,6 @@ if(ANDROID)
     endif()
     # QCA uses native Android cryptography. Qt Network still needs TLS libraries.
     set(MATTERLEAST_ANDROID_OPENSSL_DIR "" CACHE PATH "Override the Android OpenSSL bundle root")
-    set(_tls_abi "${CMAKE_ANDROID_ARCH_ABI}")
-    if(NOT _tls_abi)
-        set(_tls_abi "${ANDROID_ABI}")
-    endif()
     set(_tls_bundle "${MATTERLEAST_ANDROID_OPENSSL_DIR}")
     if(NOT _tls_bundle)
         # Qt Creator installs this bundle under the Android SDK.
@@ -147,9 +155,22 @@ if(ANDROID)
         "${_tls_dir}/libcrypto_3.so" "${_tls_dir}/libssl_3.so")
     # Optional Firebase package overlay; preserve the installed Qt Gradle
     # template instead of maintaining a second Qt build system.
-    set(MATTERLEAST_FCM_CONFIG "" CACHE FILEPATH "Operator-supplied Firebase Android resources XML (empty disables FCM)")
     set(MATTERLEAST_FCM_GRADLE_TEMPLATE "" CACHE FILEPATH "Installed Qt Android build.gradle template")
     set(_android_package "${CMAKE_CURRENT_SOURCE_DIR}/android")
+    set(_installer_java "src/io/github/ri0n/matterleast/ApkInstaller.java")
+    if(MATTERLEAST_FCM_CONFIG OR _apk_updates)
+        if(MATTERLEAST_FCM_CONFIG)
+            set(_android_package "${CMAKE_CURRENT_BINARY_DIR}/android-fcm-package")
+            file(REMOVE "${_android_package}/${_installer_java}")
+        else()
+            set(_android_package "${CMAKE_CURRENT_BINARY_DIR}/android-updater-package")
+        endif()
+        file(GLOB_RECURSE _package_files CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/android"
+            "${CMAKE_CURRENT_SOURCE_DIR}/android/*")
+        foreach(_file IN LISTS _package_files)
+            configure_file("${CMAKE_CURRENT_SOURCE_DIR}/android/${_file}" "${_android_package}/${_file}" COPYONLY)
+        endforeach()
+    endif()
     if(MATTERLEAST_FCM_CONFIG)
         if(NOT MATTERLEAST_USE_KEYCHAIN)
             message(FATAL_ERROR "FCM requires saved authenticated sessions in QtKeychain")
@@ -157,12 +178,6 @@ if(ANDROID)
         if(NOT EXISTS "${MATTERLEAST_FCM_CONFIG}" OR NOT EXISTS "${MATTERLEAST_FCM_GRADLE_TEMPLATE}")
             message(FATAL_ERROR "FCM requires a resources XML file and the installed Qt Android build.gradle template")
         endif()
-        set(_android_package "${CMAKE_CURRENT_BINARY_DIR}/android-fcm-package")
-        file(GLOB_RECURSE _package_files CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/android"
-            "${CMAKE_CURRENT_SOURCE_DIR}/android/*")
-        foreach(_file IN LISTS _package_files)
-            configure_file("${CMAKE_CURRENT_SOURCE_DIR}/android/${_file}" "${_android_package}/${_file}" COPYONLY)
-        endforeach()
         set(_fcm_java "src/io/github/ri0n/matterleast/FcmPushService.java")
         configure_file("${CMAKE_CURRENT_SOURCE_DIR}/android-fcm/${_fcm_java}" "${_android_package}/${_fcm_java}" COPYONLY)
         set(_cold_java "src/io/github/ri0n/matterleast/ColdCallVerifierService.java")
@@ -195,8 +210,15 @@ if(ANDROID)
         target_sources(matterleast-mobile PRIVATE AndroidPush.h AndroidColdCallVerifier.cpp AndroidColdCallVerifier.h)
         target_compile_definitions(matterleast-mobile PRIVATE MATTERLEAST_ANDROID_FCM)
     endif()
-    # Operator-specific FCM builds must not replace themselves with a public APK.
-    if(MATTERLEAST_ENABLE_UPDATE_CHECKS AND NOT MATTERLEAST_FCM_CONFIG AND _tls_abi STREQUAL "arm64-v8a")
+    # Include the installer bytecode and receiver only in opt-in APK updater builds.
+    if(_apk_updates)
+        configure_file("${CMAKE_CURRENT_SOURCE_DIR}/android-updater/${_installer_java}"
+            "${_android_package}/${_installer_java}" COPYONLY)
+        file(READ "${CMAKE_CURRENT_SOURCE_DIR}/android/AndroidManifest.xml" _manifest)
+        string(REPLACE "</application>" "
+        <receiver android:name=\"io.github.ri0n.matterleast.ApkInstaller\" android:exported=\"false\" />
+    </application>" _manifest "${_manifest}")
+        file(WRITE "${_android_package}/AndroidManifest.xml" "${_manifest}")
         set(MATTERLEAST_ANDROID_INSTALL_ID "" CACHE STRING "Immutable Android build identity")
         if(MATTERLEAST_ANDROID_INSTALL_ID AND NOT MATTERLEAST_ANDROID_INSTALL_ID MATCHES "^[a-zA-Z0-9.-]+$")
             message(FATAL_ERROR "Invalid Android install identity")
