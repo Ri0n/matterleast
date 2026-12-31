@@ -22,6 +22,15 @@ release CPack assets unchanged and monitors Launchpad without holding a runner.
 
 Native runtime packages recommend Qt-major-matched Adwaita style and Wayland integration (DEB also recommends the GTK platform theme). These are weak runtime dependencies, not SDK requirements or forced theme selection. AppImage remains independent of host Qt style plugins.
 
+`build.yaml` and `packages.yml` call `desktop.yml` for Ubuntu, Debian and
+Windows. The `package` input selects the distribution build. Both callers run
+on packaging PRs, so the event type alone cannot select the build mode.
+Keep Linux dependencies and CMake options in `.github/scripts/configure-deb.sh`.
+The Windows package job consumes the install identity resolved by Packages.
+PRs skip that identity and the distribution Windows job, while still testing
+Linux packages and the Windows CI installer. The desktop workflow only needs
+read access to the source and receives no signing secrets.
+
 Commit/PR CI is primarily a compatibility gate, with these build/test targets:
 
 - Ubuntu 22.04 with distribution Qt 5.15.3.

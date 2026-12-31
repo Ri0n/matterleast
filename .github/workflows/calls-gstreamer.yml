@@ -22,6 +22,8 @@ on:
       - 'scripts/check-calls-deb.sh'
       - 'scripts/package-deb-debug.sh'
       - '.github/workflows/packages.yml'
+      - '.github/workflows/desktop.yml'
+      - '.github/scripts/configure-deb.sh'
   workflow_dispatch:
 
 permissions:

@@ -1,0 +1,754 @@
+name: Desktop
+
+on:
+  workflow_call:
+    inputs:
+      package:
+        type: boolean
+        default: false
+      version:
+        type: string
+        default: ''
+      update_channel:
+        type: string
+        default: stable
+      install_id:
+        type: string
+        default: ''
+      include_ubuntu_2610:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  MODE: ${{ inputs.package && 'package' || 'ci' }}
+  QT_WINDOWS_VERSION: "6.12.0"
+
+jobs:
+  linux:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: >-
+          ${{ fromJSON(
+            !inputs.package && '["ubuntu-22.04","ubuntu-24.04","debian-13"]' ||
+            inputs.include_ubuntu_2610 && '["ubuntu-22.04","ubuntu-24.04","ubuntu-26.04","ubuntu-26.10","debian-13"]' ||
+            '["ubuntu-22.04","ubuntu-24.04","ubuntu-26.04","debian-13"]') }}
+    runs-on: ${{ matrix.target == 'debian-13' && 'ubuntu-24.04' || matrix.target == 'ubuntu-26.10' && 'ubuntu-26.04' || matrix.target }}
+    container: ${{ matrix.target == 'debian-13' && 'debian:13' || matrix.target == 'ubuntu-26.10' && 'ubuntu:26.10' || '' }}
+    timeout-minutes: ${{ inputs.package && 60 || 360 }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      CCACHE_COMPILERCHECK: content
+    steps:
+      - name: Bootstrap container for source checkout
+        if: matrix.target == 'debian-13' || matrix.target == 'ubuntu-26.10'
+        run: |
+          set -euo pipefail
+          apt-get update
+          tools=(git ca-certificates cmake file)
+          if [[ $TARGET == debian-13 ]]; then tools+=(ccache); fi
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${tools[@]}"
+          . /etc/os-release
+          test "$ID-$VERSION_ID" = "$TARGET"
+
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
+        with:
+          version: ${{ inputs.version }}
+        env: &checkoutGit
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: maintenance.auto
+          GIT_CONFIG_VALUE_0: "false"
+
+      - name: Set up ccache
+        if: matrix.target == 'debian-13'
+        uses: hendrikmuhs/ccache-action@v1.2.24
+        with:
+          key: debian13-qt6.8.2
+          max-size: 2G
+
+      - name: Install dependencies and configure desktop
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          bash .github/scripts/configure-deb.sh "$TARGET" "$MODE"
+          version=$(<build/matterleast-version.txt)
+          test -n "$version"
+          if [[ -n "$REQUESTED_VERSION" && "$version" != "${REQUESTED_VERSION#v}" ]]; then
+            echo "::error::CMake resolved version '$version', expected '$REQUESTED_VERSION'"
+            exit 1
+          fi
+
+      - name: Build
+        run: cmake --build build --parallel 4
+
+      - name: Verify desktop does not link QML or Quick
+        if: ${{ !inputs.package }}
+        run: |
+          set -euo pipefail
+          deps=$(ldd build/matterleast)
+          echo "$deps"
+          if grep -Eq 'libQt[56](Qml|Quick)' <<< "$deps"; then
+            echo "::error::Desktop application links QML or Quick"
+            exit 1
+          fi
+
+      - name: Unit tests
+        id: unit_tests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Thread tabs crash backtrace
+        if: failure() && steps.unit_tests.outcome == 'failure' && !inputs.package && matrix.target == 'debian-13'
+        run: |
+          apt-get install -y --no-install-recommends gdb
+          QT_QPA_PLATFORM=offscreen QTEST_DISABLE_STACK_DUMP=1 timeout 120s gdb --batch \
+            -ex 'set pagination off' -ex 'set disable-randomization off' -ex run \
+            -ex 'thread apply all bt full' --args ./build/tests/thread-tabs-integration-test || true
+
+      - name: Multi-server login crash backtrace (diagnostic only)
+        if: failure() && steps.unit_tests.outcome == 'failure' && !inputs.package && matrix.target == 'ubuntu-24.04'
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QTEST_DISABLE_STACK_DUMP: '1'
+        run: |
+          # Keep the first CTest result authoritative; this run only collects
+          # a stack for the full fixture, including cross-test lifetime issues.
+          timeout 90s gdb --batch -ex 'set pagination off' -ex run \
+            -ex 'thread apply all bt' --args ./build/tests/backend-multi-server-login-test
+
+      - name: Build and verify DEBs
+        id: package
+        if: inputs.package || matrix.target == 'debian-13'
+        run: |
+          set -euo pipefail
+          cpack --config build/CPackConfig.cmake -G DEB -B package
+          shopt -s nullglob
+          debs=(package/matterleast_*_*.deb)
+          sdks=(package/matterleast-dev_*_*.deb)
+          test "${#debs[@]}" -eq 1
+          test "${#sdks[@]}" -eq 1
+          deb=${debs[0]}
+          sdk=${sdks[0]}
+          sdk_options=()
+          if [[ $MODE == ci ]]; then sdk_options+=(--manifest-only); fi
+          bash scripts/check-plugin-sdk-package.sh deb "$sdk" build "${sdk_options[@]}"
+          bash scripts/check-linux-package-layout.sh deb "$deb" build
+          version=$(<build/matterleast-version.txt)
+          test "$(dpkg-deb -f "$deb" Version)" = "$version"
+          depends=$(dpkg-deb -f "$deb" Depends)
+          if dpkg-deb --contents "$deb" | grep -Ei 'qt[56]?keychain'; then
+            echo "::error::DEB must use system QtKeychain"
+            exit 1
+          fi
+          case "$TARGET" in
+            ubuntu-22.04) required=(libqt5sql5-sqlite libqt5svg5 libqt5multimedia5-plugins gstreamer1.0-libav libqt5multimedia5 libqt5keychain1) ;;
+            ubuntu-24.04) required=(libqt6sql6-sqlite libqt6svg6 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav libqt6multimedia6 libqt6keychain1) ;;
+            *) required=(libqt6sql6-sqlite libqt6svg6 qt6-svg-plugins libqt6multimedia6 libqt6keychain1) ;;
+          esac
+          for dep in "${required[@]}"; do
+            if [[ "$depends" != *"$dep"* ]]; then
+              echo "::error::DEB dependency '$dep' is missing from $depends"
+              exit 1
+            fi
+          done
+          output="package/matterleast-${version}-${TARGET}-amd64.deb"
+          calls=(package/matterleast-calls-gstreamer_*_*.deb)
+          if [[ $MODE == package && $TARGET != ubuntu-22.04 ]]; then
+            test "${#calls[@]}" -eq 1
+            bash scripts/check-calls-deb.sh "$deb" "${calls[0]}" build
+            calls_output="${output%.deb}-calls-gstreamer.deb"
+            mv "${calls[0]}" "$calls_output"
+            calls_symbols="${calls_output%.deb}-dbgsym.deb"
+            bash scripts/package-deb-debug.sh "$calls_output" "$calls_symbols"
+            bash scripts/check-calls-deb.sh "$deb" "$calls_output" build
+            echo "calls=$calls_output" >> "$GITHUB_OUTPUT"
+            echo "calls_symbols=$calls_symbols" >> "$GITHUB_OUTPUT"
+          else
+            test "${#calls[@]}" -eq 0
+          fi
+          mv "$deb" "$output"
+          if [[ $MODE == package ]]; then
+            bash scripts/package-ad-plugin.sh "$output" build
+          else
+            if grep -Eqi 'libqt[56](qml|quick)' <<< "$depends"; then
+              echo "::error::Desktop package depends on QML or Quick"
+              exit 1
+            fi
+            directory=(package/matterleast-ad-openldap_*_*.deb)
+            test "${#directory[@]}" -eq 1
+            dpkg-deb --contents "${directory[0]}" | grep -F '/matterleast/plugins/ad-openldap.so'
+            dpkg-deb -f "${directory[0]}" Depends | grep -F libsasl2-modules-gssapi-mit
+            if readelf -d build/matterleast | grep -E 'NEEDED.*lib(ldap|krb5|sasl2)'; then exit 1; fi
+            mv "${directory[0]}" "${output%.deb}-ad-openldap.deb"
+          fi
+          sdk_output="${output%.deb}-dev.deb"
+          mv "$sdk" "$sdk_output"
+          symbols="${output%.deb}-dbgsym.deb"
+          bash scripts/package-deb-debug.sh "$output" "$symbols"
+          test "$(dpkg-deb -f "$symbols" Package)" = matterleast-dbgsym
+          test "$(dpkg-deb -f "$symbols" Version)" = "$version"
+          test "$(dpkg-deb -f "$symbols" Depends)" = "matterleast (= $version)"
+          dpkg-deb --contents "$symbols" | grep -F '/usr/lib/debug/usr/bin/matterleast.debug'
+          {
+            echo "path=$output"
+            echo "symbols=$symbols"
+            echo "sdk=$sdk_output"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Profile DM window sizing under KWin Wayland
+        if: matrix.target == 'debian-13' && !inputs.package
+        run: |
+          set -euo pipefail
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            dbus-daemon kwin-wayland qt6-wayland libgl1-mesa-dri libegl-mesa0 fonts-dejavu-core
+          XDG_RUNTIME_DIR="$(mktemp -d)"
+          export XDG_RUNTIME_DIR LIBGL_ALWAYS_SOFTWARE=1
+          trap 'rm -rf "$XDG_RUNTIME_DIR"' EXIT
+          # Debian's kwin_wayland requests CAP_SYS_NICE, unavailable inside
+          # the container. The virtual display needs no scheduling privileges.
+          install -m 0755 /usr/bin/kwin_wayland "$XDG_RUNTIME_DIR/kwin_wayland"
+          timeout 60s dbus-run-session -- bash -eu <<'WAYLAND'
+          "$XDG_RUNTIME_DIR/kwin_wayland" --virtual --width 1920 --height 1080 \
+            --no-lockscreen --no-global-shortcuts --socket test-display &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" || true' EXIT
+          for i in {1..100}; do
+            if [[ -S "$XDG_RUNTIME_DIR/test-display" ]]; then break; fi
+            kill -0 "$pid"
+            sleep .1
+          done
+          # Only KWin needs a session bus. Keep the fixture off desktop services.
+          env -u DBUS_SESSION_BUS_ADDRESS WAYLAND_DISPLAY=test-display QT_QPA_PLATFORM=wayland \
+            ./build/tests/thread-tabs-integration-test profileDmRestoresWindowBeforeReplacingChannel
+          WAYLAND
+
+      - name: Build Debian 13 terminal package
+        if: matrix.target == 'debian-13'
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          source .github/scripts/tui.sh
+          version=$(<build/matterleast-version.txt)
+          if [[ $MODE == package ]]; then
+            build_tui_deb "./package/matterleast-${version}-tui-debian-13-amd64.deb" "$version"
+            exit 0
+          fi
+          tui=./package/matterleast-tui-debian-13-amd64.deb
+          build_tui_deb "$tui" "$version"
+          desktop=(./package/matterleast-[0-9]*-debian-13-amd64.deb)
+          test "${#desktop[@]}" -eq 1
+          HOME=$(mktemp -d)
+          export HOME
+          mkdir -p "$HOME/.config"
+          touch "$HOME/.config/profile-sentinel"
+          for first in "$tui" "${desktop[0]}"; do
+            apt-get install -y --no-install-recommends "$first"
+            apt-get install -y --no-install-recommends "$tui" "${desktop[0]}"
+            dpkg -i "$tui"
+            /usr/bin/matterleast-tui --no-color --diagnostics
+            test -x /usr/bin/matterleast
+            if [[ "$first" == "$tui" ]]; then
+              dpkg -r matterleast
+              /usr/bin/matterleast-tui --version
+              dpkg -r matterleast-tui
+            else
+              dpkg -r matterleast-tui
+              test -x /usr/bin/matterleast
+              dpkg -r matterleast
+            fi
+            test -e "$HOME/.config/profile-sentinel"
+          done
+      - name: Reconnect to a live terminal draft over loopback SSH
+        if: matrix.target == 'debian-13' && !inputs.package
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get install -y --no-install-recommends openssh-server openssh-client tmux python3 ./package/matterleast-tui-debian-13-amd64.deb
+          bash scripts/test-tui-ssh.sh
+      - uses: actions/upload-artifact@v4
+        if: matrix.target == 'debian-13' && !inputs.package
+        with:
+          name: matterleast-tui-debian-13-amd64
+          path: package/matterleast-tui-debian-13-amd64.deb
+          if-no-files-found: error
+
+      - name: Upload Debian 13 test package
+        if: matrix.target == 'debian-13' && !inputs.package
+        uses: actions/upload-artifact@v4
+        with:
+          name: matterleast-debian-13-amd64
+          path: |
+            package/matterleast-[0-9]*-debian-13-amd64.deb
+            package/matterleast-*-debian-13-amd64-dbgsym.deb
+            package/matterleast-*-debian-13-amd64-dev.deb
+            package/matterleast-*-debian-13-amd64-ad-openldap.deb
+          if-no-files-found: error
+
+      - name: Upload distribution packages
+        if: inputs.package
+        uses: actions/upload-artifact@v7
+        with:
+          name: matterleast-deb-${{ matrix.target }}-amd64
+          path: |
+            ${{ steps.package.outputs.path }}
+            ${{ steps.package.outputs.symbols }}
+            ${{ steps.package.outputs.sdk }}
+            ${{ steps.package.outputs.ad }}
+            ${{ steps.package.outputs.ad_symbols }}
+            ${{ steps.package.outputs.calls }}
+            ${{ steps.package.outputs.calls_symbols }}
+            ${{ matrix.target == 'debian-13' && 'package/matterleast-*-tui-debian-13-amd64.deb' || '' }}
+          if-no-files-found: error
+          compression-level: 0
+
+  windows:
+    if: ${{ !inputs.package || github.event_name != 'pull_request' }}
+    name: Windows 2025 — Qt 6.12.0
+    runs-on: windows-2025
+    timeout-minutes: ${{ inputs.package && 90 || 360 }}
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CCACHE_COMPILERCHECK: content
+      MATTERLEAST_BUILD_INSTALL_ID: ${{ inputs.install_id }}
+      MATTERLEAST_BUILD_UPDATE_CHANNEL: ${{ inputs.update_channel }}
+    steps:
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
+        env: *checkoutGit
+        with:
+          version: ${{ inputs.version }}
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_WINDOWS_VERSION }}
+          modules: ${{ inputs.package && 'qtwebsockets qtmultimedia' || 'qtwebsockets' }}
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b
+          cache: true
+
+      - name: Set up MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1.2.24
+        with:
+          key: windows-msvc-qt${{ env.QT_WINDOWS_VERSION }}
+          max-size: 2G
+
+      - name: Ensure NSIS is installed
+        run: |
+          $nsisDir = "${env:ProgramFiles(x86)}\NSIS"
+          $makensis = Join-Path $nsisDir "makensis.exe"
+          if (-not (Test-Path $makensis)) {
+            # Chocolatey's public NuGet feed occasionally returns transient
+            # HTTP 5xx responses (notably on nsis.install dependency lookup).
+            # Check the runner image first and retry only when necessary.
+            $maxAttempts = 4
+            for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+              Write-Host "Installing NSIS via Chocolatey (attempt $attempt/$maxAttempts)"
+              choco install nsis -y --no-progress
+              $chocoExit = $LASTEXITCODE
+              if ($chocoExit -eq 0 -and (Test-Path $makensis)) {
+                break
+              }
+              if ($attempt -eq $maxAttempts) {
+                throw "NSIS installation failed after $maxAttempts attempts (last Chocolatey exit code: $chocoExit)"
+              }
+              $delay = 15 * $attempt
+              Write-Warning "Chocolatey could not install NSIS (exit $chocoExit); retrying after $delay seconds"
+              Start-Sleep -Seconds $delay
+            }
+          }
+          if (-not (Test-Path $makensis)) {
+            throw "makensis.exe was not installed in $nsisDir"
+          }
+          & $makensis /VERSION
+          if ($LASTEXITCODE -ne 0) {
+            throw "Installed makensis.exe failed its version probe"
+          }
+          $nsisDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Verify Windows NSIS template matches per-user policy
+        if: ${{ !inputs.package }}
+        run: python -m unittest discover -s tests -p test_nsis_install_policy.py -v
+
+      - name: Stamp Windows CI artifact build identity
+        if: ${{ !inputs.package }}
+        run: |
+          # UTC creation time distinguishes CI builds from older nightly pointers.
+          $stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss')
+          $id = "ci-$stamp-$($env:GITHUB_SHA.Substring(0,12))"
+          "MATTERLEAST_BUILD_INSTALL_ID=$id" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "CI build identity: $id"
+
+      - name: Configure
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: |
+          if ($env:MODE -eq 'ci') {
+            $options = @('-DCMAKE_EXE_LINKER_FLAGS_RELEASE=/DEBUG:FULL /OPT:REF /OPT:ICF',
+                         '-DCMAKE_DISABLE_FIND_PACKAGE_Qt6Qml=ON', '-DCMAKE_DISABLE_FIND_PACKAGE_Qt6Quick=ON')
+          } else {
+            $options = @('-DBUILD_MULTIMEDIA=ON')
+          }
+          cmake -S . -B build -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release -DQT_6=ON `
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache `
+            -DMATTERLEAST_USE_KEYCHAIN=ON -DMATTERLEAST_BUNDLED_QCA=ON `
+            -DMATTERLEAST_UPDATE_DEFAULT_CHANNEL="$env:MATTERLEAST_BUILD_UPDATE_CHANNEL" `
+            -DMATTERLEAST_INSTALL_ID="$env:MATTERLEAST_BUILD_INSTALL_ID" `
+            -DBUILD_TESTING=ON -DWARNINGS_AS_ERRORS=ON @options
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = (Get-Content build/matterleast-version.txt -Raw).Trim()
+          if (-not $version) { throw "CMake did not resolve a MatterLeast version" }
+          $requested = $env:REQUESTED_VERSION -replace '^v', ''
+          if ($requested -and $version -ne $requested) {
+            throw "CMake resolved version '$version', expected '$requested'"
+          }
+
+      - name: Build
+        run: cmake --build build --parallel 4
+
+      - name: Thread post source integration (captured first run)
+        run: |
+          # Windows GUI-subsystem QtTest diagnostics are hidden by CTest.
+          # Capture the first invocation with its assertion and exit status.
+          $log = Join-Path $PWD 'thread-post-source-first-run.txt'
+          & ./build/tests/thread-post-source-integration-test.exe -o "$log,txt"
+          $testExit = $LASTEXITCODE
+          if (Test-Path $log) {
+            Get-Content $log
+          } else {
+            Write-Error "QtTest did not produce its thread post source log."
+            exit 1
+          }
+          exit $testExit
+
+      - name: Thread tabs integration test (captured first run)
+        timeout-minutes: 8
+        run: |
+          # The Windows GUI-subsystem test binary does not write QtTest's
+          # console output through CTest. Capture the FIRST execution, not a
+          # repeat which can hide a first-run startup race.
+          $log = Join-Path $PWD 'thread-tabs-first-run.txt'
+          $testProcess = Start-Process -FilePath ./build/tests/thread-tabs-integration-test.exe `
+            -ArgumentList ('-v1 -o "{0},txt"' -f $log) -PassThru -NoNewWindow
+          if (-not $testProcess.WaitForExit(30000)) {
+            # Show the last entered test function even if CDB cannot attach.
+            Write-Warning 'Thread tabs integration test is still running after 30 seconds.'
+            try {
+              if (Test-Path $log) { Get-Content $log -Tail 80 -ErrorAction Stop }
+            } catch {
+              Write-Warning "Live QtTest log unavailable. Will read after exit. $_"
+            }
+            # Sample the actual first execution without suspending its threads.
+            # A killed noninvasive (-pv) debugger can leave the target suspended.
+            $cdb = (Get-Command cdb.exe -ErrorAction SilentlyContinue).Source
+            if (-not $cdb) {
+              $sdkDebugger = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Debuggers\x64\cdb.exe'
+              if (Test-Path $sdkDebugger) { $cdb = $sdkDebugger }
+            }
+            if ($cdb -and -not $testProcess.HasExited) {
+              $stackLog = Join-Path $PWD 'thread-tabs-hang-stack.txt'
+              $stackErrors = Join-Path $PWD 'thread-tabs-hang-stack-errors.txt'
+              # Avoid slow symbol-server requests on hosted runners; the
+              # test's local linker PDB is enough to identify its call sites.
+              $symbolPath = Join-Path $PWD 'build/tests'
+              $debugger = Start-Process -FilePath $cdb -ArgumentList @(
+                '-pvr', '-p', "$($testProcess.Id)", '-netsyms', 'no',
+                '-y', ('"{0}"' -f $symbolPath), '-c', '"~* kb; q"'
+              ) -RedirectStandardOutput $stackLog -RedirectStandardError $stackErrors -PassThru -NoNewWindow
+              if (-not $debugger.WaitForExit(45000)) {
+                Write-Warning 'Noninvasive debugger did not finish its stack sample.'
+                Stop-Process -Id $debugger.Id -ErrorAction SilentlyContinue
+              }
+              if (Test-Path $stackLog) { Get-Content $stackLog }
+              if (Test-Path $stackErrors) { Get-Content $stackErrors }
+            } else {
+              Write-Warning 'CDB is unavailable or the test has already exited.'
+            }
+          }
+          # Keep the QtTest watchdog unchanged, but never wait indefinitely
+          # if it cannot terminate the hung GUI process.
+          if (-not $testProcess.WaitForExit(360000)) {
+            Write-Warning 'Thread tabs integration test exceeded the CI process deadline.'
+            Stop-Process -Id $testProcess.Id -Force -ErrorAction SilentlyContinue
+            if ($testProcess.WaitForExit(5000) -and (Test-Path $log)) {
+              Get-Content $log -ErrorAction Continue
+            }
+            exit 1
+          }
+          $testExit = $testProcess.ExitCode
+          if (Test-Path $log) {
+            Get-Content $log
+          } else {
+            Write-Error "QtTest did not produce its diagnostic log."
+            exit 1
+          }
+          exit $testExit
+
+      - name: Capture native QtTest diagnostics and run the remaining suite
+        run: |
+          # Keep each fixture's first exit status. Only the icon test needs offscreen QPA.
+          $captured = @('thread-post-source-integration-test', 'thread-tabs-integration-test')
+          if ($env:MODE -eq 'ci') {
+            $tests = @(
+              'login-bootstrap-test', 'windows-update-feedback-test', 'channel-post-source-hidden-history-test',
+              'channel-member-invite-test', 'channel-header-text-label-test', 'user-profile-recovery-test',
+              'post-author-grouping-test', 'application-startup-test', 'message-content-widget-test',
+              'theme-icon-widgets-test'
+            )
+          } else {
+            $tests = @('post-author-grouping-test')
+          }
+          foreach ($test in $tests) {
+            Write-Host "::group::$test"
+            $log = Join-Path $PWD "$test-first-run.txt"
+            $platform = $env:QT_QPA_PLATFORM
+            if ($test -eq 'theme-icon-widgets-test') { $env:QT_QPA_PLATFORM = 'offscreen' }
+            & "./build/tests/$test.exe" -o "$log,txt"
+            $testExit = $LASTEXITCODE
+            $env:QT_QPA_PLATFORM = $platform
+            if (-not (Test-Path $log)) { throw "Missing QtTest log for $test" }
+            Get-Content $log
+            Write-Host "::endgroup::"
+            if ($testExit -ne 0) { exit $testExit }
+            $captured += $test
+          }
+          $exclude = '^(' + ($captured -join '|') + ')$'
+          $options = @()
+          if ($env:MODE -eq 'ci') { $options += '--verbose' }
+          ctest --test-dir build --output-on-failure -E $exclude @options
+          exit $LASTEXITCODE
+
+      - name: Windows QtTest diagnostics
+        if: failure()
+        run: |
+          foreach ($test in 'backend-multi-server-login-test', 'channel-post-source-live-sync-test', 'post-drag-selection-test', 'post-reaction-interaction-test', 'sidebar-right-click-test') {
+            $log = "build/tests/$test.txt"
+            if (Test-Path $log) {
+              Get-Content $log
+            }
+          }
+
+      - name: Verify Windows executable metadata
+        if: inputs.package
+        run: |
+          $exe = Get-Item build/matterleast.exe
+          $info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe.FullName)
+          $version = (Get-Content build/matterleast-version.txt -Raw).Trim()
+          # Print the complete view before asserting so a failed package run
+          # tells us whether fixed numeric VERSIONINFO and/or localized strings
+          # were embedded, instead of stopping on a random hashtable entry.
+          $info | Format-List *
+          $expected = [ordered]@{
+            ProductName = "MatterLeast"
+            FileDescription = "Native Qt client for Mattermost"
+            CompanyName = "MatterLeast contributors"
+            OriginalFilename = "matterleast.exe"
+            FileVersion = $version
+            ProductVersion = $version
+          }
+          foreach ($entry in $expected.GetEnumerator()) {
+            $actual = $info.($entry.Key)
+            if ($actual -ne $entry.Value) {
+              throw "matterleast.exe $($entry.Key)='$actual', expected '$($entry.Value)'"
+            }
+          }
+          $info | Format-List ProductName,FileDescription,CompanyName,FileVersion,ProductVersion,OriginalFilename
+
+      - name: Verify deployed runtime
+        run: |
+          $stage = Join-Path $env:GITHUB_WORKSPACE "stage"
+          cmake --install build --prefix "$stage"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = (Get-Content build/matterleast-version.txt -Raw).Trim()
+          $installId = (Get-Content build/matterleast-install-id.txt -Raw).Trim()
+          $expectedId = $env:MATTERLEAST_BUILD_INSTALL_ID
+          $channel = $env:MATTERLEAST_BUILD_UPDATE_CHANNEL
+          if ($env:MODE -eq 'ci' -and $installId -notmatch '^ci-') { throw "Missing CI build identity" }
+          if ($expectedId) {
+            if ($installId -ne $expectedId) {
+              throw "Packaged install identity '$installId' differs from published buildId '$expectedId'"
+            }
+          } elseif ($installId -ne "v$version") {
+            throw "Unexpected stable install identity '$installId'"
+          }
+          if ($channel -eq 'nightly' -and
+              $installId -notmatch '^nightly-[0-9]{8}-[0-9]{6}-[a-f0-9]{7,40}$') {
+            throw "Nightly package must embed a unique buildId: '$installId'"
+          }
+          $runtime = Join-Path $stage "versions/$installId/MatterLeast"
+          $required = @(
+            (Join-Path $stage "MatterLeastLauncher.exe"),
+            (Join-Path $runtime "bin/matterleast.exe"),
+            (Join-Path $runtime "bin/MatterLeastUpdater.exe"),
+            (Join-Path $runtime "bin/Qt6Core.dll"),
+            (Join-Path $runtime "plugins/platforms/qwindows.dll")
+          )
+          if ($env:MODE -eq 'package') {
+            $required += @(
+              (Join-Path $runtime "bin/Qt6Widgets.dll"),
+              (Join-Path $runtime "bin/Qt6Network.dll"),
+              (Join-Path $runtime "bin/Qt6WebSockets.dll"),
+              (Join-Path $runtime "bin/Qt6Multimedia.dll"),
+              (Join-Path $runtime "plugins/multimedia/ffmpegmediaplugin.dll")
+            )
+          }
+          foreach ($path in $required) {
+            if (-not (Test-Path $path)) {
+              throw "Qt deployment is incomplete: missing $path"
+            }
+          }
+
+          # The bundled Windows provider is now native CNG/wincrypto.
+          # A reintroduced libssl/libcrypto import would break portable builds.
+          $exe = Join-Path $runtime "bin/matterleast.exe"
+          $imports = & dumpbin.exe /DEPENDENTS "$exe" | Out-String
+          if ($LASTEXITCODE -ne 0) { throw "dumpbin failed" }
+          if ($env:MODE -eq 'ci') {
+            if ($imports -match '(?im)^\s*Qt6(?:Qml|Quick)[\w.-]*\.dll\s*$') {
+              throw "Desktop executable imports QML or Quick"
+            }
+            if (Get-ChildItem $runtime -Recurse -File | Where-Object { $_.Name -match '^Qt6(?:Qml|Quick).*\.dll$' }) {
+              throw "Desktop deployment includes QML or Quick libraries"
+            }
+          }
+          if ($imports -match '(?im)^\s*(?:libssl|libcrypto|libtls|ssleay|libeay)[\w.-]*\.dll\s*$') {
+            throw "Windows CNG build unexpectedly imports OpenSSL DLLs"
+          }
+
+      - name: Package portable Windows ZIP
+        id: portable
+        run: |
+          $version = (Get-Content build/matterleast-version.txt -Raw).Trim()
+          $installId = (Get-Content build/matterleast-install-id.txt -Raw).Trim()
+          $stage = Join-Path $env:GITHUB_WORKSPACE "stage"
+          $portable = Join-Path $env:RUNNER_TEMP "MatterLeast"
+          New-Item -ItemType Directory -Force -Path $portable | Out-Null
+          # Preserve the versioned layout with its launcher and complete
+          # Qt runtime so direct ZIP updates can atomically replace versions.
+          Copy-Item (Join-Path $stage "*") $portable -Recurse -Force
+          if (-not (Test-Path (Join-Path $portable "MatterLeastLauncher.exe")) -or
+              -not (Test-Path (Join-Path $portable "versions/$installId/MatterLeast/bin/matterleast.exe"))) {
+            throw "Portable archive lacks launcher or versioned application"
+          }
+          New-Item -ItemType Directory -Force -Path package | Out-Null
+          $output = Join-Path $env:GITHUB_WORKSPACE "package/matterleast-$version-windows-x64-portable.zip"
+          Compress-Archive -Path $portable -DestinationPath $output -CompressionLevel Optimal
+          # Catch incompatible directory layouts before publishing an artifact
+          # that the updater's ZIP safety audit would necessarily reject.
+          $contents = @(tar -tf $output)
+          if ($LASTEXITCODE -ne 0) { throw "Cannot enumerate ZIP contents" }
+          foreach ($entry in @(
+              "MatterLeast/MatterLeastLauncher.exe",
+              "MatterLeast/versions/$installId/MatterLeast/bin/matterleast.exe",
+              "MatterLeast/versions/$installId/MatterLeast/bin/MatterLeastUpdater.exe")) {
+            if ($contents -notcontains $entry) {
+              throw "Update ZIP is missing required entry $entry"
+            }
+          }
+          if ($contents | Where-Object { $_ -notmatch '^MatterLeast/' }) {
+            throw "Update ZIP must contain only paths below MatterLeast/"
+          }
+
+          "path=$output" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Build NSIS installer
+        id: package
+        run: |
+          cpack --config build/CPackConfig.cmake -G NSIS -B package
+          $cpackExit = $LASTEXITCODE
+          if ($cpackExit -ne 0) {
+            $log = Get-ChildItem package -Recurse -File -Filter "NSISOutput.log" -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($log) {
+              Write-Host "==== $($log.FullName) ===="
+              Get-Content -LiteralPath $log.FullName
+            } else {
+              Write-Host "NSISOutput.log was not produced"
+            }
+            exit $cpackExit
+          }
+
+          $installer = Get-ChildItem package -File -Filter "*.exe" | Select-Object -First 1
+          if (-not $installer) {
+            throw "CPack did not produce an NSIS installer"
+          }
+
+          # CPack can silently override the install root for JustMe users
+          # (falling back to redirected Documents/OneDrive). Audit the final
+          # generated NSIS script, not merely the CMake configuration.
+          $nsisScript = Get-ChildItem package -Recurse -File -Filter project.nsi |
+            Select-Object -First 1
+          if (-not $nsisScript) { throw "Generated project.nsi not found" }
+          $nsisCode = Get-Content -LiteralPath $nsisScript.FullName -Raw
+          foreach ($expectedLine in @(
+            'InstallDir "$LOCALAPPDATA\Programs\MatterLeast"',
+            'RequestExecutionLevel user',
+            'SetShellVarContext current')) {
+            if (-not $nsisCode.Contains($expectedLine)) {
+              throw "NSIS per-user contract missing: $expectedLine"
+            }
+          }
+          if ($nsisCode.Contains('StrCpy $INSTDIR "$DOCUMENTS') -or
+              $nsisCode.Contains('SetShellVarContext all') -or
+              $nsisCode.Contains('RequestExecutionLevel admin')) {
+            throw "NSIS generator reintroduced an unsafe install directory or privilege policy"
+          }
+
+          if (-not ($nsisCode -match 'Section\s+/o\s+"Development"')) {
+            throw "Development component must be unchecked by default in NSIS"
+          }
+          if ($env:MODE -eq 'ci') {
+            "path=$($installer.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+            exit 0
+          }
+
+          $version = (Get-Content build/matterleast-version.txt -Raw).Trim()
+          $installerInfo = $installer.VersionInfo
+          # Dump everything before asserting so packaging regressions are
+          # diagnosable from CI without downloading the failed staging tree.
+          $installerInfo | Format-List *
+          $expected = [ordered]@{
+            ProductName = "MatterLeast"
+            FileDescription = "MatterLeast Installer"
+            CompanyName = "MatterLeast contributors"
+            FileVersion = $version
+            ProductVersion = $version
+          }
+          foreach ($entry in $expected.GetEnumerator()) {
+            $actual = $installerInfo.($entry.Key)
+            if ($actual -ne $entry.Value) {
+              throw "NSIS installer $($entry.Key)='$actual', expected '$($entry.Value)'"
+            }
+          }
+
+          $output = Join-Path $installer.DirectoryName "matterleast-$version-windows-x64-installer.exe"
+          Move-Item -LiteralPath $installer.FullName -Destination $output
+          "path=$output" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.package && 'matterleast-windows-x64-installer' || 'matterleast-windows-x64-installer-pr' }}
+          path: ${{ steps.package.outputs.path }}
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Upload portable Windows ZIP
+        uses: actions/upload-artifact@v7
+        with:
+          name: matterleast-windows-x64-portable
+          path: ${{ steps.portable.outputs.path }}
+          if-no-files-found: error
+          compression-level: 0
