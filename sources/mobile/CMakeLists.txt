@@ -121,38 +121,21 @@ if(ANDROID)
         target_sources(matterleast-mobile PRIVATE AndroidRtcProbe.h)
         target_compile_definitions(matterleast-mobile PRIVATE MATTERLEAST_ANDROID_RTC_PROBE)
     endif()
-    # QCA uses native Android cryptography. Qt Network still needs TLS libraries.
-    set(MATTERLEAST_ANDROID_OPENSSL_DIR "" CACHE PATH "Override the Android OpenSSL bundle root")
-    set(_tls_bundle "${MATTERLEAST_ANDROID_OPENSSL_DIR}")
-    if(NOT _tls_bundle)
-        # Qt Creator installs this bundle under the Android SDK.
-        foreach(_sdk_root IN ITEMS "${ANDROID_SDK_ROOT}" "$ENV{ANDROID_HOME}" "$ENV{ANDROID_SDK_ROOT}")
-            set(_sdk_tls "${_sdk_root}/android_openssl/ssl_3/${_tls_abi}")
-            if(_sdk_root AND EXISTS "${_sdk_tls}/libssl_3.so" AND EXISTS "${_sdk_tls}/libcrypto_3.so")
-                set(_tls_bundle "${_sdk_root}/android_openssl")
-                break()
-            endif()
-        endforeach()
+    get_target_property(_qt_core_type Qt6::Core TYPE)
+    if(_qt_core_type STREQUAL "STATIC_LIBRARY")
+        # The static SDK combines the per-module JNI hooks in dependency order.
+        target_sources(matterleast-mobile PRIVATE "${QT6_INSTALL_PREFIX}/AndroidJni.cpp")
+        qt_import_plugins(matterleast-mobile
+            INCLUDE_BY_TYPE platforms Qt6::QAndroidIntegrationPlugin
+            INCLUDE_BY_TYPE tls Qt6::QTlsBackendOpenSSLPlugin
+            INCLUDE_BY_TYPE sqldrivers Qt6::QSQLiteDriverPlugin
+            INCLUDE_BY_TYPE multimedia Qt6::QAndroidMediaPlugin Qt6::QFFmpegMediaPlugin)
+        target_link_options(matterleast-mobile PRIVATE
+            "-Wl,--gc-sections,--icf=safe,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/android.map"
+            "-Wl,-Map=${CMAKE_BINARY_DIR}/app.map")
+    else()
+        include(AndroidSharedTls.cmake)
     endif()
-    if(NOT _tls_bundle)
-        include(FetchContent)
-        matterleast_load_dependency(android_openssl MATTERLEAST_ANDROID_OPENSSL_LOCK COMMIT_ONLY)
-        FetchContent_Declare(matterleast_android_openssl
-            URL https://codeload.github.com/KDAB/android_openssl/tar.gz/${MATTERLEAST_ANDROID_OPENSSL_LOCK_COMMIT}
-            DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-            # This bundle supplies runtime files only.
-            SOURCE_SUBDIR ssl_3/${_tls_abi})
-        FetchContent_MakeAvailable(matterleast_android_openssl)
-        set(_tls_bundle "${matterleast_android_openssl_SOURCE_DIR}")
-    endif()
-    set(_tls_dir "${_tls_bundle}/ssl_3/${_tls_abi}")
-    if(NOT EXISTS "${_tls_dir}/libssl_3.so" OR NOT EXISTS "${_tls_dir}/libcrypto_3.so")
-        message(FATAL_ERROR "Android OpenSSL runtime for ${_tls_abi} was not found in ${_tls_dir}. "
-            "Set MATTERLEAST_ANDROID_OPENSSL_DIR to a bundle containing both libssl_3.so and libcrypto_3.so.")
-    endif()
-    message(STATUS "MatterLeast Android OpenSSL: ${_tls_dir}")
-    set_property(TARGET matterleast-mobile APPEND PROPERTY QT_ANDROID_EXTRA_LIBS
-        "${_tls_dir}/libcrypto_3.so" "${_tls_dir}/libssl_3.so")
     # Optional Firebase package overlay; preserve the installed Qt Gradle
     # template instead of maintaining a second Qt build system.
     set(MATTERLEAST_FCM_GRADLE_TEMPLATE "" CACHE FILEPATH "Installed Qt Android build.gradle template")

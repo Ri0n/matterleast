@@ -4,7 +4,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/android-static.yml'
-      - '.github/scripts/android-static-sdk.sh'
+      - '.github/scripts/android-static-*'
 permissions:
   contents: read
 concurrency:
@@ -18,6 +18,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: nttld/setup-ndk@v1
         id: ndk
         with:
@@ -32,12 +33,70 @@ jobs:
           ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y ninja-build
+          sudo apt-get install -y ninja-build extra-cmake-modules
           bash .github/scripts/android-static-sdk.sh "$RUNNER_TEMP/sdk"
+          export PATH="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+          python3 .github/scripts/android-static-jni.py "$RUNNER_TEMP/sdk"
           tar -C "$RUNNER_TEMP/sdk" -czf android-static-sdk.tar.gz .
       - uses: actions/upload-artifact@v4
         with:
           name: android-static-sdk
           path: android-static-sdk.tar.gz
           retention-days: 7
+          if-no-files-found: error
+      - name: Link the application and check the native boundary
+        env:
+          ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          sdk="$RUNNER_TEMP/sdk"
+          export PATH="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+          "$sdk/bin/qt-cmake" -S . -B static-build -G Ninja \
+            -DQT_HOST_PATH="$QT_ROOT_DIR" -DANDROID_STL=c++_static -DANDROID_PLATFORM=android-28 \
+            -DOPENSSL_ROOT_DIR="$sdk" -DFFMPEG_DIR="$sdk" -DOPENSSL_USE_STATIC_LIBS=ON \
+            -DMATTERLEAST_ENABLE_UPDATE_CHECKS=OFF -DBUILD_TESTING=OFF \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS_RELEASE="-DNDEBUG -Os -ffunction-sections -fdata-sections"
+          cmake --build static-build --target matterleast-mobile --parallel 4
+          app=$(find static-build -name 'libmatterleast-mobile*.so' -print -quit)
+          test -s "$app"
+          llvm-readelf -d "$app" | tee dynamic.txt
+          sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p' dynamic.txt > needed.txt
+          grep -Fx libc.so needed.txt
+          if grep -Ev '^lib(android|log|c|dl|m|z|EGL|GLESv[23]|aaudio|jnigraphics|mediandk|OpenSLES)\.so$' needed.txt; then
+            echo "::error::Unexpected dynamic dependency"
+            exit 1
+          fi
+          llvm-nm -D --defined-only "$app" > exports.txt
+          grep -w JNI_OnLoad exports.txt
+          grep -w main exports.txt
+          llvm-strip --strip-unneeded "$app" -o static-build/application.so
+          stat --format='%s bytes stripped' static-build/application.so
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-static-link
+          path: |
+            static-build/app.map
+            static-build/application.so
+            needed.txt
+            exports.txt
+          retention-days: 7
+      - name: Package the single native library with the Qt Java bindings
+        env:
+          ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+          ndk="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
+          if [[ ! -e "$ndk" ]]; then ln -s "$ANDROID_NDK_ROOT" "$ndk"; fi
+          sdkmanager "platforms;android-37" "build-tools;37.0.0"
+          python3 .github/scripts/android-static-package.py "$RUNNER_TEMP/sdk" static-build android-build
+          (cd android-build && bash gradlew assembleRelease)
+          apk=android-build/build/outputs/apk/release/android-build-release-unsigned.apk
+          test "$(unzip -Z1 "$apk" | grep -E '\.so$')" = lib/arm64-v8a/libmatterleast-mobile_arm64-v8a.so
+          python3 .github/scripts/report-android-apk.py "$apk" --release \
+            --readelf "$(command -v llvm-readelf)" --aapt "$ANDROID_SDK_ROOT/build-tools/37.0.0/aapt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-static-unsigned
+          path: android-build/build/outputs/apk/release/android-build-release-unsigned.apk
           if-no-files-found: error

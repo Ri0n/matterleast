@@ -22,6 +22,11 @@ fetch openssl openssl/openssl 938b2b47eb2a7c2d12fd0f23aa14b560249883ca
 fetch ffmpeg FFmpeg/FFmpeg 1c28c14f778a167936fe5e026e07b17223db39e5
 fetch qt qt/qt5 ef25002ed292b132d1ed3246bfcee1d24a9cd966
 git -C qt submodule update --init --depth=1 --jobs=4 qtbase qtshadertools qtdeclarative qtsvg qtwebsockets qtmultimedia
+# Qt assumes multiple DSOs share one libc++. The single-DSO build links
+# exactly one libc++ at the final application link. Keep the guard for shared kits.
+platform=qt/qtbase/cmake/QtPlatformAndroid.cmake
+grep -Fxq 'if(NOT ANDROID_STL STREQUAL c++_shared)' "$platform"
+sed -i 's/^if(NOT ANDROID_STL STREQUAL c++_shared)$/if(NOT ANDROID_STL STREQUAL c++_shared AND (BUILD_SHARED_LIBS OR NOT ANDROID_STL STREQUAL c++_static))/' "$platform"
 flags="-Os -fPIC -ffunction-sections -fdata-sections"
 (
     cd openssl
