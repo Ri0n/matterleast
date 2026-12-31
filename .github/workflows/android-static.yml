@@ -55,6 +55,9 @@ jobs:
           ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
         run: |
           export PATH="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+          # The stock deployment-settings generator checks the platform plugin suffix.
+          macros="$RUNNER_TEMP/sdk/lib/cmake/Qt6Core/Qt6AndroidMacros.cmake"
+          sed -i '/set(glob_expression .*qtforandroid/s/\.so"/.a"/' "$macros"
           python3 .github/scripts/android-static-jni.py "$RUNNER_TEMP/sdk"
           tar -C "$RUNNER_TEMP/sdk" -czf android-static-sdk.tar.gz .
       - uses: actions/upload-artifact@v4
