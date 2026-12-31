@@ -54,7 +54,7 @@ mkdir build && cd build
     -openssl-linked -no-feature-quickcontrols2-fusion -no-feature-quickcontrols2-fluentwinui3 \
     -no-feature-quickcontrols2-imagine -no-feature-quickcontrols2-material \
     -no-feature-quickcontrols2-universal -no-feature-quickcontrols2-stylekit \
-    -- -DANDROID_STL=c++_static -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+    -- -DQT_ALLOW_DOWNLOAD=ON -DANDROID_STL=c++_static -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
     -DCMAKE_C_FLAGS_RELEASE="$flags -DNDEBUG" -DCMAKE_CXX_FLAGS_RELEASE="$flags -DNDEBUG" \
     -DOPENSSL_ROOT_DIR="$prefix" -DOPENSSL_USE_STATIC_LIBS=ON \
     -DFFMPEG_DIR="$prefix" -DFEATURE_ffmpeg=ON -DQT_DEPLOY_FFMPEG=OFF

@@ -48,7 +48,7 @@ with (output / "gradle.properties").open("a") as properties:
 android.useAndroidX=true
 qtAndroidDir={sdk}/src/android/java
 androidPackageName={package}
-androidCompileSdkVersion=37
+androidCompileSdkVersion=android-37
 qtMinSdkVersion={config["android-min-sdk-version"]}
 qtTargetSdkVersion=37
 androidNdkVersion=27.2.12479018
