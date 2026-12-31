@@ -70,20 +70,20 @@ channels.
 
 | Rank | Show first | Matching rows |
 | --- | --- | --- |
-| 4 | Yes | Unread Following DMs, group conversations, threads (even in muted channels), individual mentions in unmuted channels and manually marked unread rows |
+| 4 | Yes | Unread personal mentions, unread Following DMs, group conversations, threads (even in muted channels), individual mentions in unmuted channels and manually marked unread rows |
 | 3 | Yes | Individual mention posts in muted channels |
 | 2 | Yes | Unread channel-only rows, including eligible muted conversations |
-| 1 | No | Direct messages, group messages, followed threads, mentions, personal mentions and urgent mentions |
+| 1 | No | Direct messages, group messages, followed threads, mentions and urgent mentions |
 
 On desktop the General tab contains channel layout, thread history and unread
 filtering. The Activity tab contains Compact Activity and a list of categories
 grouped by flag and rank. Drag a handle to reorder its group. Drop a
 category on a group to join it, or between groups to create a new group.
 Empty groups disappear. Alt+Up/Down moves a group or divider, or transfers
-a category to the adjacent group. **Restore defaults** affects only this list.
+a category to the adjacent group. **Reset** affects only this list.
 
-Select a group and use **Add divider** to place a line after it, or in the
-next available gap. Select a line to remove it with **Remove divider** or
+Select a group and use **+ Divider** to place a line after it, or in the
+next available gap. Select a line to remove it with **− Divider** or
 Delete. Lines can be dragged between groups. The desktop editor stages all
 changes until Save. Cancel restores categories and dividers together.
 
@@ -103,7 +103,9 @@ The highest matching group wins as a whole. A lower unchecked match
 cannot lend its numeric rank to another group. Rows without a match use
 priority 1. Source filters and unread counts remain independent.
 Direct and group messages match conversation rows regardless of read state.
-Followed threads exclude synthetic mentions. **Personal mentions** requires
+Followed threads exclude synthetic mentions. **Unread personal mentions**
+shares the default group with unread DMs but can be moved independently.
+It requires
 both a server-confirmed recipient and an exact Markdown @username in an
 observed post. Following records the latest such timestamp per conversation
 or thread, scoped to the account. Synthetic rows use their own post.

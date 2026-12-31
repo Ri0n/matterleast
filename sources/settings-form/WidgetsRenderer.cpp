@@ -30,6 +30,7 @@
 #include <QLineEdit>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QToolButton>
 #include <QToolTip>
 #include <QTabWidget>
 #include <QStringList>
@@ -254,35 +255,45 @@ static QWidget* renderFields(Form& form, const QVariantList& fields, QWidget* pa
             auto* line = new QHBoxLayout;
             line->addWidget(help);
             line->addStretch();
-            auto* divider = new QPushButton(panel);
-            divider->setObjectName(QStringLiteral("toggleRankedDivider"));
-            line->addWidget(divider);
+            const auto tool = [&](const QString& name, const QString& text, const QString& hint) {
+                auto* button = new QToolButton(panel);
+                button->setObjectName(name);
+                button->setToolButtonStyle(Qt::ToolButtonTextOnly);
+                button->setAutoRaise(true);
+                button->setText(text);
+                button->setToolTip(hint);
+                line->addWidget(button);
+                return button;
+            };
+            auto* split = tool(QStringLiteral("splitRankedGroup"),
+                QCoreApplication::translate("SettingsForm", "New group"),
+                QCoreApplication::translate("SettingsForm", "Move to new group"));
+            auto* divider = tool(QStringLiteral("toggleRankedDivider"), {}, {});
+            auto* reset = tool(QStringLiteral("resetRankedOrder"),
+                QCoreApplication::translate("SettingsForm", "Reset"),
+                QCoreApplication::translate("SettingsForm", "Restore default groups and dividers"));
             rows->addLayout(line, index++, 0, 1, 2);
             auto* list = new RankedList(form, ranked, panel);
             list->setAccessibleName(section);
             list->setAccessibleDescription(instructions);
             rows->addWidget(list, index++, 0, 1, 2);
-            auto* buttons = new QHBoxLayout;
-            auto* split = new QPushButton(QCoreApplication::translate("SettingsForm", "Move to new group"), panel);
-            split->setObjectName(QStringLiteral("splitRankedGroup"));
-            auto* reset = new QPushButton(QCoreApplication::translate("SettingsForm", "Restore defaults"), panel);
-            reset->setObjectName(QStringLiteral("resetRankedOrder"));
-            buttons->addWidget(split);
-            buttons->addStretch();
-            buttons->addWidget(reset);
-            rows->addLayout(buttons, index++, 0, 1, 2);
             const auto updateActions = [list, split, divider] {
-                divider->setText(list->isDivider()
+                const bool remove = list->isDivider();
+                divider->setText(remove
+                    ? QCoreApplication::translate("SettingsForm", "− Divider")
+                    : QCoreApplication::translate("SettingsForm", "+ Divider"));
+                divider->setToolTip(remove
                     ? QCoreApplication::translate("SettingsForm", "Remove divider")
                     : QCoreApplication::translate("SettingsForm", "Add divider"));
+                divider->setAccessibleName(divider->toolTip());
                 divider->setEnabled(list->dividerGap() >= 0);
                 auto* selected = list->currentItem();
                 split->setEnabled(selected && selected->parent() && selected->parent()->childCount() > 1);
             };
             QObject::connect(list, &QTreeWidget::currentItemChanged, split, updateActions);
-            QObject::connect(divider, &QPushButton::clicked, list, &RankedList::toggleDivider);
-            QObject::connect(split, &QPushButton::clicked, list, &RankedList::separate);
-            QObject::connect(reset, &QPushButton::clicked, list, &RankedList::resetRanks);
+            QObject::connect(divider, &QToolButton::clicked, list, &RankedList::toggleDivider);
+            QObject::connect(split, &QToolButton::clicked, list, &RankedList::separate);
+            QObject::connect(reset, &QToolButton::clicked, list, &RankedList::resetRanks);
             updateActions();
             continue;
         }

@@ -120,8 +120,8 @@
         <translation>Упоминания</translation>
     </message>
     <message>
-        <source>Personal mentions</source>
-        <translation>Личные упоминания</translation>
+        <source>Unread personal mentions</source>
+        <translation>Непрочитанные личные упоминания</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="325"/>
@@ -12166,8 +12166,24 @@ Failed to change plugin state.</source>
         <translation>В отдельную группу</translation>
     </message>
     <message>
-        <source>Restore defaults</source>
-        <translation>По умолчанию</translation>
+        <source>New group</source>
+        <translation>В новую группу</translation>
+    </message>
+    <message>
+        <source>+ Divider</source>
+        <translation>+ Разделитель</translation>
+    </message>
+    <message>
+        <source>− Divider</source>
+        <translation>− Разделитель</translation>
+    </message>
+    <message>
+        <source>Reset</source>
+        <translation>Сбросить</translation>
+    </message>
+    <message>
+        <source>Restore default groups and dividers</source>
+        <translation>Восстановить группы и разделители по умолчанию</translation>
     </message>
 </context>
 <context>

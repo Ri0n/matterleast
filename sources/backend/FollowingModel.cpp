@@ -730,7 +730,7 @@ bool FollowingModel::noteIncomingForResume(Entry& entry, const BackendPost& post
 
 bool FollowingModel::hasPersonalMention(const Entry& entry) const
 {
-    if (!entry.mentioned && entry.unreadMentions <= 0) return false;
+    if (!entry.requiresAttention() || (!entry.mentioned && entry.unreadMentions <= 0)) return false;
     if (entry.synthetic) return entry.personalRootMention;
     const auto at = personalMentionTimes_.value(manualUnreadKey(entry.channelId, entry.threadId));
     return at && at > (entry.isThread() ? entry.lastViewedAt : conversations_.channelLastViewedTime(entry.channelId));

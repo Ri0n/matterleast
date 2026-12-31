@@ -8499,6 +8499,11 @@ private slots:
         const auto* entry = following.findEntry(channel->id, first->id);
         QVERIFY(entry && entry->synthetic && entry->requiresAttention());
         QVERIFY(following.hasPersonalMention(*entry));
+        auto readMention = *entry;
+        readMention.unreadMentions = 0;
+        readMention.unread = false;
+        readMention.unreadReplies = 0;
+        QVERIFY(!following.hasPersonalMention(readMention));
         const auto* broadcast = following.findEntry(channel->id, second->id);
         QVERIFY(broadcast && !following.hasPersonalMention(*broadcast));
         QCOMPARE(counts.last().at(0).toUInt(), 2u);

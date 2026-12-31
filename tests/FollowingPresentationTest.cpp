@@ -262,8 +262,8 @@ private slots:
         };
         for (size_t i = 0; i < order.size(); ++i) {
             const auto key = category(i, 10);
-            QCOMPARE(key.priority, i < 5 ? 4 : i == 5 ? 3 : i == 6 ? 2 : 1);
-            QCOMPARE(key.showFirst, i < 7);
+            QCOMPARE(key.priority, (i < 5 || i == 12) ? 4 : i == 5 ? 3 : i == 6 ? 2 : 1);
+            QCOMPARE(key.showFirst, i < 7 || i == 12);
         }
         const auto thread = unreadSortKey(order, {false, false, true}, 50, "a", 42);
         const auto mutedMention = category(5, 100);

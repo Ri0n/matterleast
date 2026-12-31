@@ -390,7 +390,7 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
         QT_TRANSLATE_NOOP("ApplicationSettings", "Followed threads"),
         QT_TRANSLATE_NOOP("ApplicationSettings", "Mentions"),
         QT_TRANSLATE_NOOP("ApplicationSettings", "Urgent mentions"),
-        QT_TRANSLATE_NOOP("ApplicationSettings", "Personal mentions"),
+        QT_TRANSLATE_NOOP("ApplicationSettings", "Unread personal mentions"),
     };
     static_assert(std::size(categories) == std::size(ActivitySettings));
     const QStringList headings {

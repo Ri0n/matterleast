@@ -62,6 +62,9 @@ private slots:
             saved.insert(rule.priority, rule.priorityDefault == 4 ? 99 : rule.priorityDefault);
         }
         saved[ActivitySettings[7].priority] = 99;
+        // Keep an explicitly saved personal-mention group even after its default changes.
+        saved[ActivitySettings[12].enabled] = false;
+        saved[ActivitySettings[12].priority] = 1;
         int writes = 0;
         SettingsForm::Form session(form->fields(), [&](const QVariantMap& field) {
             return saved.value(field.value("key").toString(), field.value("default"));
@@ -92,9 +95,14 @@ private slots:
         scroll.show();
         QCoreApplication::processEvents();
         auto* list = tabs->widget(1)->findChild<QTreeWidget*>("rankedList");
-        auto* split = page->findChild<QPushButton*>("splitRankedGroup");
-        auto* reset = page->findChild<QPushButton*>("resetRankedOrder");
-        QVERIFY(list && list->isVisible() && split && reset);
+        auto* split = page->findChild<QToolButton*>("splitRankedGroup");
+        auto* reset = page->findChild<QToolButton*>("resetRankedOrder");
+        auto* divider = page->findChild<QToolButton*>("toggleRankedDivider");
+        QVERIFY(list && list->isVisible() && split && reset && divider);
+        QCOMPARE(split->y(), divider->y());
+        QCOMPARE(reset->y(), divider->y());
+        QVERIFY(reset->geometry().bottom() < list->y());
+        QCOMPARE(scroll.horizontalScrollBar()->maximum(), 0);
         QCOMPARE(list->frameShape(), QFrame::NoFrame);
         QVERIFY(!tabs->widget(1)->findChild<QGroupBox*>());
         QCOMPARE(scroll.verticalScrollBar()->maximum(), 0);
@@ -105,6 +113,8 @@ private slots:
         QCOMPARE(list->topLevelItemCount(), 6);
         QCOMPARE(list->topLevelItem(0)->childCount(), 5);
         QCOMPARE(list->topLevelItem(3)->childCount(), 0);
+        QCOMPARE(list->topLevelItem(5)->childCount(), 5);
+        QCOMPARE(list->topLevelItem(5)->child(4)->text(0), QStringLiteral("Unread personal mentions"));
         QCOMPARE(session.values(), original);
         QVERIFY(session.apply());
         QCOMPARE(writes, 0);
@@ -128,9 +138,9 @@ private slots:
             movePointer(finish);
             QTest::mouseRelease(viewport, Qt::LeftButton, {}, finish);
         };
-        auto* group = list->topLevelItem(0);
+        auto* draggedGroup = list->topLevelItem(0);
         auto* neighbour = list->topLevelItem(1);
-        const auto start = list->visualItemRect(group).center();
+        const auto start = list->visualItemRect(draggedGroup).center();
         const auto originalRect = list->visualItemRect(neighbour);
         const int height = list->visualItemRect(neighbour->child(0)).bottom() - originalRect.top() + 1;
         const auto finish = start + QPoint(0, height);
@@ -174,8 +184,6 @@ private slots:
         QVERIFY(session.discard());
         QCOMPARE(writes, 0);
         QCOMPARE(session.values(), original);
-        auto* divider = page->findChild<QPushButton*>("toggleRankedDivider");
-        QVERIFY(divider);
         const auto checkLines = [&](int mask) {
             auto expected = original;
             expected.insert(ACTIVITY_DIVIDERS, mask);
@@ -215,6 +223,8 @@ private slots:
         reset->click();
         QCOMPARE(compact->isChecked(), !edited.value(ACTIVITY_COMPACT).toBool());
         QCOMPARE(list->topLevelItemCount(), 5);
+        QCOMPARE(list->topLevelItem(0)->childCount(), 6);
+        QCOMPARE(list->topLevelItem(0)->child(5)->text(0), QStringLiteral("Unread personal mentions"));
         QSet<QString> keys;
         for (int i = 0; i < list->topLevelItemCount(); ++i) {
             auto* group = list->topLevelItem(i);

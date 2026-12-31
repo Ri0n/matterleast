@@ -120,8 +120,8 @@
         <translation>Mentions</translation>
     </message>
     <message>
-        <source>Personal mentions</source>
-        <translation>Personal mentions</translation>
+        <source>Unread personal mentions</source>
+        <translation>Unread personal mentions</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="325"/>
@@ -11825,8 +11825,24 @@ Failed to change plugin state.</source>
         <translation>Move to new group</translation>
     </message>
     <message>
-        <source>Restore defaults</source>
-        <translation>Restore defaults</translation>
+        <source>New group</source>
+        <translation>New group</translation>
+    </message>
+    <message>
+        <source>+ Divider</source>
+        <translation>+ Divider</translation>
+    </message>
+    <message>
+        <source>− Divider</source>
+        <translation>− Divider</translation>
+    </message>
+    <message>
+        <source>Reset</source>
+        <translation>Reset</translation>
+    </message>
+    <message>
+        <source>Restore default groups and dividers</source>
+        <translation>Restore default groups and dividers</translation>
     </message>
 </context>
 <context>
