@@ -15,8 +15,7 @@
 
 namespace SettingsForm {
 
-// A single empty block represents the draggable boundary between checked and
-// unchecked ranks. Within a block all keys tie, so descriptor order is stable.
+// Empty blocks are visual dividers. Tied categories keep their descriptor order.
 class RankedList final : public QTreeWidget
 {
     // Draw grips using the current palette, including selected and inactive rows.
@@ -26,7 +25,8 @@ class RankedList final : public QTreeWidget
         QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override
         {
             auto size = QStyledItemDelegate::sizeHint(option, index);
-            size.setHeight(option.fontMetrics.height() + 4);
+            const int height = option.fontMetrics.height();
+            size.setHeight(index.parent().isValid() ? height + 4 : qMax(14, height));
             return size;
         }
 
@@ -37,23 +37,35 @@ class RankedList final : public QTreeWidget
             const bool selected = option.state.testFlag(QStyle::State_Selected);
             const auto& colors = option.palette;
             const int grip = option.fontMetrics.height();
-            if (heading || selected)
+            const bool divider = heading && !index.data(Qt::UserRole).isValid();
+            if (selected || (heading && !divider))
                 painter->fillRect(option.rect, selected ? colors.highlight() : colors.alternateBase());
             const auto row = QStyle::visualRect(option.direction, option.rect,
                 option.rect.adjusted(heading ? 0 : grip, 0, 0, 0));
-            style.rect = QStyle::visualRect(option.direction, row, row.adjusted(grip, 0, 0, 0));
-            QStyledItemDelegate::paint(painter, style, index);
+            if (!heading) {
+                style.rect = QStyle::visualRect(option.direction, row, row.adjusted(grip, 0, 0, 0));
+                QStyledItemDelegate::paint(painter, style, index);
+            }
             painter->save();
             const auto center = QStyle::alignedRect(option.direction, Qt::AlignLeading | Qt::AlignVCenter,
                                                     QSize(grip, grip), row).center();
             auto color = selected ? colors.highlightedText().color() : colors.text().color();
             color.setAlphaF(0.45f);
-            const int dot = qMax(1, grip / 9);
-            for (int x : {-1, 1})
-                for (int y : {-2, 0, 2})
-                    painter->fillRect(center.x() + x * dot, center.y() + y * dot, dot, dot, color);
-            if (heading && !index.data(Qt::UserRole).isValid())
-                painter->fillRect(option.rect.left(), option.rect.top(), option.rect.width(), 2, colors.highlight());
+            if (!heading || divider) {
+                const int dot = qMax(1, grip / 9);
+                for (int x : {-1, 1})
+                    for (int y : {-2, 0, 2})
+                        painter->fillRect(center.x() + x * dot, center.y() + y * dot, dot, dot, color);
+            }
+            if (divider) {
+                const auto line = QStyle::visualRect(option.direction, row, row.adjusted(grip + 4, 0, -4, 0));
+                painter->fillRect(line.left(), center.y(), line.width(), 2,
+                                  selected ? colors.highlightedText() : colors.highlight());
+            } else if (heading) {
+                const int width = grip * 2;
+                for (int offset : {-2, 2})
+                    painter->fillRect(row.center().x() - width / 2, center.y() + offset, width, 1, color);
+            }
             painter->restore();
         }
     };
@@ -63,6 +75,8 @@ class RankedList final : public QTreeWidget
     QHash<QString, QVariantMap> fields;
     QVariantMap defaults;
     Blocks blocks;
+    QString dividerKey;
+    int restoreDivider = -1;
     QFrame* marker;
     QTimer edgeScroll;
     QPoint press, pointer;
@@ -81,43 +95,39 @@ class RankedList final : public QTreeWidget
             sorted.insert(positions.value(it.key()).toMap().value("position").toInt(), it.key());
 
         Blocks next;
-        bool first = true;
+        const int mask = positions.value(sorted.first()).toMap().value("dividerMask", -1).toInt();
         int previousRank = 0;
+        int groups = 0;
         for (const auto& key : sorted) {
             const auto row = positions.value(key).toMap();
-            if (first && !row.value("checked").toBool()) {
+            const bool legacyBoundary = row.value("separator").toBool();
+            if (!groups || legacyBoundary || previousRank != row.value("rank").toInt()) {
+                if (groups && (mask < 0 ? legacyBoundary : (mask & (1 << (groups - 1))) != 0))
+                    next.append(QStringList{});
                 next.append(QStringList{});
-                first = false;
+                ++groups;
             }
-            if (next.isEmpty() || next.last().isEmpty() || previousRank != row.value("rank").toInt())
-                next.append(QStringList{});
             next.last().append(key);
             previousRank = row.value("rank").toInt();
         }
-        if (first) next.append(QStringList{});
         if (blocks == next) return;
 
         const auto key = keyOf(currentItem());
         const bool child = currentItem() && currentItem()->parent();
         const int scroll = verticalScrollBar()->value();
-        const bool divider = currentItem() && key.isEmpty();
         QTreeWidgetItem* restore = nullptr;
         cancelDrag();
-        blocks = next;
         clear();
-        int letter = 0;
+        blocks = next;
         for (const auto& keys : blocks) {
             auto* header = new QTreeWidgetItem(this);
-            auto bold = font();
-            bold.setBold(true);
-            header->setFont(0, bold);
             if (keys.isEmpty()) {
-                header->setText(0, QCoreApplication::translate("SettingsForm", "↑ Show these groups first"));
+                header->setText(0, QCoreApplication::translate("SettingsForm", "Divider"));
                 header->setToolTip(0, header->text(0));
-                if (divider) restore = header;
                 continue;
             }
-            header->setText(0, QCoreApplication::translate("SettingsForm", "Group %1").arg(QChar('A' + letter++)));
+            header->setText(0, QCoreApplication::translate("SettingsForm", "Move group"));
+            header->setToolTip(0, header->text(0));
             header->setData(0, Qt::UserRole, keys.first());
             for (const auto& id : keys) {
                 auto* row = new QTreeWidgetItem(header);
@@ -128,6 +138,7 @@ class RankedList final : public QTreeWidget
             }
             header->setExpanded(true);
         }
+        if (restoreDivider >= 0) restore = topLevelItem(restoreDivider);
         if (restore) setCurrentItem(restore);
         verticalScrollBar()->setValue(scroll);
     }
@@ -140,30 +151,43 @@ class RankedList final : public QTreeWidget
         }
     }
 
-    // Keep existing numeric slots wherever possible. Only make room when a
-    // new neighbour would collide, including at either end of the range.
-    void save(const Blocks& next)
+    // Lines occupy gaps, never ranks. Dropping the last category out of a
+    // section can expose adjacent lines or an outer edge; omit those gaps.
+    void save(const Blocks& next, int focus = -1)
     {
+        Blocks groups = next;
+        groups.removeAll(QStringList{});
+        Blocks old = blocks;
+        old.removeAll(QStringList{});
+        int mask = 0;
+        int count = 0;
+        for (const auto& block : next) {
+            if (!block.isEmpty()) ++count;
+            else if (count && count < groups.size()) mask |= 1 << (count - 1);
+        }
+        QVariantMap changes{{dividerKey, mask}};
+        if (groups == old) {
+            restoreDivider = focus;
+            stage(changes);
+            restoreDivider = -1;
+            return;
+        }
         const auto values = form.values();
-        QVariantMap changes;
-        const int divider = next.indexOf(QStringList{});
-        const bool reuseSlots = next.size() == blocks.size() && divider == blocks.indexOf(QStringList{});
-        for (int start : {0, divider + 1}) {
-            int end = start == 0 ? divider : int(next.size());
-            if (start == end) continue;
-            const auto descriptor = fields[next[start].first()];
-            int lower = descriptor.value("minimum").toInt();
-            const int maximum = descriptor.value("maximum").toInt();
-            for (int i = end - 1; i >= start; --i) {
-                const auto& slot = reuseSlots ? blocks[i] : next[i];
-                const int rank = qBound(lower, values.value(slot.first()).toInt(), maximum - (i - start));
-                for (const auto& id : next[i]) {
-                    const auto check = fields[id].value("checkKey").toString();
-                    if (values.value(id).toInt() != rank) changes.insert(id, rank);
-                    if (values.value(check).toBool() != (i < divider)) changes.insert(check, i < divider);
-                }
-                lower = rank + 1;
+        const auto checkKey = [&](const QString& id) { return fields.value(id).value("checkKey").toString(); };
+        // The old checked/unchecked halves form one ordered range. Reuse
+        // sparse slots on reorder, including equal numbers in opposite halves.
+        const int maximum = fields.value(groups.first().first()).value("maximum").toInt();
+        int lower = 1;
+        for (int i = int(groups.size()) - 1; i >= 0; --i) {
+            const auto& slot = groups.size() == old.size() ? old[i] : groups[i];
+            const auto& id = slot.first();
+            const int saved = values.value(id).toInt() + (values.value(checkKey(id)).toBool() ? maximum : 0);
+            const int rank = qBound(lower, saved, 2 * maximum - i);
+            for (const auto& key : groups[i]) {
+                changes.insert(key, (rank - 1) % maximum + 1);
+                changes.insert(checkKey(key), rank > maximum);
             }
+            lower = rank + 1;
         }
         stage(changes);
     }
@@ -196,7 +220,14 @@ class RankedList final : public QTreeWidget
             }
             next.insert(target, moved);
         }
-        if (next != blocks) save(next);
+        if (next == blocks) return;
+        if (blocks[from].isEmpty()) {
+            if (target == 0 || target + 1 >= next.size()
+                || next[target - 1].isEmpty() || next[target + 1].isEmpty()) return;
+            save(next, target);
+        } else {
+            save(next);
+        }
     }
 
     struct Target { int index; bool gap; };
@@ -278,6 +309,10 @@ class RankedList final : public QTreeWidget
 
     void keyPressEvent(QKeyEvent* event) override
     {
+        if (event->key() == Qt::Key_Delete && isDivider()) {
+            toggleDivider();
+            return;
+        }
         if (armed && event->key() == Qt::Key_Escape) {
             cancelDrag();
             event->accept();
@@ -331,7 +366,8 @@ public:
         marker->setForegroundRole(QPalette::Highlight);
         marker->setLineWidth(2);
         marker->hide();
-        QSet<QString> checks;
+        dividerKey = rows.first().toMap().value("dividerKey").toString();
+        QSet<QString> checks{dividerKey};
         for (const auto& entry : rows) {
             const auto field = entry.toMap();
             const auto key = field.value("key").toString();
@@ -346,6 +382,29 @@ public:
         }
         connect(&form, &Form::pairedRowsChanged, this, &RankedList::sync);
         sync();
+    }
+
+    bool isDivider() const { return currentItem() && keyOf(currentItem()).isEmpty(); }
+
+    int dividerGap() const
+    {
+        if (isDivider()) return blockOf(currentItem());
+        const int start = currentItem() ? blockOf(currentItem()) + 1 : 1;
+        for (int i = start; i < blocks.size(); ++i)
+            if (!blocks[i].isEmpty() && !blocks[i - 1].isEmpty()) return i;
+        for (int i = start - 1; i > 0; --i)
+            if (!blocks[i].isEmpty() && !blocks[i - 1].isEmpty()) return i;
+        return -1;
+    }
+
+    void toggleDivider()
+    {
+        const int gap = dividerGap();
+        if (gap < 0) return;
+        auto next = blocks;
+        if (isDivider()) next.removeAt(gap);
+        else next.insert(gap, QStringList{});
+        save(next, gap);
     }
 
     void separate()

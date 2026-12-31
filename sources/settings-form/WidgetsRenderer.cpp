@@ -244,13 +244,20 @@ static QWidget* renderFields(Form& form, const QVariantList& fields, QWidget* pa
             }
             expands = true;
             const auto instructions = QCoreApplication::translate("SettingsForm",
-                "Drag groups to change their order. Drop a category on a group to join it, "
-                "or between groups to separate it. Items in the same group are sorted by time.")
+                "Drag the handle to move a group. Drop a category inside a group or between groups. "
+                "The first matching group wins. Newest items appear first within a group. "
+                "Dividers only draw lines in Activity.")
                 + QLatin1Char('\n') + QCoreApplication::translate("SettingsForm",
                     "Alt+Up and Alt+Down move the selected group, divider or category.");
             auto* help = plainLabel({}, panel);
             configureHelp(help, section, instructions, true);
-            rows->addWidget(help, index++, 0, 1, 2, Qt::AlignLeft);
+            auto* line = new QHBoxLayout;
+            line->addWidget(help);
+            line->addStretch();
+            auto* divider = new QPushButton(panel);
+            divider->setObjectName(QStringLiteral("toggleRankedDivider"));
+            line->addWidget(divider);
+            rows->addLayout(line, index++, 0, 1, 2);
             auto* list = new RankedList(form, ranked, panel);
             list->setAccessibleName(section);
             list->setAccessibleDescription(instructions);
@@ -264,14 +271,19 @@ static QWidget* renderFields(Form& form, const QVariantList& fields, QWidget* pa
             buttons->addStretch();
             buttons->addWidget(reset);
             rows->addLayout(buttons, index++, 0, 1, 2);
-            const auto updateSplit = [list, split] {
+            const auto updateActions = [list, split, divider] {
+                divider->setText(list->isDivider()
+                    ? QCoreApplication::translate("SettingsForm", "Remove divider")
+                    : QCoreApplication::translate("SettingsForm", "Add divider"));
+                divider->setEnabled(list->dividerGap() >= 0);
                 auto* selected = list->currentItem();
                 split->setEnabled(selected && selected->parent() && selected->parent()->childCount() > 1);
             };
-            QObject::connect(list, &QTreeWidget::currentItemChanged, split, updateSplit);
+            QObject::connect(list, &QTreeWidget::currentItemChanged, split, updateActions);
+            QObject::connect(divider, &QPushButton::clicked, list, &RankedList::toggleDivider);
             QObject::connect(split, &QPushButton::clicked, list, &RankedList::separate);
             QObject::connect(reset, &QPushButton::clicked, list, &RankedList::resetRanks);
-            updateSplit();
+            updateActions();
             continue;
         }
         if (type == QLatin1String("choice") && presentation == QLatin1String("dependentChecks")) {

@@ -375,6 +375,8 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
     } else {
         section("sidebar", QT_TRANSLATE_NOOP("ApplicationSettings", "Sidebar"), QT_TRANSLATE_NOOP("ApplicationSettings", "Activity"));
     }
+    static_assert(std::size(ActivitySettings) < 31);
+    integer(ACTIVITY_DIVIDERS, "", -1, -1, (1 << (std::size(ActivitySettings) - 1)) - 1, "", {{"hidden", true}});
     const char* categories[] = {
         QT_TRANSLATE_NOOP("ApplicationSettings", "Unread direct messages"),
         QT_TRANSLATE_NOOP("ApplicationSettings", "Unread group messages"),
@@ -388,6 +390,7 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
         QT_TRANSLATE_NOOP("ApplicationSettings", "Followed threads"),
         QT_TRANSLATE_NOOP("ApplicationSettings", "Mentions"),
         QT_TRANSLATE_NOOP("ApplicationSettings", "Urgent mentions"),
+        QT_TRANSLATE_NOOP("ApplicationSettings", "Personal mentions"),
     };
     static_assert(std::size(categories) == std::size(ActivitySettings));
     const QStringList headings {
@@ -399,7 +402,8 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
         const auto& setting = ActivitySettings[i];
         add(setting.enabled, categories[i], "boolean", setting.enabledDefault, {{"hidden", true}});
         integer(setting.priority, categories[i], setting.priorityDefault, 1, 99, "",
-                {{"checkKey", setting.enabled}, {"presentation", "pairedCheck"}, {"headings", headings}});
+                {{"checkKey", setting.enabled}, {"presentation", "pairedCheck"}, {"headings", headings},
+                 {"dividerKey", ACTIVITY_DIVIDERS}});
     }
     if (features.desktop) {
         section("navigation", QT_TRANSLATE_NOOP("ApplicationSettings", "Navigation"),

@@ -282,7 +282,24 @@ private slots:
         matches[0] = matches[7] = true;
         const auto direct = unreadSortKey(order, matches, 10, "a");
         QVERIFY(direct.showFirst);
-        QCOMPARE(direct.priority, 90);
+        QCOMPARE(direct.priority, 4); // Entire highest matching group wins.
+        order[12] = {5, true};
+        matches[12] = true;
+        assignActivitySections(order, -1);
+        const auto personal = unreadSortKey(order, matches, 10, "a");
+        QCOMPARE(personal.priority, 5);
+        QCOMPARE(personal.section, 0);
+        QCOMPARE(category(7, 10).section, 1);
+        assignActivitySections(order, 5); // After groups 1 and 3.
+        QCOMPARE(category(12, 10).section, 0);
+        QCOMPARE(category(0, 10).section, 1);
+        QCOMPARE(category(5, 10).section, 1);
+        QCOMPARE(category(6, 10).section, 2);
+        QCOMPARE(category(7, 10).section, 2);
+        assignActivitySections(order, 0);
+        QCOMPARE(category(7, 10).section, 0);
+        QVERIFY(unreadSortBefore(category(12, 10), category(7, 100)));
+        QCOMPARE(unreadSortKey(order, matches, 10, "a").priority, personal.priority);
         const auto chronological = unreadSortKey({}, {true, true}, 50, "a", 42);
         QCOMPARE(chronological.priority, 1);
         QCOMPARE(chronological.activityAt, 50u);

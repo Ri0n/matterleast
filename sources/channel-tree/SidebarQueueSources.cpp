@@ -53,6 +53,8 @@ SidebarQueueSources::SidebarQueueSources(QObject* parent, SidebarTreeModel& mode
 {
     sources_.bindUserData(model_);
     auto* options = MLOptions::instance();
+    connect(options->optionObject<int>(ACTIVITY_DIVIDERS, -1),
+            &MLOptionObject::changed, this, [this] { changed_(); });
     for (const auto& setting : ActivitySettings) {
         connect(options->optionObject<bool>(setting.enabled, setting.enabledDefault),
                 &MLOptionObject::changed, this, [this] { changed_(); });
@@ -247,6 +249,7 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
                 options->value<bool>(setting.enabled, setting.enabledDefault)
             };
         }
+        assignActivitySections(order, options->value<int>(ACTIVITY_DIVIDERS, -1));
     }
     const auto sortKey = [&](Account& owner, const Candidate& candidate, bool following) {
         const auto& entry = candidate.entry;
@@ -266,7 +269,8 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
             unreadFollowing && direct, unreadFollowing && group, unreadFollowing && thread,
             postMention && !entry.muted, manual, postMention && entry.muted, !following && unread,
             direct, group, thread, mentioned,
-            (mentioned && entry.urgent) || (channel && owner.conversations().hasUrgentMention(entry.channelId))
+            (mentioned && entry.urgent) || (channel && owner.conversations().hasUrgentMention(entry.channelId)),
+            mentioned && owner.following().hasPersonalMention(entry)
         };
         return unreadSortKey(order, matches, entry.lastReplyAt, candidate.key,
                              unreadFollowing && entry.isThread() ? entry.attentionSince : 0);
@@ -490,7 +494,7 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
             continue;
         const bool unread = candidate.entry.requiresAttention();
         result.rows.push_back({std::move(candidate.accountId), std::move(candidate.entry), unread,
-                               candidate.sort.showFirst});
+                               candidate.sort.section});
     }
     return result;
 }
@@ -575,20 +579,19 @@ void SidebarQueueSources::reconcile(const Projection& projection)
 {
     QSet<QString> desired;
     const Row* previous = nullptr;
-    const Row* boundary = nullptr;
+    QHash<const Row*, QString> boundaries;
     for (const auto& row : projection.rows) {
         auto* owner = account(row.accountId);
         if (!owner || (!row.entry.isThread() && !owner->storage()->getChannelById(row.entry.channelId)))
             continue;
         desired.insert(row.key());
-        if (previous && !projection.attentionMode && previous->prioritized && !row.prioritized)
-            boundary = &row;
+        if (previous && !projection.attentionMode && previous->section != row.section) {
+            const auto key = QStringLiteral("queue:divider:%1").arg(row.section);
+            boundaries.insert(&row, key);
+            desired.insert(key);
+        }
         previous = &row;
     }
-
-    const QString dividerKey = QStringLiteral("queue:read-divider");
-    if (boundary)
-        desired.insert(dividerKey);
 
     SidebarQueueRows rows(model_, desired);
     int position = 0;
@@ -603,8 +606,9 @@ void SidebarQueueSources::reconcile(const Projection& projection)
         if (channel)
             sources_.observeChannel(row.accountId, *channel);
 
-        if (&row == boundary) {
-            rows.place(dividerKey, position++, [](SidebarTreeNode& item) {
+        const auto boundary = boundaries.constFind(&row);
+        if (boundary != boundaries.cend()) {
+            rows.place(boundary.value(), position++, [](SidebarTreeNode& item) {
                 item.setData(SidebarItem::QueueDividerRole, true);
                 item.setFlags(Qt::NoItemFlags);
             });

@@ -52,7 +52,9 @@ by descending integer value, retaining descriptor order for ties. Call
 Keeping the descriptors in place preserves each editor and its focus.
 
 Widgets presents a dedicated paired section as a single ranked list. All
-integer fields in the section must share a range with room for at least one
-rank per field. A block is a run of equal checked state and rank in
+rank fields share a range starting at 1 with room for one rank per field.
+Their `dividerKey` names a hidden integer, default -1 for the old checked
+boundary. Nonnegative values mark gaps after groups starting at bit 0
+(up to 30 categories). The value 0 explicitly removes every line. A block is a run of equal checked state and rank in
 `pairedRows`. One drag stages all affected fields through `setValues` and
 sorts once. Reopening a list never normalizes gaps in the saved ranks.

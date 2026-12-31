@@ -8478,6 +8478,7 @@ private slots:
             {"name", "general"}, {"display_name", "General"}});
         QVERIFY(channel);
         auto& following = account.following();
+        following.setPersonalMentionDetector(containsPersonalMention);
         AttentionList attention;
         attention.setAccounts({{account.id(), &account}});
         qRegisterMetaType<uint32_t>("uint32_t");
@@ -8485,7 +8486,7 @@ private slots:
         const auto addMention = [&](int number) {
             QJsonObject data = post(number);
             data.insert("user_id", "peer");
-            data.insert("message", "@channel test mention");
+            data.insert("message", number == 101 ? "@tester test mention" : "@channel test mention");
             data.insert("_mmqt_current_user_mentioned", true);
             auto* body = channel->addPost(data);
             if (body)
@@ -8497,6 +8498,9 @@ private slots:
         QVERIFY(first && second);
         const auto* entry = following.findEntry(channel->id, first->id);
         QVERIFY(entry && entry->synthetic && entry->requiresAttention());
+        QVERIFY(following.hasPersonalMention(*entry));
+        const auto* broadcast = following.findEntry(channel->id, second->id);
+        QVERIFY(broadcast && !following.hasPersonalMention(*broadcast));
         QCOMPARE(counts.last().at(0).toUInt(), 2u);
         const auto rowFor = [&](const QString& id) -> SidebarTreeNode* {
             for (int i = 0; i < attention.topLevelItemCount(); ++i) {
@@ -8572,8 +8576,8 @@ private slots:
             QCOMPARE(mixed.count, 2u);
             QCOMPARE(mixed.rows.size(), 2);
             QVERIFY(mixed.rows.first().entry.isThread());
-            QCOMPARE(mixed.rows.first().prioritized, priority);
-            QCOMPARE(mixed.rows.last().prioritized, priority);
+            QCOMPARE(mixed.rows.first().section, int(!priority));
+            QCOMPARE(mixed.rows.last().section, int(!priority));
             const auto filtered = projection.projectUnread({false, true, false}, {}, nullptr);
             QCOMPARE(filtered.count, 1u);
             QCOMPARE(filtered.rows.size(), 1);
@@ -8606,9 +8610,9 @@ private slots:
             urgent->setValue(true);
             const auto urgentRows = projection.projectUnread({false, false, true}, {}, nullptr);
             QCOMPARE(urgentRows.count, mixed.count);
-            QVERIFY(urgentRows.rows.first().prioritized);
+            QCOMPARE(urgentRows.rows.first().section, 0);
             QVERIFY(!urgentRows.rows.first().entry.isThread());
-            QVERIFY(!urgentRows.rows.last().prioritized);
+            QCOMPARE(urgentRows.rows.last().section, 1);
             urgent->setValue(false);
         }
     }
@@ -8720,6 +8724,16 @@ private slots:
         }
         QCOMPARE(queueModel.index(0, 0).data(SidebarItem::AccountIdRole).toString(), QStringLiteral("b"));
         QCOMPARE(queueModel.index(0, 0).data(SidebarItem::ThreadIdRole).toString(), QStringLiteral("same-thread"));
+        // Missing sections produce just one line between visible neighbours.
+        unreadProjection.rows[1].section = 2;
+        unreadProjection.rows[2].section = unreadProjection.rows[3].section = 4;
+        projection.reconcile(unreadProjection);
+        QCOMPARE(queueModel.rowCount(), 6);
+        QVERIFY(queueModel.index(1, 0).data(SidebarItem::QueueDividerRole).toBool());
+        QVERIFY(queueModel.index(3, 0).data(SidebarItem::QueueDividerRole).toBool());
+        for (auto& row : unreadProjection.rows) row.section = 0;
+        projection.reconcile(unreadProjection);
+        QCOMPARE(queueModel.rowCount(), 4);
         const auto attentionProjection = projection.projectAttention({}, nullptr);
         QCOMPARE(attentionProjection.count, 2u);
         projection.reconcile(attentionProjection);

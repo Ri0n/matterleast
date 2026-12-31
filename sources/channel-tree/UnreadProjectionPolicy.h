@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include "Settings.h"
 #include <optional>
 #include <cstdint>
 
@@ -43,12 +45,33 @@ inline bool includeChannelInUnread(bool isPublicOrPrivate, bool tracked,
     return filters.channels && isPublicOrPrivate;
 }
 
-// Same order as ActivitySettings. Group membership and rank are independent.
+// The legacy flag is the high part of the group rank, independent of visual lines.
 struct ActivityRule {
     int priority = 1;
     bool showFirst = false;
+    int section = 0;
+    int rank() const { return (showFirst ? 100 : 0) + priority; }
 };
-using ActivityOrder = std::array<ActivityRule, 12>;
+using ActivityOrder = std::array<ActivityRule, std::size(ActivitySettings)>;
+
+// Resolve boundaries once per projection, including groups with no visible rows.
+inline void assignActivitySections(ActivityOrder& order, int mask)
+{
+    std::array<ActivityRule*, std::tuple_size<ActivityOrder>::value> sorted {};
+    for (size_t i = 0; i < order.size(); ++i)
+        sorted[i] = &order[i];
+    std::sort(sorted.begin(), sorted.end(), [](const auto* a, const auto* b) { return a->rank() > b->rank(); });
+    int group = 0;
+    int section = 0;
+    for (size_t i = 0; i < sorted.size(); ++i) {
+        if (i && sorted[i]->rank() != sorted[i - 1]->rank()) {
+            if (mask >= 0 && (mask & (1 << group))) ++section;
+            ++group;
+        }
+        sorted[i]->section = mask < 0 ? int(!sorted[i]->showFirst) : section;
+    }
+}
+
 using ActivityMatches = std::array<bool, std::tuple_size<ActivityOrder>::value>;
 
 struct UnreadSortKey {
@@ -56,6 +79,7 @@ struct UnreadSortKey {
     std::uint64_t activityAt = 0;
     QString identity;
     bool showFirst = false;
+    int section = 0;
 };
 
 inline UnreadSortKey unreadSortKey(const ActivityOrder& order, const ActivityMatches& matches,
@@ -63,11 +87,18 @@ inline UnreadSortKey unreadSortKey(const ActivityOrder& order, const ActivityMat
                                    std::uint64_t attentionSince = 0)
 {
     UnreadSortKey key {1, activityAt, identity};
+    const ActivityRule* best = nullptr;
     for (size_t i = 0; i < order.size(); ++i) {
-        if (!matches[i])
-            continue;
-        key.priority = qMax(key.priority, order[i].priority);
-        key.showFirst |= order[i].showFirst;
+        if (matches[i] && (!best || order[i].rank() > best->rank()))
+            best = &order[i];
+    }
+    if (best) {
+        key.priority = best->priority;
+        key.showFirst = best->showFirst;
+        key.section = best->section;
+    } else {
+        for (const auto& rule : order)
+            key.section = qMax(key.section, rule.section);
     }
     if (key.showFirst && attentionSince)
         key.activityAt = attentionSince;

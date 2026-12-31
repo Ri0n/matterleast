@@ -120,6 +120,10 @@
         <translation>Mentions</translation>
     </message>
     <message>
+        <source>Personal mentions</source>
+        <translation>Personal mentions</translation>
+    </message>
+    <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="325"/>
         <source>Urgent mentions</source>
         <translation>Urgent mentions</translation>
@@ -11793,16 +11797,24 @@ Failed to change plugin state.</source>
 <context>
     <name>SettingsForm</name>
     <message>
-        <source>Group %1</source>
-        <translation>Group %1</translation>
+        <source>Move group</source>
+        <translation>Move group</translation>
     </message>
     <message>
-        <source>↑ Show these groups first</source>
-        <translation>↑ Show these groups first</translation>
+        <source>Divider</source>
+        <translation>Divider</translation>
     </message>
     <message>
-        <source>Drag groups to change their order. Drop a category on a group to join it, or between groups to separate it. Items in the same group are sorted by time.</source>
-        <translation>Drag groups to change their order. Drop a category on a group to join it, or between groups to separate it. Items in the same group are sorted by time.</translation>
+        <source>Add divider</source>
+        <translation>Add divider</translation>
+    </message>
+    <message>
+        <source>Remove divider</source>
+        <translation>Remove divider</translation>
+    </message>
+    <message>
+        <source>Drag the handle to move a group. Drop a category inside a group or between groups. The first matching group wins. Newest items appear first within a group. Dividers only draw lines in Activity.</source>
+        <translation>Drag the handle to move a group. Drop a category inside a group or between groups. The first matching group wins. Newest items appear first within a group. Dividers only draw lines in Activity.</translation>
     </message>
     <message>
         <source>Alt+Up and Alt+Down move the selected group, divider or category.</source>

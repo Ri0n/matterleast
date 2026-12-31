@@ -120,6 +120,10 @@
         <translation>Упоминания</translation>
     </message>
     <message>
+        <source>Personal mentions</source>
+        <translation>Личные упоминания</translation>
+    </message>
+    <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="325"/>
         <source>Urgent mentions</source>
         <translation>Срочные упоминания</translation>
@@ -12134,16 +12138,24 @@ Failed to change plugin state.</source>
 <context>
     <name>SettingsForm</name>
     <message>
-        <source>Group %1</source>
-        <translation>Группа %1</translation>
+        <source>Move group</source>
+        <translation>Переместить группу</translation>
     </message>
     <message>
-        <source>↑ Show these groups first</source>
-        <translation>↑ Сначала показывать группы выше</translation>
+        <source>Divider</source>
+        <translation>Разделитель</translation>
     </message>
     <message>
-        <source>Drag groups to change their order. Drop a category on a group to join it, or between groups to separate it. Items in the same group are sorted by time.</source>
-        <translation>Перетаскивайте группы, чтобы менять их порядок. Категорию можно перенести в другую группу или между группами, чтобы создать новую. Внутри группы сначала идут новые сообщения.</translation>
+        <source>Add divider</source>
+        <translation>Добавить разделитель</translation>
+    </message>
+    <message>
+        <source>Remove divider</source>
+        <translation>Убрать разделитель</translation>
+    </message>
+    <message>
+        <source>Drag the handle to move a group. Drop a category inside a group or between groups. The first matching group wins. Newest items appear first within a group. Dividers only draw lines in Activity.</source>
+        <translation>Тяните за ручку, чтобы переместить группу. Категорию можно перенести в группу или между группами. Если подходит несколько групп, выбирается верхняя. Внутри группы сначала идут новые сообщения. Разделители добавляют линии в «Активности» и не влияют на порядок.</translation>
     </message>
     <message>
         <source>Alt+Up and Alt+Down move the selected group, divider or category.</source>

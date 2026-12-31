@@ -201,20 +201,21 @@ void Form::sortPairedRows()
     };
     QVariantMap positions;
     QVector<Row> rows;
+    QVariantMap previous;
     const auto finishGroup = [&] {
+        const auto mask = values_.value(previous.value("dividerKey").toString(), -1);
         std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
             return a.checked != b.checked ? a.checked : a.priority > b.priority;
         });
         for (int i = 0; i < rows.size(); ++i) {
             const auto& row = rows.at(i);
             positions.insert(row.key, QVariantMap {
-                {"position", i}, {"offset", i - row.original}, {"rank", row.priority}, {"checked", row.checked},
+                {"dividerMask", mask}, {"position", i}, {"offset", i - row.original}, {"rank", row.priority}, {"checked", row.checked},
                 {"separator", i > 0 && rows.at(i - 1).checked && !row.checked}
             });
         }
         rows.clear();
     };
-    QVariantMap previous;
     for (const auto& entry : fields_) {
         const auto descriptor = entry.toMap();
         if (descriptor.value("hidden").toBool())

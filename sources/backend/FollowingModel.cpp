@@ -280,6 +280,7 @@ void FollowingModel::clear()
     if (backend_)
         detachBackend(*backend_);
     manualUnreadMarkers_.clear();
+    personalMentionTimes_.clear();
     manualAttentionKeys_.clear();
     entries_.clear();
     rebuildThreadIndex();
@@ -478,7 +479,7 @@ void FollowingModel::seedCachedMentions()
         }
         for (const auto& handle : channel->posts) {
             const BackendPost& post = *handle;
-            noteSyntheticMention(*channel, post);
+            noteMention(*channel, post);
         }
     }
 }
@@ -708,7 +709,7 @@ bool FollowingModel::noteIncomingPost(BackendChannel& channel,
         }
     }
 
-    return noteSyntheticMention(channel, post) || updated;
+    return noteMention(channel, post) || updated;
 }
 
 bool FollowingModel::noteIncomingForResume(Entry& entry, const BackendPost& post)
@@ -727,25 +728,34 @@ bool FollowingModel::noteIncomingForResume(Entry& entry, const BackendPost& post
     return true;
 }
 
-bool FollowingModel::noteSyntheticMention(BackendChannel& channel,
-                                           const BackendPost& post)
+bool FollowingModel::hasPersonalMention(const Entry& entry) const
 {
-    if (!backend_ || !post.currentUserMentioned || post.isOwnPost()
-        || !post.root_id.isEmpty()) {
+    if (!entry.mentioned && entry.unreadMentions <= 0) return false;
+    if (entry.synthetic) return entry.personalRootMention;
+    const auto at = personalMentionTimes_.value(manualUnreadKey(entry.channelId, entry.threadId));
+    return at && at > (entry.isThread() ? entry.lastViewedAt : conversations_.channelLastViewedTime(entry.channelId));
+}
+
+bool FollowingModel::noteMention(BackendChannel& channel, const BackendPost& post)
+{
+    if (!backend_ || !post.currentUserMentioned || post.isOwnPost() || post.isDeleted)
         return false;
-    }
-    if (channel.type == BackendChannel::directChannel
-        || channel.type == BackendChannel::groupChannel) {
-        return false;
+    // A channel checkpoint cannot acknowledge a reply in a collapsed thread.
+    if (post.root_id.isEmpty()) {
+        const auto viewedAt = conversations_.channelLastViewedTime(channel.id);
+        if (viewedAt && post.create_at <= viewedAt) return false;
     }
 
-    // A cached/late posted event for a post already behind the server read
-    // cursor must not resurrect an Attention entry after reconnect.
-    const uint64_t viewedAt =
-        conversations_.channelLastViewedTime(channel.id);
-    if (viewedAt != 0 && post.create_at <= viewedAt) {
-        return false;
+    // Only classify recipient-confirmed bodies at ingestion, never while sorting.
+    const bool personal = personalMention_ && storage_.loginUser
+        && personalMention_(post.message, storage_.loginUser->username);
+    if (personal) {
+        auto& at = personalMentionTimes_[manualUnreadKey(channel.id, post.root_id)];
+        at = std::max(at, post.create_at);
     }
+    if (!post.root_id.isEmpty() || channel.type == BackendChannel::directChannel
+        || channel.type == BackendChannel::groupChannel)
+        return personal;
 
     Entry* existing = findThreadMutable(post.id);
     if (existing && !existing->synthetic) {
@@ -770,6 +780,7 @@ bool FollowingModel::noteSyntheticMention(BackendChannel& channel,
     existing->lastReplyAt = post.create_at;
     existing->unreadMentions = 1;
     existing->mentioned = true;
+    existing->personalRootMention = personal;
     existing->urgent = post.priority == QLatin1String("urgent");
     existing->muted = conversations_.isChannelMuted(channel);
     noteAttentionTransition(*existing, wasAttention);
@@ -800,6 +811,8 @@ void FollowingModel::channelViewed(const QString& channelId, quint64 viewedAt)
 {
     // A delayed explicit acknowledgement must leave newer markers intact.
     const auto key = manualUnreadKey(channelId, {});
+    if (personalMentionTimes_.value(key) <= viewedAt)
+        personalMentionTimes_.remove(key);
     const auto marker = manualUnreadMarkers_.constFind(key);
     if (marker == manualUnreadMarkers_.cend() || marker->createAt <= viewedAt) {
         manualUnreadMarkers_.remove(key);
@@ -1005,6 +1018,9 @@ QSet<QString> FollowingModel::applyThreadSnapshot(
             : false;
 
         const QString manualKey = manualUnreadKey(entry.channelId, entry.threadId);
+        const auto mention = personalMentionTimes_.find(manualKey);
+        if (mention != personalMentionTimes_.end() && mention.value() <= entry.lastViewedAt)
+            personalMentionTimes_.erase(mention);
         const bool manualAttention = manualAttentionKeys_.contains(manualKey);
         const auto manualIt = manualUnreadMarkers_.constFind(manualKey);
         if (manualAttention) {
@@ -1398,6 +1414,8 @@ void FollowingModel::markThreadRead(const QString& teamId,
         // small clock skew resurrect a tail that was already visibly consumed.
         entry->readAcknowledgementAt = explicitRead ? entry->lastReplyAt
             : (entry->readThroughCreateAt != 0 ? entry->readThroughCreateAt : entry->lastReplyAt);
+        if (personalMentionTimes_.value(manualKey) <= entry->readAcknowledgementAt)
+            personalMentionTimes_.remove(manualKey);
         emit changed(entry->channelId);
     }
 
