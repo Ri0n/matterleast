@@ -5,6 +5,8 @@ No network access required; runnable with:
 """
 import json
 import re
+import shutil
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -117,37 +119,56 @@ class DependencyLockContract(unittest.TestCase):
         self.assertIn("matterleast-crypto", tests)
         self.assertNotIn("matterleast-stage-qca-runtime", cmake)
 
-    def test_system_qca_builds_do_not_require_openssl_headers(self):
+    @unittest.skipUnless(shutil.which("bash"), "bash is required")
+    def test_desktop_deb_dependencies(self):
+        # Exercise the real branches without running a package manager or CMake.
+        probe = r"""
+            PATH=/nonexistent
+            sudo() { "$@"; }
+            apt-get() { printf '%s\n' "$@"; }
+            qmake6() { echo 6.8.2; }
+            cmake() { printf '%s\n' "$@"; }
+            source "$0"
+        """
+        script = ROOT / ".github/scripts/configure-deb.sh"
+        for target in ("ubuntu-22.04", "ubuntu-24.04", "ubuntu-26.04", "ubuntu-26.10", "debian-13"):
+            for mode in ("ci", "package"):
+                if mode == "ci" and target in ("ubuntu-26.04", "ubuntu-26.10"):
+                    continue
+                with self.subTest(target=target, mode=mode):
+                    args = subprocess.check_output(["bash", "-c", probe, str(script), target, mode],
+                                                   text=True).splitlines()
+                    bundled = target == "debian-13" and mode == "ci"
+                    qt = 5 if target == "ubuntu-22.04" else 6
+                    self.assertIn(f"-DQT_6={'ON' if qt == 6 else 'OFF'}", args)
+                    self.assertIn("openssl", args)
+                    self.assertEqual("libssl-dev" in args, bundled)
+                    self.assertEqual("-DMATTERLEAST_BUNDLED_QCA=ON" in args, bundled)
+                    provider = "libqca-qt5-2-plugins" if qt == 5 else "libqca-qt6-plugins"
+                    self.assertEqual(provider in args, not bundled)
+                    self.assertIn(f"qtkeychain-qt{qt}-dev", args)
+                    self.assertIn("-DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON", args)
+                    self.assertEqual("-DMATTERLEAST_ENABLE_AI=ON" in args, mode == "ci" and target.startswith("ubuntu-"))
+                    self.assertEqual("-DMATTERLEAST_BUILD_AD_OPENLDAP=ON" in args,
+                                     mode == "package" or target != "ubuntu-24.04")
+                    calls = mode == "package" and qt == 6
+                    self.assertEqual("-DMATTERLEAST_BUILD_CALLS_GSTREAMER=ON" in args, calls)
+                    self.assertEqual("libgstreamer-plugins-bad1.0-dev" in args, calls)
+
+    def test_other_linux_qca_providers(self):
         ci = (ROOT / ".github/workflows/build.yaml").read_text(encoding="utf-8")
         packages = (ROOT / ".github/workflows/packages.yml").read_text(encoding="utf-8")
-
-        # Only the bundled QCA provider and signed Ed25519 plugin verification
-        # compile against OpenSSL headers. System QCA2/3 loads its prebuilt
-        # crypto provider dynamically.
-        for job, following in (("ubuntu-2404", "ubuntu-2204"),
-                               ("ubuntu-2204", "windows")):
-            section = ci.split(f"  {job}:", 1)[1].split(f"  {following}:", 1)[0]
-            self.assertNotIn("libssl-dev", section, job)
-            self.assertIn("libqca-", section, job)
-
-        ubuntu = packages.split("  debian:", 1)[1].split("  ubuntu_tui:", 1)[0]
-        debian = packages.split("  debian13:", 1)[1].split("  appimage:", 1)[0]
-        debian_desktop = debian.split("- name: Package Debian 13 terminal client", 1)[0]
-        fedora = packages.split("  fedora:", 1)[1].split("  windows:", 1)[0]
-        self.assertNotIn("libssl-dev", ubuntu)
-        self.assertNotIn("libssl-dev", debian_desktop)
+        appimage, fedora = packages.split("  appimage:", 1)[1].split("  fedora:", 1)
         self.assertNotIn("openssl-devel", fedora)
         self.assertIn("qca-qt6-ossl", fedora)
-        self.assertIn("libqca-qt6-plugins", debian_desktop)
-        appimage = packages.split("  appimage:", 1)[1].split("  fedora:", 1)[0]
         self.assertIn("libssl-dev", appimage)
-        signing = ci.split("  signed-plugins:", 1)[1]
-        self.assertIn("libssl-dev openssl", signing)
+        self.assertIn("libssl-dev openssl", ci.split("  signed-plugins:", 1)[1])
 
     def test_ci_and_release_use_locked_qca(self):
         for path in (
             ROOT / ".github/workflows/build.yaml",
             ROOT / ".github/workflows/packages.yml",
+            ROOT / ".github/workflows/desktop.yml",
         ):
             with self.subTest(workflow=path.name):
                 workflow = path.read_text(encoding="utf-8")
@@ -170,36 +191,27 @@ class DependencyLockContract(unittest.TestCase):
         self.assertIn('", libqt6keychain1"', cmake)
         self.assertIn('", libqt5keychain1"', cmake)
         self.assertIn('", qtkeychain-qt6"', cmake)
-        for package in ("qtkeychain-qt5-dev", "qtkeychain-qt6-dev",
-                        "qtkeychain-qt6-devel"):
-            self.assertIn(package, packages)
-        linux_packages = packages.split("  windows:\n", 1)[0]
-        package_jobs = dict(re.findall(r"^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)", linux_packages, re.M | re.S))
-        for name, section in (("debian", package_jobs["debian"]),
-                              ("debian13", package_jobs["debian13"]),
-                              ("appimage", package_jobs["appimage"]),
-                              ("fedora", package_jobs["fedora"])):
-            with self.subTest(job=name):
-                self.assertIn("-DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON", section)
-        self.assertIn('dpkg-deb --contents "$deb"', packages)
+        desktop = (ROOT / ".github/workflows/desktop.yml").read_text(encoding="utf-8")
+        self.assertIn('bash .github/scripts/configure-deb.sh "$TARGET" "$MODE"', desktop)
+        self.assertIn('dpkg-deb --contents "$deb"', desktop)
+        self.assertIn("qtkeychain-qt6-devel", packages)
         self.assertIn('rpm -qpl "$rpm_file"', packages)
         self.assertIn('find AppDir -iname', packages)
-        # Check each consumer independently. Another job cannot mask a missing flag.
-        jobs = dict(re.findall(r"^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)", ci, re.M | re.S))
-        for name in ("debian13", "ubuntu-2404", "ubuntu-2204", "headless-models"):
-            with self.subTest(job=name):
-                self.assertIn("-DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON", jobs[name])
-        self.assertIn("-DMATTERLEAST_USE_KEYCHAIN=ON", jobs["headless-models"])
+        appimage, fedora = packages.split("  appimage:", 1)[1].split("  fedora:", 1)
+        headless, terminal = ci.split("  headless-models:", 1)[1].split("  terminal:", 1)
+        self.assertIn("-DMATTERLEAST_USE_KEYCHAIN=ON", headless)
+        for job in (appimage, fedora, headless):
+            self.assertIn("-DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON", job)
 
         # The TUI always builds bundled QCA, even alongside a system-QCA desktop.
         tui = (ROOT / ".github/scripts/tui.sh").read_text(encoding="utf-8")
         for flag in ("libssl-dev", "qtkeychain-qt6-dev", "-DMATTERLEAST_BUNDLED_QCA=ON",
                      "-DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON", "-DMATTERLEAST_BUILD_TUI=ON"):
             self.assertIn(flag, tui)
-        self.assertIn("install_tui_dependencies ", jobs["terminal"])
-        self.assertIn("configure_tui ", jobs["terminal"])
-        for job in (jobs["debian13"], package_jobs["debian13"], package_jobs["ubuntu_tui"]):
-            self.assertIn("build_tui_deb ", job)
+        self.assertIn("install_tui_dependencies ", terminal)
+        self.assertIn("configure_tui ", terminal)
+        self.assertIn("build_tui_deb ", desktop)
+        self.assertIn("build_tui_deb ", packages.split("  ubuntu_tui:", 1)[1])
 
 
 if __name__ == "__main__":

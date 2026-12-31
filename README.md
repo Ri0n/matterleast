@@ -145,7 +145,7 @@ For desktop-wide activity detection on Linux, keep `libxss-dev` (native X11) and
 
 Enable multimedia with `-DBUILD_MULTIMEDIA=ON`. For the optional Linux Calls module, see its [build and packaging instructions](plugins/calls-gstreamer/README.md). It requires GStreamer 1.24 or newer and is not part of the default build.
 
-For distribution-specific dependencies and packaging options, refer to [packages.yml](.github/workflows/packages.yml).
+See [configure-deb.sh](.github/scripts/configure-deb.sh) for Debian and Ubuntu dependencies, [desktop.yml](.github/workflows/desktop.yml) for shared desktop builds and [packages.yml](.github/workflows/packages.yml) for the distribution targets.
 
 ## Build instructions
 
