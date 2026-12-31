@@ -1,0 +1,149 @@
+name: F-Droid repository
+
+on:
+  workflow_call:
+    inputs:
+      release_tag:
+        type: string
+        required: true
+    secrets:
+      CLOUDFLARE_ACCOUNT_ID:
+        required: true
+      CLOUDFLARE_API_TOKEN:
+        required: true
+      FDROID_KEYSTORE_BASE64:
+        required: true
+      FDROID_KEYSTORE_PASSWORD:
+        required: true
+      FDROID_KEY_PASSWORD:
+        required: true
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/fdroid.yml'
+      - 'packaging/fdroid/**'
+      - 'resources/msix/StoreLogo.png'
+  pull_request:
+    paths:
+      - '.github/workflows/fdroid.yml'
+      - 'packaging/fdroid/**'
+      - 'resources/msix/StoreLogo.png'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('fdroid-{0}', github.ref) || 'matterleast-fdroid' }}
+  cancel-in-progress: false
+
+jobs:
+  repository:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Test Worker and install publication tools
+        run: |
+          node --test packaging/fdroid/worker.test.mjs
+          python -m pip install fdroidserver==2.4.6
+          npm install --prefix "$RUNNER_TEMP/fdroid-wrangler" --no-save --no-audit --no-fund wrangler@4.177.0
+
+      - name: Download latest stable signed APK
+        id: apk
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease \
+            --jq 'select(.isDraft == false and .isPrerelease == false) | .tagName')
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+$ ]]
+          if [[ -n "$EXPECTED_TAG" && "$EXPECTED_TAG" != "$tag" ]]; then
+            echo "::error::The requested release is not the current stable GitHub release. Retry this workflow for the current release."
+            exit 1
+          fi
+          name="matterleast-${tag#v}-android-arm64.apk"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir "$RUNNER_TEMP/fdroid"
+          echo "path=$RUNNER_TEMP/fdroid/$name" >> "$GITHUB_OUTPUT"
+
+      - name: Test index generation with a disposable signing key
+        if: github.event_name == 'pull_request'
+        env:
+          APK: ${{ steps.apk.outputs.path }}
+          FDROID_KEYSTORE_PASSWORD: synthetic-store
+          FDROID_KEY_PASSWORD: synthetic-key
+        run: |
+          set -euo pipefail
+          keytool -genkeypair -keystore "$RUNNER_TEMP/fdroid-test.jks" -storetype JKS \
+            -alias fdroid -keyalg RSA -keysize 4096 -validity 30 -dname CN=Test \
+            -storepass:env FDROID_KEYSTORE_PASSWORD -keypass:env FDROID_KEY_PASSWORD
+          export FDROID_KEYSTORE_BASE64="$(base64 -w0 "$RUNNER_TEMP/fdroid-test.jks")"
+          python packaging/fdroid/prepare-index.py "$APK" https://repo.example.invalid/fdroid/repo packaging/fdroid/public
+          "$RUNNER_TEMP/fdroid-wrangler/node_modules/.bin/wrangler" deploy --dry-run --config packaging/fdroid/wrangler.toml
+
+      - name: Resolve repository URL
+        if: github.event_name != 'pull_request'
+        id: url
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          subdomain=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" |
+            jq -er '.result.subdomain | strings | select(test("^[a-z0-9-]+$"))')
+          echo "repo=https://matterleast.$subdomain.workers.dev/fdroid/repo" >> "$GITHUB_OUTPUT"
+
+      - name: Build and verify signed index
+        if: github.event_name != 'pull_request'
+        id: index
+        env:
+          APK: ${{ steps.apk.outputs.path }}
+          REPO_URL: ${{ steps.url.outputs.repo }}
+          FDROID_KEYSTORE_BASE64: ${{ secrets.FDROID_KEYSTORE_BASE64 }}
+          FDROID_KEYSTORE_PASSWORD: ${{ secrets.FDROID_KEYSTORE_PASSWORD }}
+          FDROID_KEY_PASSWORD: ${{ secrets.FDROID_KEY_PASSWORD }}
+        run: python packaging/fdroid/prepare-index.py "$APK" "$REPO_URL" packaging/fdroid/public
+
+      - name: Deploy metadata and Worker
+        if: github.event_name != 'pull_request'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: '"$RUNNER_TEMP/fdroid-wrangler/node_modules/.bin/wrangler" deploy --config packaging/fdroid/wrangler.toml'
+
+      - name: Verify live signed metadata and APK byte range
+        if: github.event_name != 'pull_request'
+        env:
+          APK: ${{ steps.apk.outputs.path }}
+          REPO_URL: ${{ steps.url.outputs.repo }}
+          FINGERPRINT: ${{ steps.index.outputs.fingerprint }}
+        run: |
+          set -euo pipefail
+          for file in entry.jar index-v2.json; do
+            for attempt in {1..5}; do
+              if curl -fsS "$REPO_URL/$file" -o "$RUNNER_TEMP/$file" &&
+                 cmp "packaging/fdroid/public/fdroid/repo/$file" "$RUNNER_TEMP/$file"; then
+                break
+              fi
+              [[ "$attempt" -lt 5 ]] || exit 1
+              sleep 5
+            done
+          done
+          curl -fsS --range 0-1023 --max-filesize 1024 --dump-header "$RUNNER_TEMP/headers" \
+            "$REPO_URL/$(basename "$APK")" -o "$RUNNER_TEMP/range"
+          grep -Fxi "content-range: bytes 0-1023/$(stat -c %s "$APK")" <(tr -d '\r' < "$RUNNER_TEMP/headers")
+          cmp "$RUNNER_TEMP/range" <(head -c 1024 "$APK")
+          printf '### F-Droid\n\n[Add the repository](%s?fingerprint=%s)\n\n[QR code and fingerprint](%s/)\n' \
+            "$REPO_URL" "$FINGERPRINT" "$REPO_URL" >> "$GITHUB_STEP_SUMMARY"
