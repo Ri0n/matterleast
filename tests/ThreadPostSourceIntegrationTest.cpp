@@ -192,6 +192,42 @@ class ThreadPostSourceIntegrationTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void lateRootRestoresResidentReplies_data()
+    {
+        QTest::addColumn<bool>("partialRoot");
+        QTest::newRow("missing-root") << false;
+        QTest::newRow("missing-summary") << true;
+    }
+
+    void lateRootRestoresResidentReplies()
+    {
+        QFETCH(bool, partialRoot);
+        SingleAccountTestSession fixture(QStringLiteral("late-root"));
+        auto& [manager, account, session, backend] = fixture;
+        BackendChannel channel(backend.getStorage(), QJsonObject{{"id", "channel"}, {"type", "O"}});
+        account.posts().detachBackend(backend);
+        if (partialRoot) {
+            auto root = post(0);
+            root.remove("reply_count");
+            root.remove("last_reply_at");
+            channel.addPost(root);
+        }
+        ThreadPostSource source(account.posts(), channel, id(0));
+        QCoreApplication::processEvents();
+        QCOMPARE(source.itemCount(), 1);
+        // Another request supplies the replies and root after bootstrap.
+        auto root = post(0);
+        root.insert("reply_count", 2);
+        root.insert("last_reply_at", timestamp(2));
+        channel.mergePostContext({id(2), id(1), id(0)},
+                                 {{id(0), root}, {id(1), post(1)}, {id(2), post(2)}});
+        QCOMPARE(source.itemCount(), 3);
+        QVERIFY(source.isAvailable(0));
+        QTRY_VERIFY(source.isAvailable(1) && source.isAvailable(2));
+        QCOMPARE(source.postAt(1)->id, id(1));
+        QCOMPARE(source.postAt(2)->id, id(2));
+    }
+
     void reconnectRefreshesThreadTailWithoutReopening()
     {
         ThreadServer server;

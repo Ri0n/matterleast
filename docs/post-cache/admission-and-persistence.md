@@ -104,8 +104,11 @@ has a stable local UUID and a verified server and Mattermost user ID. Child tabl
 integer `accounts.id` so secondary indexes stay compact.
 
 Schema 7 adds a unique, nullable `local_id` to the existing database. A verified server and user
-pair can claim its matching legacy row once. The integer key stays unchanged, preserving encrypted
-payloads without scanning post history. A conflicting UUID or remote identity yields a cache miss.
+pair can claim its matching legacy row once. When adding the UUID column, the worker drops the
+disposable post bodies and channel, activity and thread windows in the same SQLite transaction.
+The first online visit refills history on demand. Account keys, channel usage and encrypted
+attachment metadata survive. Existing UUID databases keep their posts. A conflicting UUID or
+remote identity yields a cache miss.
 
 Post payloads remain Mattermost JSON rather than a duplicated normalized object schema. The payload
 is encoded with `QJsonDocument::Compact` and compressed before storage. Only fields required for
