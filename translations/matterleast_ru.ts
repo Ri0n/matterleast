@@ -309,7 +309,7 @@
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="311"/>
         <source>Show unread chats in collapsed categories</source>
-        <translation>Показывать непрочитанные чаты в свернутых категориях</translation>
+        <translation>Показывать непрочитанные в свёрнутых категориях</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="346"/>

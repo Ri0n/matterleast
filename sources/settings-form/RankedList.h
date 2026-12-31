@@ -25,7 +25,9 @@ class RankedList final : public QTreeWidget
         using QStyledItemDelegate::QStyledItemDelegate;
         QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override
         {
-            return QStyledItemDelegate::sizeHint(option, index) + QSize(0, option.fontMetrics.height() / 3);
+            auto size = QStyledItemDelegate::sizeHint(option, index);
+            size.setHeight(option.fontMetrics.height() + 4);
+            return size;
         }
 
         void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
@@ -37,11 +39,13 @@ class RankedList final : public QTreeWidget
             const int grip = option.fontMetrics.height();
             if (heading || selected)
                 painter->fillRect(option.rect, selected ? colors.highlight() : colors.alternateBase());
-            style.rect = QStyle::visualRect(option.direction, option.rect, option.rect.adjusted(grip, 0, 0, 0));
+            const auto row = QStyle::visualRect(option.direction, option.rect,
+                option.rect.adjusted(heading ? 0 : grip, 0, 0, 0));
+            style.rect = QStyle::visualRect(option.direction, row, row.adjusted(grip, 0, 0, 0));
             QStyledItemDelegate::paint(painter, style, index);
             painter->save();
             const auto center = QStyle::alignedRect(option.direction, Qt::AlignLeading | Qt::AlignVCenter,
-                                                    QSize(grip, grip), option.rect).center();
+                                                    QSize(grip, grip), row).center();
             auto color = selected ? colors.highlightedText().color() : colors.text().color();
             color.setAlphaF(0.45f);
             const int dot = qMax(1, grip / 9);
@@ -302,6 +306,8 @@ public:
         setItemDelegate(new Delegate(this));
         setHeaderHidden(true);
         setRootIsDecorated(false);
+        setIndentation(0);
+        setFrameShape(QFrame::NoFrame);
         setItemsExpandable(false);
         setExpandsOnDoubleClick(false);
         setSelectionMode(SingleSelection);
@@ -319,7 +325,7 @@ public:
             }
         });
         setVerticalScrollMode(ScrollPerPixel);
-        setMinimumHeight(fontMetrics().height() * 12);
+        setMinimumHeight(fontMetrics().height() * 5);
         marker->setAttribute(Qt::WA_TransparentForMouseEvents);
         marker->setBackgroundRole(QPalette::Highlight);
         marker->setForegroundRole(QPalette::Highlight);
@@ -340,13 +346,6 @@ public:
         }
         connect(&form, &Form::pairedRowsChanged, this, &RankedList::sync);
         sync();
-    }
-
-    QSize sizeHint() const override
-    {
-        auto size = QTreeWidget::sizeHint();
-        size.setHeight(17 * sizeHintForRow(0) + 2 * frameWidth());
-        return size;
     }
 
     void separate()

@@ -197,6 +197,7 @@ static QWidget* renderFields(Form& form, const QVariantList& fields, QWidget* pa
         if (type != QLatin1String("font") && type != QLatin1String("fontFamily"))
             nonFontGroups.insert(field.value("group").toString());
     }
+    bool expands = false;
     QGridLayout* rows = nullptr;
     QString group;
     int index = 0;
@@ -215,7 +216,8 @@ static QWidget* renderFields(Form& form, const QVariantList& fields, QWidget* pa
             QWidget* container;
             if (!group.isEmpty() && !description.isEmpty())
                 container = new HelpGroup(group, description, key, panel);
-            else if (!group.isEmpty() && groupCounts.value(group) > 1)
+            else if (!group.isEmpty() && groupCounts.value(group) > 1
+                     && descriptor.value("presentation") != QLatin1String("pairedCheck"))
                 container = new QGroupBox(group, panel);
             else
                 container = new QWidget(panel);
@@ -240,16 +242,18 @@ static QWidget* renderFields(Form& form, const QVariantList& fields, QWidget* pa
                 if (field.value("group") == section && field.value("presentation") == presentation)
                     ranked.append(field);
             }
-            auto* help = plainLabel(QCoreApplication::translate("SettingsForm",
+            expands = true;
+            const auto instructions = QCoreApplication::translate("SettingsForm",
                 "Drag groups to change their order. Drop a category on a group to join it, "
-                "or between groups to separate it. Items in the same group are sorted by time."), panel);
-            help->setWordWrap(true);
-            rows->addWidget(help, index++, 0, 1, 2);
+                "or between groups to separate it. Items in the same group are sorted by time.")
+                + QLatin1Char('\n') + QCoreApplication::translate("SettingsForm",
+                    "Alt+Up and Alt+Down move the selected group, divider or category.");
+            auto* help = plainLabel({}, panel);
+            configureHelp(help, section, instructions, true);
+            rows->addWidget(help, index++, 0, 1, 2, Qt::AlignLeft);
             auto* list = new RankedList(form, ranked, panel);
             list->setAccessibleName(section);
-            list->setAccessibleDescription(help->text());
-            list->setToolTip(QCoreApplication::translate("SettingsForm",
-                "Alt+Up and Alt+Down move the selected group, divider or category."));
+            list->setAccessibleDescription(instructions);
             rows->addWidget(list, index++, 0, 1, 2);
             auto* buttons = new QHBoxLayout;
             auto* split = new QPushButton(QCoreApplication::translate("SettingsForm", "Move to new group"), panel);
@@ -728,7 +732,7 @@ static QWidget* renderFields(Form& form, const QVariantList& fields, QWidget* pa
         QObject::connect(&form, &Form::valuesChanged, control, syncEnabled);
         syncEnabled();
     }
-    sections->addStretch(1);
+    if (!expands) sections->addStretch(1);
     panel->alignColumns();
     QObject::connect(&form, &Form::valuesChanged, panel, [panel] { panel->alignColumns(); });
     return panel;
