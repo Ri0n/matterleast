@@ -101,6 +101,7 @@ jobs:
       install_id: ${{ needs.identity.outputs.install_id }}
 
   desktop:
+    name: Desktop packages
     # Linux package checks run on PRs, where the publication identity is skipped.
     needs: identity
     if: ${{ !cancelled() && (needs.identity.result == 'success' || github.event_name == 'pull_request') }}
