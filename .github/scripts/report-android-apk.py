@@ -24,7 +24,9 @@ installer_markers = (
     "android/content/pm/PackageInstaller",
     "canRequestPackageInstalls",
     "android.settings.MANAGE_UNKNOWN_APP_SOURCES",
-    "AndroidUpdates",
+    # The shared, embedded QM catalogs contain Mattermost::AndroidUpdates
+    # even when its implementation is not linked. Check the C++ symbol instead.
+    "10Mattermost14AndroidUpdates",
 )
 for marker in installer_markers:
     if marker in manifest:

@@ -385,7 +385,12 @@ Manual runs accept a `version` override and `build_type=Debug` for an
 unoptimized APK. The `firebase_apk` option works with either type. Release and Debug retain the same
 package ID and persistent project certificate; fork PRs still do not receive
 signing secrets. APK output is labeled by build type and signed only after
-package inspection. Packages calls this same workflow in release mode with the
+package inspection. The audit rejects installer permission, receiver and code
+markers in the packaged manifest, DEX and native libraries, and contacts
+permissions in the manifest. Shared QM catalogs and Qt permission tables
+contain some feature names even when the corresponding capability is absent;
+check installer API references and mangled C++ symbols rather than translation
+context names. Packages calls this same workflow in release mode with the
 requested package version. It publishes a signed
 matterleast-VERSION-android-arm64.apk, checks the APK package ID, versionName,
 ABI, signature and alignment, and skips the unrelated optional Firebase smoke
