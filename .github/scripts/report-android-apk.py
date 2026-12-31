@@ -51,13 +51,15 @@ with zipfile.ZipFile(apk) as archive:
                         and entry.filename.endswith(".dex")):
                     with tempfile.TemporaryDirectory() as directory:
                         dex = pathlib.Path(archive.extract(entry, directory))
-                        code = subprocess.check_output([args.aapt.with_name("dexdump"), "-d", dex], text=True)
-                    methods = set(re.findall(r"Landroid/content/pm/(PackageInstaller(?:\$\w+)?);\.(\w+):", code))
+                        # DEX strings use modified UTF-8; inspect ASCII API references as bytes.
+                        code = subprocess.check_output([args.aapt.with_name("dexdump"), "-d", dex])
+                    methods = set(re.findall(rb"Landroid/content/pm/(PackageInstaller(?:\$[\w$]+)?);\.([\w<>]+):", code))
                     if methods and methods <= {
-                            ("PackageInstaller", "getAllSessions"),
-                            ("PackageInstaller$SessionInfo", "getAppPackageName")}:
+                            (b"PackageInstaller", b"getAllSessions"),
+                            (b"PackageInstaller$SessionInfo", b"getAppPackageName")}:
                         print(f"Firebase read-only install-session queries: {sorted(methods)}")
                         continue
+                    print(f"Unexpected Firebase install-session methods: {sorted(methods)}")
                 raise SystemExit(f"Unexpected APK installer marker in {entry.filename}: {marker}")
     print("No APK installer permission, receiver, installer code markers or contacts permissions.")
     native = [entry for entry in entries if entry.filename.startswith("lib/") and not entry.is_dir()]
