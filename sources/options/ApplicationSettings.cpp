@@ -351,18 +351,30 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
         DOWNLOAD_EXTERNAL_IMAGES_DEFAULT, {{"objectName", "directExternalImagePreviews"},
         {"description", QCoreApplication::translate("ApplicationSettings", "When the server image proxy is disabled, allow HTTPS image previews from external sites. Those sites can see your IP address.")}});
 
-    section("sidebar", QT_TRANSLATE_NOOP("ApplicationSettings", "Sidebar"), QT_TRANSLATE_NOOP("ApplicationSettings", "Categories"));
-    if (features.desktop) {
+    section("sidebar", QT_TRANSLATE_NOOP("ApplicationSettings", "Sidebar"), QT_TRANSLATE_NOOP("ApplicationSettings", "Categories"),
+        "general", QT_TRANSLATE_NOOP("ApplicationSettings", "General"));
+    if (features.desktop)
         add(SIDEBAR_COMPACT, QT_TRANSLATE_NOOP("ApplicationSettings", "Compact Channels"), "boolean", true);
-        add(ACTIVITY_COMPACT, QT_TRANSLATE_NOOP("ApplicationSettings", "Compact Activity"), "boolean", ACTIVITY_COMPACT_DEFAULT);
-    }
     add(SHOW_UNREAD_IN_COLLAPSED, QT_TRANSLATE_NOOP("ApplicationSettings", "Show unread chats in collapsed categories"), "boolean", false);
     if (features.desktop) {
-        section("sidebar", QT_TRANSLATE_NOOP("ApplicationSettings", "Sidebar"), QT_TRANSLATE_NOOP("ApplicationSettings", "Channels"));
+        section("sidebar", QT_TRANSLATE_NOOP("ApplicationSettings", "Sidebar"), QT_TRANSLATE_NOOP("ApplicationSettings", "Channels"),
+            "general", QT_TRANSLATE_NOOP("ApplicationSettings", "General"));
         integer(CHANNEL_TREE_DAYS, QT_TRANSLATE_NOOP("ApplicationSettings", "Thread history (days)"), 7, 0, 60, "",
             {{"description", QCoreApplication::translate("ApplicationSettings", "Hide threads older than this many days. Zero shows up to 60 days.")}});
+        section("sidebar", QT_TRANSLATE_NOOP("ApplicationSettings", "Sidebar"), QT_TRANSLATE_NOOP("ApplicationSettings", "Unread mode"),
+            "general", QT_TRANSLATE_NOOP("ApplicationSettings", "General"));
+        add(UNREAD_MODE_IGNORE_WHILE_FILTERING, QT_TRANSLATE_NOOP("ApplicationSettings", "Ignore while filtering"), "boolean",
+            UNREAD_MODE_IGNORE_WHILE_FILTERING_DEFAULT,
+            {{"description", QCoreApplication::translate("ApplicationSettings", "While text is entered in the channel filter, show matching read channels too. Clearing the text restores Unread mode.")}});
+
+        section("sidebar", QT_TRANSLATE_NOOP("ApplicationSettings", "Sidebar"), "",
+            "activity", QT_TRANSLATE_NOOP("ApplicationSettings", "Activity"));
+        add(ACTIVITY_COMPACT, QT_TRANSLATE_NOOP("ApplicationSettings", "Compact Activity"), "boolean", ACTIVITY_COMPACT_DEFAULT);
+        section("sidebar", QT_TRANSLATE_NOOP("ApplicationSettings", "Sidebar"), QT_TRANSLATE_NOOP("ApplicationSettings", "Categories"),
+            "activity", QT_TRANSLATE_NOOP("ApplicationSettings", "Activity"));
+    } else {
+        section("sidebar", QT_TRANSLATE_NOOP("ApplicationSettings", "Sidebar"), QT_TRANSLATE_NOOP("ApplicationSettings", "Activity"));
     }
-    section("sidebar", QT_TRANSLATE_NOOP("ApplicationSettings", "Sidebar"), QT_TRANSLATE_NOOP("ApplicationSettings", "Activity"));
     const char* categories[] = {
         QT_TRANSLATE_NOOP("ApplicationSettings", "Unread direct messages"),
         QT_TRANSLATE_NOOP("ApplicationSettings", "Unread group messages"),
@@ -388,12 +400,6 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
         add(setting.enabled, categories[i], "boolean", setting.enabledDefault, {{"hidden", true}});
         integer(setting.priority, categories[i], setting.priorityDefault, 1, 99, "",
                 {{"checkKey", setting.enabled}, {"presentation", "pairedCheck"}, {"headings", headings}});
-    }
-    if (features.desktop) {
-        section("sidebar", QT_TRANSLATE_NOOP("ApplicationSettings", "Sidebar"), QT_TRANSLATE_NOOP("ApplicationSettings", "Unread mode"));
-        add(UNREAD_MODE_IGNORE_WHILE_FILTERING, QT_TRANSLATE_NOOP("ApplicationSettings", "Ignore while filtering"), "boolean",
-            UNREAD_MODE_IGNORE_WHILE_FILTERING_DEFAULT,
-            {{"description", QCoreApplication::translate("ApplicationSettings", "While text is entered in the channel filter, show matching read channels too. Clearing the text restores Unread mode.")}});
     }
     if (features.desktop) {
         section("navigation", QT_TRANSLATE_NOOP("ApplicationSettings", "Navigation"),

@@ -72,10 +72,23 @@ private slots:
         });
         const auto original = session.values();
         std::unique_ptr<QWidget> page(SettingsForm::renderWidgets(session, QStringLiteral("sidebar")));
+        auto* tabs = qobject_cast<QTabWidget*>(page.get());
+        QVERIFY(tabs);
+        QCOMPARE(tabs->count(), 2);
+        QCOMPARE(tabs->currentIndex(), 0);
+        QCOMPARE(tabs->tabText(0), QStringLiteral("General"));
+        QCOMPARE(tabs->tabText(1), QStringLiteral("Activity"));
+        QVERIFY(tabs->widget(0)->findChild<QCheckBox*>(SIDEBAR_COMPACT));
+        QVERIFY(tabs->widget(0)->findChild<QCheckBox*>(SHOW_UNREAD_IN_COLLAPSED));
+        QVERIFY(tabs->widget(0)->findChild<QSpinBox*>(CHANNEL_TREE_DAYS));
+        QVERIFY(tabs->widget(0)->findChild<QCheckBox*>(UNREAD_MODE_IGNORE_WHILE_FILTERING));
+        auto* compact = tabs->widget(1)->findChild<QCheckBox*>(ACTIVITY_COMPACT);
+        QVERIFY(compact);
+        tabs->setCurrentIndex(1);
         page->resize(460, 800);
         page->show();
         QCoreApplication::processEvents();
-        auto* list = page->findChild<QTreeWidget*>("rankedList");
+        auto* list = tabs->widget(1)->findChild<QTreeWidget*>("rankedList");
         auto* split = page->findChild<QPushButton*>("splitRankedGroup");
         auto* reset = page->findChild<QPushButton*>("resetRankedOrder");
         QVERIFY(list && list->isVisible() && split && reset);
@@ -104,6 +117,10 @@ private slots:
         };
         drag(list->topLevelItem(0), list->topLevelItem(1));
         QCOMPARE(edits.size(), 1);
+        const auto reordered = session.values();
+        tabs->setCurrentIndex(0);
+        tabs->setCurrentIndex(1);
+        QCOMPARE(session.values(), reordered);
         QVERIFY(rank(5) > rank(0));
         QCOMPARE(rank(0), rank(4));
         QCOMPARE(rank(7), 99);
@@ -128,7 +145,9 @@ private slots:
         const auto edited = session.values();
         session.reload();
         QCOMPARE(session.values(), edited);
+        compact->click();
         reset->click();
+        QCOMPARE(compact->isChecked(), !edited.value(ACTIVITY_COMPACT).toBool());
         QCOMPARE(list->topLevelItemCount(), 5);
         QSet<QString> keys;
         for (int i = 0; i < list->topLevelItemCount(); ++i) {

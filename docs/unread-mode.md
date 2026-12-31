@@ -75,7 +75,9 @@ channels.
 | 2 | Yes | Unread channel-only rows, including eligible muted conversations |
 | 1 | No | Direct messages, group messages, followed threads, mentions and urgent mentions |
 
-On desktop the list groups categories with the same flag and rank. Drag a
+On desktop the General tab contains channel layout, thread history and unread
+filtering. The Activity tab contains Compact Activity and a list of categories
+grouped by flag and rank. Drag a
 group by its heading to reorder it, or drag the divider to change which
 groups appear first. Drop a category on a group to join it. Drop it between
 groups or use **Move to new group** to separate it. Empty groups disappear.
