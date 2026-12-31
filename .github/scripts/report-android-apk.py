@@ -32,9 +32,34 @@ installer_markers = (
 for marker in installer_markers:
     if marker in manifest:
         raise SystemExit(f"Unexpected APK installer marker in manifest: {marker}")
-for permission in ("android.permission.READ_CONTACTS", "android.permission.WRITE_CONTACTS"):
-    if permission in manifest:
-        raise SystemExit(f"Unexpected contacts permission in manifest: {permission}")
+permissions = set(re.findall(r"^uses-permission(?:-sdk-23)?: name='([^']+)'",
+                             subprocess.check_output([args.aapt, "dump", "permissions", apk], text=True),
+                             re.MULTILINE))
+if "android.permission.INTERNET" not in permissions:
+    raise SystemExit("Missing INTERNET permission or unreadable manifest permissions")
+print("Declared permissions:", ", ".join(sorted(permissions)))
+# FCM has additional transport permissions. The ordinary distribution must
+# not silently acquire additional permissions through Qt or Gradle updates.
+standard_permissions = {
+    "android.permission." + name for name in (
+        "ACCESS_NETWORK_STATE", "BLUETOOTH", "CAMERA", "INTERNET",
+        "MODIFY_AUDIO_SETTINGS", "POST_NOTIFICATIONS", "RECORD_AUDIO",
+        "MANAGE_OWN_CALLS", "WAKE_LOCK", "USE_FULL_SCREEN_INTENT",
+        "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MICROPHONE",
+        "FOREGROUND_SERVICE_MEDIA_PROJECTION")
+} | {"io.github.ri0n.matterleast.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"}
+forbidden_permissions = {
+    "android.permission." + name for name in (
+        "READ_CONTACTS", "WRITE_CONTACTS", "READ_EXTERNAL_STORAGE",
+        "WRITE_EXTERNAL_STORAGE", "MANAGE_EXTERNAL_STORAGE",
+        "READ_MEDIA_AUDIO", "READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO",
+        "READ_MEDIA_VISUAL_USER_SELECTED")
+}
+unexpected = permissions & forbidden_permissions
+if not args.firebase:
+    unexpected |= permissions - standard_permissions
+if unexpected:
+    raise SystemExit(f"Unexpected permissions in manifest: {sorted(unexpected)}")
 with zipfile.ZipFile(apk) as archive:
     entries = archive.infolist()
     for entry in entries:
@@ -61,7 +86,7 @@ with zipfile.ZipFile(apk) as archive:
                         continue
                     print(f"Unexpected Firebase install-session methods: {sorted(methods)}")
                 raise SystemExit(f"Unexpected APK installer marker in {entry.filename}: {marker}")
-    print("No APK installer permission, receiver, installer code markers or contacts permissions.")
+    print("APK permissions and installer-code audit passed.")
     native = [entry for entry in entries if entry.filename.startswith("lib/") and not entry.is_dir()]
     print(f"APK size: {apk.stat().st_size:,} bytes")
     print(f"Native libraries: {sum(entry.file_size for entry in native):,} bytes unpacked; "
