@@ -90,6 +90,13 @@ jobs:
           ccache --show-stats
           app=$(find static-build -name 'libmatterleast-mobile*.so' -print -quit)
           test -s "$app"
+          if grep -m1 -E '/qmltooling/|libQt6(Widgets|Test|QuickControls2(FluentWinUI3|Material|Imagine|Fusion|Universal))|libq(offscreen|minimal)_' static-build/app.map; then
+            echo "::error::Unexpected Qt code in the static application"
+            exit 1
+          fi
+          for plugin in QAndroidIntegrationPlugin QTlsBackendOpenSSL QSQLiteDriverPlugin QGifPlugin QFFmpegMediaPlugin QAndroidMediaPlugin QtQuickControls2BasicStylePlugin qca_android; do
+            grep -Fq "qt_static_plugin_${plugin}()" static-build/app.map
+          done
           llvm-readelf -d "$app" | tee dynamic.txt
           sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p' dynamic.txt > needed.txt
           grep -Fx libc.so needed.txt
@@ -100,6 +107,7 @@ jobs:
           llvm-nm -D --defined-only "$app" > exports.txt
           grep -w JNI_OnLoad exports.txt
           grep -w main exports.txt
+          if grep -Ev ' (JNI_OnLoad|Java_[[:alnum:]_]+|main)$' exports.txt; then exit 1; fi
           llvm-strip --strip-unneeded "$app" -o static-build/application.so
           stat --format='%s bytes stripped' static-build/application.so
       - uses: actions/upload-artifact@v4

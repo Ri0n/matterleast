@@ -126,6 +126,7 @@ if(ANDROID)
         # The static SDK combines the per-module JNI hooks in dependency order.
         target_sources(matterleast-mobile PRIVATE "${QT6_INSTALL_PREFIX}/AndroidJni.cpp")
         qt_import_plugins(matterleast-mobile
+            EXCLUDE_BY_TYPE qmltooling
             INCLUDE_BY_TYPE platforms Qt6::QAndroidIntegrationPlugin
             INCLUDE_BY_TYPE tls Qt6::QTlsBackendOpenSSLPlugin
             INCLUDE_BY_TYPE sqldrivers Qt6::QSQLiteDriverPlugin
