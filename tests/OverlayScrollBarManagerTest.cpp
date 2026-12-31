@@ -11,6 +11,8 @@
 #include <QScrollBar>
 #include <QScrollArea>
 #include <QListWidget>
+#include <QStandardItemModel>
+#include <QTreeView>
 #include <QVBoxLayout>
 #include <QDialog>
 #include <QToolButton>
@@ -216,6 +218,30 @@ private slots:
         QCursor::setPos(area.mapToGlobal(QPoint(-50, -50)));
         QTRY_VERIFY_WITH_TIMEOUT(opacity->opacity() < 0.01, 4000);
         qApp->removeEventFilter(&filter);
+    }
+
+    void idleTreeDoesNotRevealOverlayAfterFade()
+    {
+        QStandardItemModel model(100, 1);
+        QTreeView tree;
+        tree.setModel(&model);
+        tree.resize(320, 240);
+        tree.show();
+        settleEvents();
+        QCursor::setPos(tree.viewport()->mapToGlobal(tree.viewport()->rect().center()));
+        auto* bar = tree.findChild<QScrollBar*>(QStringLiteral("mattermostOverlayVerticalScrollBar"));
+        QVERIFY(bar);
+        auto* opacity = qobject_cast<QGraphicsOpacityEffect*>(bar->graphicsEffect());
+        QVERIFY(opacity);
+        QTRY_VERIFY(opacity->opacity() > 0.9);
+        QTRY_COMPARE(opacity->opacity(), 0.0);
+
+        // Hiding the arrows can post a layout request after the last fade frame.
+        QSignalSpy changes(opacity, &QGraphicsOpacityEffect::opacityChanged);
+        QCoreApplication::postEvent(&tree, new QEvent(QEvent::LayoutRequest));
+        QVERIFY(!changes.wait(250));
+        tree.verticalScrollBar()->setValue(1);
+        QTRY_VERIFY(opacity->opacity() > 0.9);
     }
 
     void onlyBadgedActionSurvivesFade()

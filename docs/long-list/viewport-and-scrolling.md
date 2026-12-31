@@ -216,9 +216,12 @@ Loading adjacent data never recenters the viewport.
 
 The application-wide `OverlayScrollBarManager` fades the top and bottom actions with the
 vertical bar. At zero opacity both buttons and their mouse guards are hidden. A nonempty bottom
-badge keeps only the eligible bottom action and its guard visible. Wheel events over the vertical
-bar, arrows and guards go to the viewport, preserving device, phase and deltas. They are presentation chrome only: the hidden native scrollbar remains the
-authoritative scroll model.
+badge keeps only the eligible bottom action and its guard visible. Hiding these widgets can post
+a `LayoutRequest` to the scroll area. Use it only to synchronize geometry and scroll state.
+Revealing the bar here would restart the fade cycle under a stationary pointer.
+
+Wheel events over the vertical bar, arrows and guards go to the viewport, preserving device,
+phase and deltas. The hidden native scrollbar remains the authoritative scroll model.
 
 The buttons trigger real `QAbstractSlider::SliderToMinimum` /
 `QAbstractSlider::SliderToMaximum` actions on that scrollbar rather than assigning a private pixel
