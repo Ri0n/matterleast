@@ -6,7 +6,7 @@ import shutil
 import sys
 from xml.sax.saxutils import quoteattr
 
-sdk, build, output = map(Path, sys.argv[1:])
+sdk, build, output = map(Path, sys.argv[1:4])
 settings, = (build / "sources/mobile").glob("*deployment-settings*.json")
 config = json.loads(settings.read_text())
 abi = "arm64-v8a"
@@ -48,11 +48,11 @@ with (output / "gradle.properties").open("a") as properties:
 android.useAndroidX=true
 qtAndroidDir={sdk}/src/android/java
 androidPackageName={package}
-androidCompileSdkVersion=android-37
+androidCompileSdkVersion=android-36
 qtMinSdkVersion={config["android-min-sdk-version"]}
 qtTargetSdkVersion=37
 androidNdkVersion=27.2.12479018
-androidBuildToolsVersion=37.0.0
+androidBuildToolsVersion={sys.argv[4]}
 legacyPackaging=true
 qtTargetAbiList={abi}
 qtGradlePluginType=com.android.application

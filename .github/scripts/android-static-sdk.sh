@@ -27,6 +27,8 @@ git -C qt submodule update --init --depth=1 --jobs=4 qtbase qtshadertools qtdecl
 platform=qt/qtbase/cmake/QtPlatformAndroid.cmake
 grep -Fxq 'if(NOT ANDROID_STL STREQUAL c++_shared)' "$platform"
 sed -i 's/^if(NOT ANDROID_STL STREQUAL c++_shared)$/if(NOT ANDROID_STL STREQUAL c++_shared AND (BUILD_SHARED_LIBS OR NOT ANDROID_STL STREQUAL c++_static))/' "$platform"
+# Match the installed API used by the normal Android job.
+find qt -name build.gradle -exec sed -i "s/compileSdk') ?: '37'/compileSdk') ?: '36'/g" {} +
 flags="-Os -fPIC -ffunction-sections -fdata-sections"
 (
     cd openssl
