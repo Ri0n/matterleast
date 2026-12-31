@@ -34,7 +34,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y ninja-build extra-cmake-modules
-          sdkmanager "platforms;android-37" "build-tools;37.0.0"
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;37.0.0"
           bash .github/scripts/android-static-sdk.sh "$RUNNER_TEMP/sdk"
           export PATH="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
           python3 .github/scripts/android-static-jni.py "$RUNNER_TEMP/sdk"
