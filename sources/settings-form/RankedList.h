@@ -43,7 +43,7 @@ class RankedList final : public QTreeWidget
             const auto center = QStyle::alignedRect(option.direction, Qt::AlignLeading | Qt::AlignVCenter,
                                                     QSize(grip, grip), option.rect).center();
             auto color = selected ? colors.highlightedText().color() : colors.text().color();
-            color.setAlphaF(0.45);
+            color.setAlphaF(0.45f);
             const int dot = qMax(1, grip / 9);
             for (int x : {-1, 1})
                 for (int y : {-2, 0, 2})
