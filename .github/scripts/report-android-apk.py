@@ -111,6 +111,26 @@ with zipfile.ZipFile(apk) as archive:
             raise SystemExit("Unexpected debugger server in release APK")
         with tempfile.TemporaryDirectory() as directory:
             library = pathlib.Path(archive.extract(main, directory))
+            # Include dlopen-only plugins, not just the application's DT_NEEDED graph.
+            system = {"libandroid.so", "libc.so", "libdl.so", "libEGL.so", "libGLESv2.so",
+                      "libjnigraphics.so", "liblog.so", "libm.so", "libmediandk.so",
+                      "libaaudio.so", "libz.so"}
+            packaged = {pathlib.PurePosixPath(item.filename).name for item in native}
+            for item in native:
+                path = archive.extract(item, directory)
+                dynamic = subprocess.check_output([args.readelf, "-d", path], text=True)
+                needed = set(re.findall(r"\(NEEDED\).*?\[([^]]+)\]", dynamic))
+                missing = needed - packaged - system
+                if missing:
+                    raise SystemExit(f"{item.filename}: unresolved or unaudited dependencies {sorted(missing)}")
+                if item.compress_type != zipfile.ZIP_DEFLATED:
+                    raise SystemExit(f"Uncompressed native library: {item.filename}")
+            symbols = subprocess.check_output([args.readelf, "--dyn-syms", "-W", library], text=True)
+            exports = set(re.findall(r"\b(?:GLOBAL|WEAK)\s+DEFAULT\s+\d+\s+(\S+)", symbols))
+            unexpected = sorted(s for s in exports if s != "main" and not s.startswith(("Java_", "JNI_")))
+            if "main" not in exports or unexpected:
+                raise SystemExit(f"Invalid application exports (main={'main' in exports}): {unexpected[:10]}")
+            print(f"Checked {len(native)} ELF dependencies and application exports: {sorted(exports)}")
             sections = subprocess.check_output([args.readelf, "-SW", library], text=True)
             if re.search(r"\s\.(?:z?debug_|z?debug\s)", sections):
                 raise SystemExit("Application library still contains DWARF debug sections")

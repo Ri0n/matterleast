@@ -121,6 +121,16 @@ if(ANDROID)
         target_sources(matterleast-mobile PRIVATE AndroidRtcProbe.h)
         target_compile_definitions(matterleast-mobile PRIVATE MATTERLEAST_ANDROID_RTC_PROBE)
     endif()
+    # Only the application DSO exports main and JNI entry points. Qt plugins
+    # remain separate in the stock Android SDK.
+    set(_exports "${CMAKE_CURRENT_SOURCE_DIR}/android.map")
+    set_property(TARGET matterleast-mobile APPEND PROPERTY LINK_DEPENDS "${_exports}")
+    target_link_options(matterleast-mobile PRIVATE
+        "$<$<CONFIG:Release>:-Wl,--version-script=${_exports},--gc-sections,--icf=safe,--as-needed>"
+        "$<$<CONFIG:Release>:-Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/matterleast.map>")
+    if(CMAKE_BUILD_TYPE STREQUAL "Release")
+        set_property(TARGET matterleast-mobile PROPERTY QT_ANDROID_LEGACY_PACKAGING TRUE)
+    endif()
     # QCA uses native Android cryptography. Qt Network still needs TLS libraries.
     set(MATTERLEAST_ANDROID_OPENSSL_DIR "" CACHE PATH "Override the Android OpenSSL bundle root")
     set(_tls_bundle "${MATTERLEAST_ANDROID_OPENSSL_DIR}")

@@ -204,6 +204,8 @@ include_directories(BEFORE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 
 if(ANDROID)
     set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+    # Include bundled archives and object libraries in section-level dead stripping.
+    add_compile_options("$<$<CONFIG:Release>:-ffunction-sections;-fdata-sections;-Os>")
     set(MATTERLEAST_BUNDLED_QCA ON CACHE BOOL "Use native Android QCA" FORCE)
     set(BUILD_TESTING OFF CACHE BOOL "Host-side tests are not Android executables")
 endif()

@@ -197,6 +197,14 @@ jobs:
             args+=(--release --readelf "$readelf")
           fi
           python3 .github/scripts/report-android-apk.py "$apk" "${args[@]}"
+      - name: Preserve the native linker map for size analysis
+        if: env.ANDROID_BUILD_TYPE == 'Release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-native-link-map
+          path: build-android/sources/mobile/matterleast.map
+          retention-days: 7
+          if-no-files-found: error
       - name: C++ compiler cache statistics
         if: always()
         run: ccache --show-stats
