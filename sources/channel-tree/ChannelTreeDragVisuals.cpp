@@ -431,19 +431,12 @@ void ChannelTree::prepareCategoryDragBoundaries(SidebarTreeNode* source)
 const ChannelTree::CategoryDragBoundary*
 ChannelTree::nearestCategoryDragBoundary(int probe) const
 {
-    const CategoryDragBoundary* best = nullptr;
-    int bestDistance = 0;
-    for (const CategoryDragBoundary& boundary : categoryDragBoundaries) {
-        if (!boundary.targetCategory.isValid()) {
-            continue;
-        }
-        const int distance = qAbs(probe - boundary.position);
-        if (!best || distance < bestDistance) {
-            best = &boundary;
-            bestDistance = distance;
-        }
+    NearestReorderGap<const CategoryDragBoundary*> nearest(probe);
+    for (const auto& boundary : categoryDragBoundaries) {
+        if (boundary.targetCategory.isValid())
+            nearest.consider(boundary.position, &boundary);
     }
-    return best;
+    return nearest.target();
 }
 
 void ChannelTree::updateDragVisuals(SidebarTreeNode* source,

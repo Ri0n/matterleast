@@ -7,6 +7,28 @@
 
 namespace Mattermost {
 
+// Feed insertion boundaries in pre-animation content coordinates, with
+// the source removed. Equal distances keep the first candidate.
+template<class Target>
+class NearestReorderGap {
+public:
+    explicit NearestReorderGap(int probe) : probeY(probe) {}
+    void consider(int y, Target candidate)
+    {
+        const int distance = qAbs(probeY - y);
+        if (bestDistance < 0 || distance < bestDistance) {
+            bestDistance = distance;
+            best = candidate;
+        }
+    }
+    Target target() const { return best; }
+
+private:
+    int probeY;
+    int bestDistance = -1;
+    Target best{};
+};
+
 // Scroll intent is independent from drop-target resolution. Qt's
 // default item-view DnD autoscroll only runs inside the base dragMoveEvent,
 // which local reorders bypass to retain animated row ordering.

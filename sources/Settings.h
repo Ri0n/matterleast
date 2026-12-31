@@ -169,6 +169,7 @@ static constexpr const char* UNREAD_MODE_IGNORE_WHILE_FILTERING =
 static constexpr bool UNREAD_MODE_IGNORE_WHILE_FILTERING_DEFAULT = true;
 
 // -1 derives the legacy boundary. Otherwise bit i draws a line after group i.
+inline constexpr auto ACTIVITY_CATEGORY_ORDER = "sidebar/activity/categoryOrder";
 inline constexpr auto ACTIVITY_DIVIDERS = "sidebar/activity/dividers";
 struct ActivitySetting {
     const char* enabled;

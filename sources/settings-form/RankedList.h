@@ -101,7 +101,7 @@ class RankedList final : public QTreeWidget
     int restoreDivider = -1;
     Delegate* delegate;
     Mattermost::ReorderVisuals visuals;
-    QStringList categoryOrder;
+    QString orderKey;
     QVector<QRect> bounds;
     int extent = 0;
     int startOffset = 0;
@@ -178,6 +178,13 @@ class RankedList final : public QTreeWidget
         }
     }
 
+    QString categoryOrder(const Blocks& next) const
+    {
+        QStringList keys;
+        for (const auto& group : next) keys.append(group);
+        return keys.join(QLatin1Char(','));
+    }
+
     // Lines occupy gaps, never ranks. Dropping the last category out of a
     // section can expose adjacent lines or an outer edge; omit those gaps.
     void save(const Blocks& next, int focus = -1)
@@ -199,6 +206,7 @@ class RankedList final : public QTreeWidget
             restoreDivider = -1;
             return;
         }
+        changes.insert(orderKey, categoryOrder(next));
         const auto values = form.values();
         const auto checkKey = [&](const QString& id) { return fields.value(id).value("checkKey").toString(); };
         // The old checked/unchecked halves form one ordered range. Reuse
@@ -225,16 +233,21 @@ class RankedList final : public QTreeWidget
     }
 
     // A gap inserts a complete block. Dropping on a block joins its rank.
-    void moveSelection(int target, bool gap)
+    void moveSelection(int target, bool gap, int slot = -1)
     {
         auto* selected = currentItem();
         if (!selected || target < 0 || target > blocks.size()) return;
         const int from = blockOf(selected);
         auto next = blocks;
         if (!gap) {
-            if (!selected->parent() || from == target || target == next.size() || next[target].isEmpty()) return;
-            next[target].append(keyOf(selected));
+            if (!selected->parent() || target == next.size() || next[target].isEmpty()) return;
             next[from].removeOne(keyOf(selected));
+            next[target].insert(slot < 0 ? int(next[target].size()) : slot, keyOf(selected));
+            if (from == target) {
+                // A local reorder must preserve even implicit divider settings.
+                if (next != blocks) stage({{orderKey, categoryOrder(next)}});
+                return;
+            }
             if (next[from].isEmpty()) next.removeAt(from);
         } else {
             auto moved = next[from];
@@ -257,7 +270,7 @@ class RankedList final : public QTreeWidget
         }
     }
 
-    struct Target { int index; bool gap; };
+    struct Target { int index; bool gap; int slot = -1; };
     QRect blockRect(QTreeWidgetItem* item) const
     {
         auto rect = visualItemRect(item);
@@ -290,8 +303,8 @@ class RankedList final : public QTreeWidget
             const int from = blockOf(currentItem());
             const int probe = Mattermost::ReorderScroll::contentProbe(
                 bounds[from].top(), point.y(), press.y(), verticalOffset() - startOffset);
-            int best = from;
-            int distance = qAbs(probe - bounds[from].top());
+            Mattermost::NearestReorderGap<int> nearest(probe);
+            nearest.consider(bounds[from].top(), from);
             int top = bounds.first().top();
             for (int i = 0; i < bounds.size(); ++i) {
                 if (i == from) continue;
@@ -300,12 +313,9 @@ class RankedList final : public QTreeWidget
                 top += bounds[i].height();
                 if (isDivider() && (!gap || gap == bounds.size()
                     || blocks[gap - 1].isEmpty() || blocks[gap].isEmpty())) continue;
-                if (qAbs(probe - boundary) < distance) {
-                    best = gap;
-                    distance = qAbs(probe - boundary);
-                }
+                nearest.consider(boundary, gap);
             }
-            return {best, true};
+            return {nearest.target(), true};
         }
         const int y = point.y() + verticalOffset();
         int i = 0;
@@ -316,7 +326,18 @@ class RankedList final : public QTreeWidget
         if (blocks[i].isEmpty()) return {i + int(y > rect.center().y()), true};
         if (y < rect.top() + margin) return {i, true};
         if (y > rect.bottom() - margin) return {i + 1, true};
-        return {i, false};
+        // Track the dragged top edge inside its original group. In another
+        // group the pointer chooses the nearer side of the hovered row.
+        const int count = int(blocks[i].size());
+        const int firstTop = rect.bottom() + 1 - count * extent;
+        const int sourceIndex = topLevelItem(i)->indexOfChild(currentItem());
+        const int probe = sourceIndex < 0 ? y : Mattermost::ReorderScroll::contentProbe(
+            firstTop + sourceIndex * extent, point.y(), press.y(), verticalOffset() - startOffset);
+        Mattermost::NearestReorderGap<int> nearest(probe);
+        const int remaining = count - int(sourceIndex >= 0);
+        for (int slot = 0; slot <= remaining; ++slot)
+            nearest.consider(firstTop + slot * extent, slot);
+        return {i, false, nearest.target()};
     }
 
     void updateDrag()
@@ -332,15 +353,11 @@ class RankedList final : public QTreeWidget
             if (anchor->childCount()) anchor = anchor->child(anchor->childCount() - 1);
             after = true;
         } else if (!target.gap) {
-            // Ties use descriptor order. Open the actual future slot rather
-            // than suggesting that a drop can reorder tied categories.
-            const int order = categoryOrder.indexOf(keyOf(currentItem()));
-            auto* group = anchor;
             after = true;
-            for (int i = 0; i < group->childCount(); ++i) {
-                auto* child = group->child(i);
-                if (child == currentItem() || categoryOrder.indexOf(keyOf(child)) > order) break;
-                anchor = child;
+            if (target.slot > 0) {
+                const int sourceIndex = anchor->indexOfChild(currentItem());
+                const int skip = int(sourceIndex >= 0 && sourceIndex < target.slot);
+                anchor = anchor->child(target.slot - 1 + skip);
             }
         }
         visuals.open(indexFromItem(anchor), after, extent);
@@ -402,7 +419,7 @@ class RankedList final : public QTreeWidget
         if (drop) {
             const auto target = locate(event->pos());
             cancelDrag();
-            moveSelection(target.index, target.gap);
+            moveSelection(target.index, target.gap, target.slot);
             event->accept();
         } else {
             cancelDrag();
@@ -466,13 +483,13 @@ public:
         setVerticalScrollMode(ScrollPerPixel);
         setMinimumHeight(fontMetrics().height() * 5);
         dividerKey = rows.first().toMap().value("dividerKey").toString();
-        QSet<QString> checks{dividerKey};
+        orderKey = rows.first().toMap().value("orderKey").toString();
+        QSet<QString> checks{dividerKey, orderKey};
         for (const auto& entry : rows) {
             const auto field = entry.toMap();
             const auto key = field.value("key").toString();
             checks.insert(field.value("checkKey").toString());
             fields.insert(key, field);
-            categoryOrder.append(key);
             defaults.insert(key, field.value("default"));
         }
         for (const auto& entry : form.fields()) {

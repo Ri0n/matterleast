@@ -119,6 +119,9 @@ acknowledgement is pending.
 The view draws a single non-interactive divider between successive
 nonempty sections. It never draws leading or trailing lines. Equal ranks
 share descending activity order. One group gives a chronological list.
+Dragging categories within a group changes only their order in the editor.
+The editor stores this separately in `sidebar/activity/categoryOrder` so
+the original ranks, flags and implicit divider survive a local reorder.
 Threads use `lastReplyAt`, except unread Following threads with Show first
 use `attentionSince` when available. Conversations use `channelLastMessageTime()`.
 Unknown times sort last within a priority and ties use account-qualified keys.

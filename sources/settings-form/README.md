@@ -47,7 +47,9 @@ dependency. Each key participates independently in Apply and Discard.
 
 The form exposes visual positions in `pairedRows`. Checked rows precede
 unchecked rows with one separator between nonempty groups. Both groups sort
-by descending integer value, retaining descriptor order for ties. Call
+by descending integer value. For ties, an optional hidden string named by
+`orderKey` stores comma-separated field keys in editor order. Unlisted fields
+follow in descriptor order, including on first use. Call
 `sortPairedRows()` after a checkbox change or when numeric editing finishes.
 Keeping the descriptors in place preserves each editor and its focus.
 

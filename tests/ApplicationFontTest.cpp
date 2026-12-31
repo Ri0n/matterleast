@@ -184,6 +184,26 @@ private slots:
         QVERIFY(session.discard());
         QCOMPARE(writes, 0);
         QCOMPARE(session.values(), original);
+        // Reordering a tie moves its neighbours before release, then changes
+        // only the editor order, preserving sparse ranks and implicit lines.
+        auto* tied = list->topLevelItem(0);
+        const auto sourceRect = list->visualItemRect(tied->child(0));
+        const auto destination = list->visualItemRect(tied->child(2)).center();
+        const auto movedTitle = tied->child(0)->text(0);
+        QTest::mousePress(viewport, Qt::LeftButton, {}, sourceRect.center());
+        movePointer(destination);
+        QTRY_COMPARE(list->visualItemRect(tied->child(1)).top(), sourceRect.top());
+        QTRY_COMPARE(list->visualItemRect(tied->child(2)).height(), 2 * sourceRect.height());
+        QCOMPARE(session.values(), original);
+        QTest::mouseRelease(viewport, Qt::LeftButton, {}, destination);
+        QCOMPARE(list->topLevelItem(0)->child(2)->text(0), movedTitle);
+        auto withoutOrder = session.values();
+        withoutOrder.insert(ACTIVITY_CATEGORY_ORDER, original.value(ACTIVITY_CATEGORY_ORDER));
+        QCOMPARE(withoutOrder, original);
+        drag(list->topLevelItem(0)->child(2), list->topLevelItem(0)->child(0));
+        QCOMPARE(list->topLevelItem(0)->child(0)->text(0), movedTitle);
+        QVERIFY(session.discard());
+        QCOMPARE(session.values(), original);
         const auto checkLines = [&](int mask) {
             auto expected = original;
             expected.insert(ACTIVITY_DIVIDERS, mask);
@@ -239,6 +259,12 @@ private slots:
         }
         QVERIFY(session.discard());
         QCOMPARE(session.values(), edited);
+        drag(list->topLevelItem(0)->child(0), list->topLevelItem(0)->child(1));
+        QVERIFY(session.apply());
+        reset->click();
+        QCOMPARE(list->topLevelItem(0)->child(0)->text(0), movedTitle);
+        session.reload();
+        QCOMPARE(list->topLevelItem(0)->child(1)->text(0), movedTitle);
     }
 
     void serverThemeUsesOnlyGlobalBackground()

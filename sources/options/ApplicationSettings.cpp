@@ -376,6 +376,7 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
         section("sidebar", QT_TRANSLATE_NOOP("ApplicationSettings", "Sidebar"), QT_TRANSLATE_NOOP("ApplicationSettings", "Activity"));
     }
     static_assert(std::size(ActivitySettings) < 31);
+    add(ACTIVITY_CATEGORY_ORDER, "", "string", QString(), {{"hidden", true}});
     integer(ACTIVITY_DIVIDERS, "", -1, -1, (1 << (std::size(ActivitySettings) - 1)) - 1, "", {{"hidden", true}});
     const char* categories[] = {
         QT_TRANSLATE_NOOP("ApplicationSettings", "Unread direct messages"),
@@ -403,7 +404,7 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
         add(setting.enabled, categories[i], "boolean", setting.enabledDefault, {{"hidden", true}});
         integer(setting.priority, categories[i], setting.priorityDefault, 1, 99, "",
                 {{"checkKey", setting.enabled}, {"presentation", "pairedCheck"}, {"headings", headings},
-                 {"dividerKey", ACTIVITY_DIVIDERS}});
+                 {"dividerKey", ACTIVITY_DIVIDERS}, {"orderKey", ACTIVITY_CATEGORY_ORDER}});
     }
     if (features.desktop) {
         section("navigation", QT_TRANSLATE_NOOP("ApplicationSettings", "Navigation"),

@@ -198,14 +198,22 @@ void Form::sortPairedRows()
         bool checked;
         int priority;
         int original;
+        int tieOrder;
     };
     QVariantMap positions;
     QVector<Row> rows;
     QVariantMap previous;
     const auto finishGroup = [&] {
         const auto mask = values_.value(previous.value("dividerKey").toString(), -1);
+        const auto order = values_.value(previous.value("orderKey").toString()).toString().split(QLatin1Char(','));
+        for (auto& row : rows) {
+            const int index = int(order.indexOf(row.key));
+            row.tieOrder = index < 0 ? int(order.size()) : index;
+        }
         std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
-            return a.checked != b.checked ? a.checked : a.priority > b.priority;
+            if (a.checked != b.checked) return a.checked;
+            if (a.priority != b.priority) return a.priority > b.priority;
+            return a.tieOrder < b.tieOrder;
         });
         for (int i = 0; i < rows.size(); ++i) {
             const auto& row = rows.at(i);
@@ -227,7 +235,7 @@ void Form::sortPairedRows()
         if (paired) {
             const auto key = descriptor.value("key").toString();
             rows.append(Row {key, values_.value(descriptor.value("checkKey").toString()).toBool(),
-                             values_.value(key).toInt(), int(rows.size())});
+                             values_.value(key).toInt(), int(rows.size()), 0});
             previous = descriptor;
         }
     }
