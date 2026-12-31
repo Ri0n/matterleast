@@ -39,7 +39,7 @@ jobs:
           ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y ninja-build extra-cmake-modules
+          sudo apt-get install -y ninja-build extra-cmake-modules ccache
       - name: Build static Android ARM64 SDK
         if: steps.sdk-cache.outputs.cache-hit != 'true'
         env:
@@ -66,6 +66,11 @@ jobs:
           path: android-static-sdk.tar.gz
           retention-days: 7
           if-no-files-found: error
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: static-objects-${{ steps.sdk-cache.outputs.cache-primary-key }}-${{ github.sha }}
+          restore-keys: static-objects-${{ steps.sdk-cache.outputs.cache-primary-key }}-
       - name: Link the application and check the native boundary
         env:
           ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
@@ -73,12 +78,16 @@ jobs:
           set -euo pipefail
           sdk="$RUNNER_TEMP/sdk"
           export PATH="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+          ccache --set-config=max_size=1G
+          ccache --set-config=compiler_check=content
           "$sdk/bin/qt-cmake" -S . -B static-build -G Ninja \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DQT_HOST_PATH="$QT_ROOT_DIR" -DANDROID_STL=c++_static -DANDROID_PLATFORM=android-28 \
             -DOPENSSL_ROOT_DIR="$sdk" -DFFMPEG_DIR="$sdk" -DOPENSSL_USE_STATIC_LIBS=ON \
             -DMATTERLEAST_ENABLE_UPDATE_CHECKS=OFF -DBUILD_TESTING=OFF \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS_RELEASE="-DNDEBUG -Os -ffunction-sections -fdata-sections"
           cmake --build static-build --target matterleast-mobile --parallel 4
+          ccache --show-stats
           app=$(find static-build -name 'libmatterleast-mobile*.so' -print -quit)
           test -s "$app"
           llvm-readelf -d "$app" | tee dynamic.txt

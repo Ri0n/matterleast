@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import shutil
 import sys
+import xml.etree.ElementTree as ET
 from xml.sax.saxutils import quoteattr
 
 sdk, build, output = map(Path, sys.argv[1:4])
@@ -33,7 +34,12 @@ for key in ("USE_LOCAL_QT_LIBS", "BUNDLE_LOCAL_QT_LIBS"):
 xml.write_text(data)
 manifest = output / "AndroidManifest.xml"
 data = manifest.read_text().replace("org.qtproject.example", package)
-permissions = {p["name"] for p in config["permissions"]}
+# Static Qt propagates plugin permissions through CMake. Respect the same
+# removal markers as the manifest merger before injecting declarations.
+removed = {node.get("{http://schemas.android.com/apk/res/android}name")
+           for node in ET.fromstring(data).findall("uses-permission")
+           if node.get("{http://schemas.android.com/tools}node") == "remove"}
+permissions = {p["name"] for p in config["permissions"]} - removed
 permissions.add("android.permission.ACCESS_NETWORK_STATE")
 data = data.replace("<!-- %%INSERT_PERMISSIONS -->", "\n".join(
     f"<uses-permission android:name={quoteattr(name)} />" for name in sorted(permissions)))
