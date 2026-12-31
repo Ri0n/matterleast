@@ -1,0 +1,9 @@
+Categories:
+  - Internet
+Name: MatterLeast
+License: LGPL-3.0-or-later AND GPL-3.0-or-later
+WebSite: https://github.com/Ri0n/matterleast
+SourceCode: https://github.com/Ri0n/matterleast
+IssueTracker: https://github.com/Ri0n/matterleast/issues
+AllowedAPKSigningKeys:
+  - 22ea57c81e5d652fa315f32716b8235e16b4447d14eeb65f2e8ba0016461ce5d

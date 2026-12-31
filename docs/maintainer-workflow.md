@@ -176,6 +176,39 @@ across event-loop polls, rather than calling qWait inside a QtTest retry predica
 Its idle watchdog allows ten seconds on loaded CI workers; viewport checks and
 the existing request-count limits remain unchanged.
 
+### F-Droid distribution
+
+The project-operated F-Droid repository publishes the latest stable signed
+Android ARM64 APK from GitHub Releases. It does not rebuild or re-sign it.
+`packaging/fdroid/metadata/` pins the release APK's public signing certificate.
+The separate F-Droid index key is backed up by the maintainer and configured
+as Actions secrets `FDROID_KEYSTORE_BASE64`, `FDROID_KEYSTORE_PASSWORD` and
+`FDROID_KEY_PASSWORD` (alias `fdroid`). Never change the index key during
+normal publication: its fingerprint identifies the repository to clients.
+
+`.github/workflows/fdroid.yml` builds the signed indexes and QR-code page
+with fdroidserver, verifies the package identity, version, checksum and index
+signature, then deploys only metadata and graphics to Cloudflare Workers
+Static Assets. It requires `CLOUDFLARE_ACCOUNT_ID` and
+`CLOUDFLARE_API_TOKEN` with Workers Scripts write access to an account with
+a configured workers.dev subdomain. The Worker forwards only canonical
+versioned APK paths, follows GitHub's release-asset redirects and streams the
+response, including range requests, without storing the APK. Older stable
+APK paths remain usable from cached client indexes.
+
+Relevant pull requests test the real index generation with a disposable key
+and perform a Wrangler dry run without publication credentials. Changes
+merged to master deploy automatically, and Release calls the same workflow
+after verifying the uploaded assets. Publication can also be retried with
+`gh workflow run fdroid.yml --ref master` without rebuilding the app. The
+successful run summary contains the repository URL, fingerprint and QR-code
+page. F-Droid publication is independent of stable update-pointer promotion
+and release-branch cleanup. Nightly builds are excluded because their Android
+versionCode is shared within a release series. Official Android APKs disable
+the optional self-installer at compile time. GitHub update pointers remain
+available to older or explicitly enabled clients, and desktop self-update
+is unchanged.
+
 ### macOS application bundles
 
 Both macOS DMGs target macOS 14.4 with pinned Qt 6.12.1. CI and Packages
@@ -352,7 +385,15 @@ Manual runs accept a `version` override and `build_type=Debug` for an
 unoptimized APK. The `firebase_apk` option works with either type. Release and Debug retain the same
 package ID and persistent project certificate; fork PRs still do not receive
 signing secrets. APK output is labeled by build type and signed only after
-package inspection. Packages calls this same workflow in release mode with the
+package inspection. The audit rejects installer permission, receiver and code
+markers in the packaged manifest, DEX and native libraries, and contacts
+permissions in the manifest. Shared QM catalogs and Qt permission tables
+contain some feature names even when the corresponding capability is absent;
+check installer API references and mangled C++ symbols rather than translation
+context names. Only the optional Firebase build permits the Google Play
+services read-only installation-session queries, verified by DEX disassembly;
+no installer permissions or writable installer calls are allowed. Packages
+calls this same workflow in release mode with the
 requested package version. It publishes a signed
 matterleast-VERSION-android-arm64.apk, checks the APK package ID, versionName,
 ABI, signature and alignment, and skips the unrelated optional Firebase smoke

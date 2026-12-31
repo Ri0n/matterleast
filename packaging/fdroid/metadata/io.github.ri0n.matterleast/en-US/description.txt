@@ -1,0 +1,3 @@
+MatterLeast is a lightweight native Qt client for Mattermost with a touch-oriented Android interface, threads, notifications, Markdown, multiple accounts and themes.
+
+This repository distributes the official signed GitHub release APKs.

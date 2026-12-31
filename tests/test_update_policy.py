@@ -57,8 +57,14 @@ class UpdatePolicyTests(unittest.TestCase):
         code = self.cmake(["-DAPPLE=ON", "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"])
         self.assertIn("checksCompiled = 0", code)
 
-    def test_android_endpoints(self):
+    def test_android_default_disables_update_checks(self):
         code = self.cmake(["-DANDROID=ON"])
+        self.assertIn("checksCompiled = 0", code)
+        self.assertNotIn("github.com", code)
+
+    def test_android_opt_in_endpoints(self):
+        code = self.cmake(["-DANDROID=ON", "-DMATTERLEAST_ENABLE_UPDATE_CHECKS=ON"])
+        self.assertIn("checksCompiled = 1", code)
         for channel in ("stable", "nightly"):
             self.assertIn(f"updates-{channel}/android-arm64.json", code)
         self.assertNotIn("windows-x64", code)

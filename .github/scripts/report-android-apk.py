@@ -10,15 +10,58 @@ import zipfile
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("apk", type=pathlib.Path)
 parser.add_argument("--release", action="store_true")
+parser.add_argument("--firebase", action="store_true")
 parser.add_argument("--readelf", type=pathlib.Path)
-parser.add_argument("--aapt", type=pathlib.Path)
+parser.add_argument("--aapt", type=pathlib.Path, required=True)
 args = parser.parse_args()
-if args.release and (not args.readelf or not args.aapt):
-    parser.error("--release requires --readelf and --aapt")
+if args.release and not args.readelf:
+    parser.error("--release requires --readelf")
 
 apk = args.apk
+manifest = subprocess.check_output([args.aapt, "dump", "xmltree", apk, "AndroidManifest.xml"], text=True)
+installer_markers = (
+    "android.permission.REQUEST_INSTALL_PACKAGES",
+    "ApkInstaller",
+    "android/content/pm/PackageInstaller",
+    "canRequestPackageInstalls",
+    "android.settings.MANAGE_UNKNOWN_APP_SOURCES",
+    # The shared, embedded QM catalogs contain Mattermost::AndroidUpdates
+    # even when its implementation is not linked. Check the C++ symbol instead.
+    "10Mattermost14AndroidUpdates",
+)
+for marker in installer_markers:
+    if marker in manifest:
+        raise SystemExit(f"Unexpected APK installer marker in manifest: {marker}")
+for permission in ("android.permission.READ_CONTACTS", "android.permission.WRITE_CONTACTS"):
+    if permission in manifest:
+        raise SystemExit(f"Unexpected contacts permission in manifest: {permission}")
 with zipfile.ZipFile(apk) as archive:
     entries = archive.infolist()
+    for entry in entries:
+        if not (re.fullmatch(r"classes(?:[0-9]+)?\.dex", entry.filename)
+                or entry.filename.endswith(".so")):
+            continue
+        data = archive.read(entry)
+        for marker in installer_markers:
+            if marker.encode() in data or marker.encode("utf-16-le") in data:
+                # Play services inspect install sessions to detect whether
+                # Google Play is currently updating. Permit only these read-only
+                # DEX calls in the optional Firebase build, never in standard APKs.
+                if (args.firebase and marker == "android/content/pm/PackageInstaller"
+                        and entry.filename.endswith(".dex")):
+                    with tempfile.TemporaryDirectory() as directory:
+                        dex = pathlib.Path(archive.extract(entry, directory))
+                        # DEX strings use modified UTF-8; inspect ASCII API references as bytes.
+                        code = subprocess.check_output([args.aapt.with_name("dexdump"), "-d", dex])
+                    methods = set(re.findall(rb"Landroid/content/pm/(PackageInstaller(?:\$[\w$]+)?);\.([\w<>]+):", code))
+                    if methods and methods <= {
+                            (b"PackageInstaller", b"getAllSessions"),
+                            (b"PackageInstaller$SessionInfo", b"getAppPackageName")}:
+                        print(f"Firebase read-only install-session queries: {sorted(methods)}")
+                        continue
+                    print(f"Unexpected Firebase install-session methods: {sorted(methods)}")
+                raise SystemExit(f"Unexpected APK installer marker in {entry.filename}: {marker}")
+    print("No APK installer permission, receiver, installer code markers or contacts permissions.")
     native = [entry for entry in entries if entry.filename.startswith("lib/") and not entry.is_dir()]
     print(f"APK size: {apk.stat().st_size:,} bytes")
     print(f"Native libraries: {sum(entry.file_size for entry in native):,} bytes unpacked; "

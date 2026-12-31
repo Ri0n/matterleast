@@ -248,6 +248,21 @@ jobs:
             --json assets --jq '.assets[].name' | sort > actual-assets.txt
           diff -u expected-assets.txt actual-assets.txt
 
+  fdroid:
+    name: Publish F-Droid repository
+    needs: [version, release]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/fdroid.yml
+    with:
+      release_tag: ${{ needs.version.outputs.tag }}
+    secrets:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      FDROID_KEYSTORE_BASE64: ${{ secrets.FDROID_KEYSTORE_BASE64 }}
+      FDROID_KEYSTORE_PASSWORD: ${{ secrets.FDROID_KEYSTORE_PASSWORD }}
+      FDROID_KEY_PASSWORD: ${{ secrets.FDROID_KEY_PASSWORD }}
+
   update_channel:
     name: Promote stable Windows and Android update pointers
     needs: [version, release]
