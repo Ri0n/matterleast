@@ -10,6 +10,7 @@ import zipfile
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("apk", type=pathlib.Path)
 parser.add_argument("--release", action="store_true")
+parser.add_argument("--firebase", action="store_true")
 parser.add_argument("--readelf", type=pathlib.Path)
 parser.add_argument("--aapt", type=pathlib.Path, required=True)
 args = parser.parse_args()
@@ -43,6 +44,20 @@ with zipfile.ZipFile(apk) as archive:
         data = archive.read(entry)
         for marker in installer_markers:
             if marker.encode() in data or marker.encode("utf-16-le") in data:
+                # Play services inspect install sessions to detect whether
+                # Google Play is currently updating. Permit only these read-only
+                # DEX calls in the optional Firebase build, never in standard APKs.
+                if (args.firebase and marker == "android/content/pm/PackageInstaller"
+                        and entry.filename.endswith(".dex")):
+                    with tempfile.TemporaryDirectory() as directory:
+                        dex = pathlib.Path(archive.extract(entry, directory))
+                        code = subprocess.check_output([args.aapt.with_name("dexdump"), "-d", dex], text=True)
+                    methods = set(re.findall(r"Landroid/content/pm/(PackageInstaller(?:\$\w+)?);\.(\w+):", code))
+                    if methods and methods <= {
+                            ("PackageInstaller", "getAllSessions"),
+                            ("PackageInstaller$SessionInfo", "getAppPackageName")}:
+                        print(f"Firebase read-only install-session queries: {sorted(methods)}")
+                        continue
                 raise SystemExit(f"Unexpected APK installer marker in {entry.filename}: {marker}")
     print("No APK installer permission, receiver, installer code markers or contacts permissions.")
     native = [entry for entry in entries if entry.filename.startswith("lib/") and not entry.is_dir()]

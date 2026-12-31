@@ -390,7 +390,10 @@ markers in the packaged manifest, DEX and native libraries, and contacts
 permissions in the manifest. Shared QM catalogs and Qt permission tables
 contain some feature names even when the corresponding capability is absent;
 check installer API references and mangled C++ symbols rather than translation
-context names. Packages calls this same workflow in release mode with the
+context names. Only the optional Firebase build permits the Google Play
+services read-only installation-session queries, verified by DEX disassembly;
+no installer permissions or writable installer calls are allowed. Packages
+calls this same workflow in release mode with the
 requested package version. It publishes a signed
 matterleast-VERSION-android-arm64.apk, checks the APK package ID, versionName,
 ABI, signature and alignment, and skips the unrelated optional Firebase smoke

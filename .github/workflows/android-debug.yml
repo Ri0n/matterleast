@@ -307,7 +307,7 @@ jobs:
           grep -F 'io.github.ri0n.matterleast.ColdCallVerifierService' "$RUNNER_TEMP/fcm-manifest.txt"
           grep -F ':call_verifier' "$RUNNER_TEMP/fcm-manifest.txt"
           grep -F -- '--cold-call-verifier' "$RUNNER_TEMP/fcm-manifest.txt"
-          args=(--aapt "$aapt")
+          args=(--aapt "$aapt" --firebase)
           if [[ "$ANDROID_BUILD_TYPE" == Release ]]; then
             args+=(--release --readelf "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf")
           fi
