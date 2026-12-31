@@ -501,16 +501,12 @@ jobs:
         run: |
           # Keep each fixture's first exit status. Only the icon test needs offscreen QPA.
           $captured = @('thread-post-source-integration-test', 'thread-tabs-integration-test')
-          if ($env:MODE -eq 'ci') {
-            $tests = @(
-              'login-bootstrap-test', 'windows-update-feedback-test', 'channel-post-source-hidden-history-test',
-              'channel-member-invite-test', 'channel-header-text-label-test', 'user-profile-recovery-test',
-              'post-author-grouping-test', 'application-startup-test', 'message-content-widget-test',
-              'theme-icon-widgets-test'
-            )
-          } else {
-            $tests = @('post-author-grouping-test')
-          }
+          $tests = @(
+            'login-bootstrap-test', 'windows-update-feedback-test', 'channel-post-source-hidden-history-test',
+            'channel-member-invite-test', 'channel-header-text-label-test', 'user-profile-recovery-test',
+            'post-author-grouping-test', 'application-startup-test', 'message-content-widget-test',
+            'theme-icon-widgets-test'
+          )
           foreach ($test in $tests) {
             Write-Host "::group::$test"
             $log = Join-Path $PWD "$test-first-run.txt"
