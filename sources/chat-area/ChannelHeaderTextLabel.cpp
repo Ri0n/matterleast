@@ -32,6 +32,7 @@
 #include <QEvent>
 #include <QPalette>
 #include <QPropertyAnimation>
+#include "ui/OverlayScrollBarManager.h"
 #include <QScrollArea>
 #include <QStyle>
 #include <memory>
@@ -456,11 +457,13 @@ void ChannelHeaderTextLabel::ensurePopover()
 
     auto* scrollArea = new QScrollArea(host);
     scrollArea->setObjectName(QStringLiteral("channelHeaderTextPopover"));
+    OverlayScrollBarManager::useNativeScrollBars(*scrollArea);
+    scrollArea->viewport()->installEventFilter(this);
     scrollArea->setFrameShape(QFrame::NoFrame);
     scrollArea->setAutoFillBackground(true);
     scrollArea->setWidgetResizable(true);
     scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    scrollArea->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    scrollArea->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     scrollArea->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     // Install the panel palette before any message children are rendered.
     // Animation/layout updates must not trigger a palette-driven rebuild.
@@ -499,7 +502,7 @@ void ChannelHeaderTextLabel::ensurePopover()
     scrollArea->hide();
     // The popup owns hover as one region. Listening to Leave on its viewport,
     // container and content causes false exits while the pointer merely moves
-    // between nested children (or onto the scrollbar), which can start a hide
+    // between nested children, which can start a hide
     // while the user is still inside the popup.
     scrollArea->installEventFilter(this);
 
@@ -682,6 +685,8 @@ void ChannelHeaderTextLabel::updatePopoverGeometry(bool animate)
         popover->setGeometry(target);
     }
     popover->raise();
+    if (auto* frame = host->findChild<QWidget*>(QStringLiteral("vimZone"), Qt::FindDirectChildrenOnly))
+        popover->stackUnder(frame);
 }
 
 void ChannelHeaderTextLabel::animatePopoverTo(const QRect& target, bool hideAfter)
@@ -903,6 +908,11 @@ void ChannelHeaderTextLabel::openLink(const QUrl& url)
 
 bool ChannelHeaderTextLabel::eventFilter(QObject* watched, QEvent* event)
 {
+    if (event->type() == QEvent::Wheel && popover
+        && (watched == popover || watched == popover->viewport())) {
+        event->accept();
+        return true;
+    }
     if (watched == parentWidget() && event->type() == QEvent::PaletteChange)
         refreshPalette();
     const bool isLabel = watched == this;

@@ -3,6 +3,9 @@
 The one-line `ChannelHeaderTextLabel` expands multiline/overflowed
 Markdown in `channelHeaderTextPopover` without resizing the chat timeline.
 The overlay is still animated and stays within the ChatArea host.
+The popover stacks below the Vim pane outline. It consumes wheel events
+and shows neither scrollbars nor jump buttons during or after expansion.
+Topics longer than half the pane height are clipped at that limit.
 
 ChatArea reserves the count buttons' height in the title row before counts
 arrive. Direct messages also reserve the avatar slot while the peer loads.

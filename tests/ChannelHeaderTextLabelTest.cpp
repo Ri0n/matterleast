@@ -23,6 +23,8 @@
 #include <QTextDocument>
 #include <QTextFragment>
 #include <QWidget>
+#include <QWheelEvent>
+#include "ui/OverlayScrollBarManager.h"
 
 #include "chat-area/ChannelHeaderTextLabel.h"
 #include "graphics/AppearancePalette.h"
@@ -179,6 +181,10 @@ void ChannelHeaderTextLabelTest::popoverIsAnimatedAndCapped()
 {
     QWidget host;
     host.resize(640, 400);
+    OverlayScrollBarManager::install(*qApp);
+    QWidget frame(&host);
+    frame.setObjectName(QStringLiteral("vimZone"));
+    frame.setAttribute(Qt::WA_TransparentForMouseEvents);
 
     ChannelHeaderTextLabel label(&host);
     label.setStyleSheet(QStringLiteral("padding-left: 1px; padding-bottom: 3px"));
@@ -240,11 +246,26 @@ void ChannelHeaderTextLabelTest::popoverIsAnimatedAndCapped()
         QStringLiteral("channelHeaderTextPopoverAnimation"));
     QVERIFY(animation);
     QCOMPARE(animation->duration(), 180);
+    QCOMPARE(popover->verticalScrollBarPolicy(), Qt::ScrollBarAlwaysOff);
+    QVERIFY(!popover->verticalScrollBar()->isVisible());
 
     QTRY_VERIFY_WITH_TIMEOUT(animation->state() == QAbstractAnimation::Stopped, 1000);
     QVERIFY(popover->height() <= host.height() / 2);
     QTRY_VERIFY_WITH_TIMEOUT(popover->verticalScrollBar()->maximum() > 0, 1000);
     QVERIFY(container->height() - (content->y() + content->height()) >= 8);
+    QVERIFY(host.children().indexOf(popover) < host.children().indexOf(&frame));
+    for (auto* child : popover->findChildren<QWidget*>())
+        QVERIFY(!OverlayScrollBarManager::isEdgeNavigationExclusion(child));
+    auto* bar = popover->verticalScrollBar();
+    QVERIFY(!bar->isVisible());
+    QVERIFY(!popover->horizontalScrollBar()->isVisible());
+    auto* target = popover->viewport();
+    const auto pos = target->rect().center();
+    QWheelEvent wheel(pos, target->mapToGlobal(pos), {}, QPoint(0, -120), Qt::NoButton,
+                      Qt::NoModifier, Qt::NoScrollPhase, false);
+    QApplication::sendEvent(target, &wheel);
+    QVERIFY(wheel.isAccepted());
+    QCOMPARE(bar->value(), 0);
 }
 
 void ChannelHeaderTextLabelTest::popoverReverseKeepsRenderedChildren()
