@@ -127,6 +127,12 @@ jobs:
             bash .github/osxcross/package.sh "$ARCH"
       - uses: actions/upload-artifact@v7
         with:
+          name: osxcross-link-map-${{ matrix.arch }}
+          path: build-osxcross/matterleast.map
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
           name: matterleast-macos-${{ matrix.arch }}
           path: package/matterleast-${{ steps.version.outputs.version }}-macos-${{ matrix.arch }}.dmg
           if-no-files-found: error
