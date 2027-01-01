@@ -63,45 +63,48 @@
 
 namespace {
 
-class ImageDecodeTask final : public QRunnable
+QSize fitImage(QSize size, QSize bounds)
 {
-public:
-    using Callback = std::function<void(QImage)>;
+    if (size.width() <= bounds.width() && size.height() <= bounds.height())
+        return size;
+    return size.scaled(bounds, Qt::KeepAspectRatio).expandedTo(QSize(1, 1));
+}
 
-    ImageDecodeTask(QByteArray data, Callback callback)
-        : data(std::move(data))
-        , callback(std::move(callback))
-    {
-        setAutoDelete(true);
-    }
-
-    void run() override
-    {
-        QImage image = QImage::fromData(data);
-        QObject* dispatcher = QCoreApplication::instance();
-        if (!dispatcher) {
-            return;
-        }
-
-        QMetaObject::invokeMethod(
-            dispatcher,
-            [callback = std::move(callback), image = std::move(image)]() mutable {
-                if (callback) {
-                    callback(std::move(image));
-                }
-            },
-            Qt::QueuedConnection);
-    }
-
-private:
-    QByteArray data;
-    Callback callback;
-};
-
-void decodeImageAsync(const QByteArray& data, ImageDecodeTask::Callback callback)
+QImage inlineRaster(QImage image, QSize bounds)
 {
-    QThreadPool::globalInstance()->start(
-        new ImageDecodeTask(data, std::move(callback)));
+    if (image.isNull() || bounds.isEmpty())
+        return image;
+    const auto target = fitImage(image.size(), bounds);
+    if (target != image.size()) {
+        auto scaled = image.scaled(target, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        if (!scaled.isNull())
+            return scaled;
+    }
+    return image;
+}
+
+template<typename Load, typename Callback>
+void decodeAsync(Load load, QSize bounds, Callback callback)
+{
+    QThreadPool::globalInstance()->start(QRunnable::create(
+        [load = std::move(load), bounds, callback = std::move(callback)]() mutable {
+            auto image = load();
+            const auto intrinsic = image.size();
+            image = inlineRaster(std::move(image), bounds);
+            if (auto* app = QCoreApplication::instance())
+                QMetaObject::invokeMethod(app,
+                    [callback = std::move(callback), image = std::move(image), intrinsic]() mutable {
+                        callback(std::move(image), intrinsic);
+                    }, Qt::QueuedConnection);
+        }));
+}
+
+void decodeImageAsync(const QByteArray& data, std::function<void(QImage)> callback)
+{
+    decodeAsync([data] { return QImage::fromData(data); }, {},
+        [callback = std::move(callback)](QImage image, QSize) {
+            if (callback) callback(std::move(image));
+        });
 }
 
 QPixmap roundedPixmap(const QPixmap& source, qreal radius)
@@ -122,6 +125,15 @@ QPixmap roundedPixmap(const QPixmap& source, qreal radius)
     painter.drawPixmap(0, 0, source);
 
     return rounded;
+}
+
+QPixmap displayPixmap(const QPixmap& source, QSize logical, qreal dpr)
+{
+    const qreal scale = qBound(qreal(1), qreal(source.width()) / logical.width(), dpr);
+    auto result = roundedPixmap(source.scaled(logical * scale, Qt::IgnoreAspectRatio,
+                                              Qt::SmoothTransformation), 5.0 * scale);
+    result.setDevicePixelRatio(scale);
+    return result;
 }
 
 } // namespace
@@ -183,9 +195,10 @@ AttachedImageFile::AttachedImageFile(AttachmentService& attachments,
                         return;
                     }
 
-                    decodeImageAsync(
-                        thumbnailContents,
-                        [self](QImage image) {
+                    decodeAsync(
+                        [thumbnailContents] { return QImage::fromData(thumbnailContents); },
+                        self->rasterBounds(),
+                        [self](QImage image, QSize intrinsic) {
                             if (!self) {
                                 return;
                             }
@@ -193,7 +206,7 @@ AttachedImageFile::AttachedImageFile(AttachmentService& attachments,
                                 self->showPreviewFallback();
                                 return;
                             }
-                            self->setPreviewPixmap(QPixmap::fromImage(image));
+                            self->setPreviewPixmap(QPixmap::fromImage(std::move(image)), intrinsic);
                         });
                 });
         });
@@ -215,22 +228,20 @@ AttachedImageFile::AttachedImageFile(AttachmentService& attachments,
         // Keep disk I/O and image decoding off the GUI thread; ask the decoder
         // for a bounded inline raster rather than allocating the full image.
         showPreviewFallback(false);
-        QThreadPool::globalInstance()->start(QRunnable::create([localPath, self, maxSize = QSize(1920, 1920)] {
+        decodeAsync([localPath] {
             QImageReader reader(localPath);
             reader.setDecideFormatFromContent(true);
             if (reader.format().toLower().startsWith("svg"))
-                return; // Preserve the server-side SVG rasterization boundary.
+                return QImage(); // Preserve the server-side SVG rasterization boundary.
             reader.setAutoTransform(true);
             const QSize size = reader.size();
-            if (size.isValid() && (size.width() > maxSize.width() || size.height() > maxSize.height()))
-                reader.setScaledSize(size.scaled(maxSize, Qt::KeepAspectRatio));
-            const auto image = reader.read();
-            if (auto* app = QCoreApplication::instance())
-                QMetaObject::invokeMethod(app, [self, image] {
-                    if (self && !image.isNull())
-                        self->setPreviewPixmap(QPixmap::fromImage(image));
-                }, Qt::QueuedConnection);
-        }));
+            if (!size.isEmpty() && (size.width() > 1920 || size.height() > 1920))
+                reader.setScaledSize(fitImage(size, QSize(1920, 1920)));
+            return reader.read();
+        }, rasterBounds(), [self](QImage image, QSize intrinsic) {
+            if (self && !image.isNull())
+                self->setPreviewPixmap(QPixmap::fromImage(std::move(image)), intrinsic);
+        });
         return;
     }
     // The attachment lives in a QListWidget row whose size hint comes from
@@ -258,9 +269,10 @@ AttachedImageFile::AttachedImageFile(AttachmentService& attachments,
                         return;
                     }
 
-                    decodeImageAsync(
-                        previewContents,
-                        [self, requestThumbnailFallback](QImage image) {
+                    decodeAsync(
+                        [previewContents] { return QImage::fromData(previewContents); },
+                        self->rasterBounds(),
+                        [self, requestThumbnailFallback](QImage image, QSize intrinsic) {
                             if (!self) {
                                 return;
                             }
@@ -268,7 +280,7 @@ AttachedImageFile::AttachedImageFile(AttachmentService& attachments,
                                 requestThumbnailFallback();
                                 return;
                             }
-                            self->setPreviewPixmap(QPixmap::fromImage(image));
+                            self->setPreviewPixmap(QPixmap::fromImage(std::move(image)), intrinsic);
                         });
                 });
         });
@@ -324,7 +336,7 @@ void AttachedImageFile::saveImageAs()
 
 QSize AttachedImageFile::previewAspectSize() const
 {
-    return !file_.imageSize.isEmpty() ? file_.imageSize : sourcePixmap.size();
+    return !file_.imageSize.isEmpty() ? file_.imageSize : intrinsicSize;
 }
 
 void AttachedImageFile::setTileSize(const QSize& size)
@@ -347,16 +359,23 @@ void AttachedImageFile::updateTilePreview()
     } else {
         ui->imagePreview->setMargin(0);
         ui->imagePreview->setStyleSheet(QString());
-        ui->imagePreview->setPixmap(roundedPixmap(sourcePixmap.scaled(
-            tileSize, Qt::KeepAspectRatio, Qt::SmoothTransformation), 5.0));
+        const auto size = intrinsicSize.scaled(tileSize, Qt::KeepAspectRatio).expandedTo(QSize(1, 1));
+        ui->imagePreview->setPixmap(displayPixmap(sourcePixmap, size, devicePixelRatioF()));
     }
     ui->imagePreview->setFixedSize(tileSize);
     ui->imagePreview->show();
     setFixedSize(tileSize);
 }
 
-void AttachedImageFile::setPreviewPixmap(QPixmap pixmap)
+QSize AttachedImageFile::rasterBounds() const
 {
+    // Leave room for growth within the configured limit, independent of the current column.
+    return previewFitSize(QWIDGETSIZE_MAX) * devicePixelRatioF();
+}
+
+void AttachedImageFile::setPreviewPixmap(QPixmap pixmap, QSize intrinsic)
+{
+    intrinsicSize = intrinsic;
     sourcePixmap = std::move(pixmap);
     ui->imagePreview->setText(QString());
     ui->imagePreview->setMargin(0);
@@ -438,10 +457,7 @@ int AttachedImageFile::previewWidthHint(int width) const
         const int maxWidth = std::max(120, previewFitSize(QWIDGETSIZE_MAX).width());
         return std::min({std::max(1, width), maxWidth, 360});
     }
-    const auto fit = previewFitSize(width);
-    const auto size = sourcePixmap.size();
-    return fit.width() < size.width() || fit.height() < size.height()
-        ? size.scaled(fit, Qt::KeepAspectRatio).width() : size.width();
+    return fitImage(intrinsicSize, previewFitSize(width)).width();
 }
 
 void AttachedImageFile::updatePreviewPixmap(bool notify)
@@ -454,23 +470,16 @@ void AttachedImageFile::updatePreviewPixmap(bool notify)
         return;
     }
 
-    QPixmap pixmap = sourcePixmap;
-    const auto fit = previewFitSize(availableWidth);
-    if (pixmap.width() > fit.width() || pixmap.height() > fit.height()) {
-        pixmap = pixmap.scaled(fit, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    }
-
-    pixmap = roundedPixmap(pixmap, 5.0);
-
-    ui->imagePreview->setPixmap(pixmap);
-    ui->imagePreview->setFixedSize(pixmap.size());
+    const auto size = fitImage(intrinsicSize, previewFitSize(availableWidth));
+    ui->imagePreview->setPixmap(displayPixmap(sourcePixmap, size, devicePixelRatioF()));
+    ui->imagePreview->setFixedSize(size);
     ui->imagePreview->show();
 
     if (layout()) {
         layout()->activate();
         setFixedSize(layout()->sizeHint().expandedTo(QSize(1, 1)));
     } else {
-        setFixedSize(pixmap.size().expandedTo(QSize(1, 1)));
+        setFixedSize(size);
     }
 
     updateGeometry();

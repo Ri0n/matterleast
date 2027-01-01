@@ -16,9 +16,9 @@ namespace Mattermost::Test {
 class PreviewHttpServer final : public QTcpServer
 {
 public:
-    PreviewHttpServer()
+    explicit PreviewHttpServer(QSize size = QSize(12, 8))
     {
-        QImage raster(12, 8, QImage::Format_ARGB32);
+        QImage raster(size, QImage::Format_ARGB32);
         raster.fill(Qt::blue);
         QBuffer buffer(&png_);
         if (!buffer.open(QIODevice::WriteOnly) || !raster.save(&buffer, "PNG"))

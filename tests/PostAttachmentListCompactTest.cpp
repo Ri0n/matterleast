@@ -21,6 +21,7 @@
 #include <QAction>
 
 #include "build-config.h"
+#include "Settings.h"
 
 static_assert(BUILD_MULTIMEDIA == MATTERLEAST_EXPECT_MULTIMEDIA,
               "The generated configuration must belong to this build");
@@ -74,6 +75,35 @@ private slots:
     void captureLocalOpen(const QUrl& url)
     {
         openedUrl = url;
+    }
+
+    void largePreviewReusesBoundedRaster()
+    {
+        const QSize original(1920, 1080);
+        Test::PreviewHttpServer server(original);
+        QVERIFY(server.isListening());
+        Backend backend;
+        backend.networkSession().setHost(server.host());
+        AttachmentService service;
+        service.setBackend(&backend);
+        BackendFile file(QJsonObject{{"id", "large-preview"}, {"name", "large.png"},
+                                     {"mime_type", "image/png"}});
+        AttachedImageFile card(service, file, QString());
+        card.setAvailableWidth(240);
+        card.show();
+        QTRY_VERIFY(!card.displayedImage().isNull());
+        QCOMPARE(card.previewAspectSize(), original);
+        const auto bounds = QSize(DOWNLOAD_IMAGE_MAX_WIDTH_DEFAULT, DOWNLOAD_IMAGE_MAX_HEIGHT_DEFAULT)
+            * card.devicePixelRatioF();
+        QCOMPARE(card.displayedImage().size(), original.scaled(bounds, Qt::KeepAspectRatio).boundedTo(original));
+        for (int width : {600, 160, 480, 240}) {
+            card.setAvailableWidth(width);
+            QCOMPARE(card.previewWidthHint(width), width);
+            QCoreApplication::processEvents();
+        }
+        card.setTileSize(QSize(180, 120));
+        QTest::qWait(30);
+        QCOMPARE(server.requests, QStringList{QStringLiteral("/api/v4/files/large-preview/preview")});
     }
 
     void backgroundAttachmentPreviewWaitsForWindow()
