@@ -86,6 +86,16 @@ The packaging workflow owns release artifacts for Ubuntu 22.04, Ubuntu 24.04, Ub
 
 Stable releases additionally build Ubuntu 26.10 (amd64, distribution Qt 6), including runtime, debug symbols and plugin SDK DEBs. Release explicitly enables `include_ubuntu_2610` in the reusable Packages workflow. Nightly, regular CI and manual Packages runs retain the existing targets. The non-LTS target uses the official `ubuntu:26.10` container on an Ubuntu 26.04 hosted runner and verifies the container OS version before building. It shares the existing Ubuntu DEB compilation, unit tests, dependency checks, package-layout and SDK audits. Publication requires all five 26.10 assets (runtime, symbols, SDK, Calls and Calls symbols); no separate packaging implementation.
 
+The native x64 Windows CI and distribution jobs enable
+`MATTERLEAST_COMPACT_MSVC_RUNTIME` for Release builds. Both standalone
+helpers link the CRT statically. Stage the toolchain's redistributable
+CRT DLLs in each version's bin directory so updates and rollback keep
+the matching runtime. Refresh these DLLs with toolchain security updates.
+This Widgets deployment omits Qt's optional software OpenGL and DirectX
+shader compiler payloads. Revisit those exclusions when adding GPU paths.
+The Windows job checks CRT imports and saves the application link map
+separately from downloadable packages.
+
 Windows NSIS packaging uses CPack components because the plugin SDK installs separate `Runtime` and `Development` components. CPack's NSIS generator overwrites `CPACK_NSIS_DEFINES` when component packaging is active, so project-owned installer VERSIONINFO must not be injected through that variable. Keep the VERSIONINFO directives in a preserved top-level NSIS template slot such as the project-supplied `CPACK_NSIS_BRANDING_TEXT_CODE`; the Windows package job verifies `ProductName`, `FileDescription`, `CompanyName`, `FileVersion` and `ProductVersion` on the resulting installer and should fail if this invariant regresses.
 
 The native DEB packages deliberately use each distribution's Qt.
