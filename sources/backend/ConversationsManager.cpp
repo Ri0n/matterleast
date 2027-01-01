@@ -4,6 +4,7 @@
  */
 
 #include "ConversationsManager.h"
+#include "DirectConversationSidebarPolicy.h"
 #include "SidebarConversationSearchPolicy.h"
 
 #include <algorithm>
@@ -776,9 +777,8 @@ void ConversationsManager::resolveNotificationChannelName(const QString& id)
             const auto data = doc.object();
             if (data.value("id").toString() != id) return;
             if (BackendChannel::getChannelType(data) == BackendChannel::directChannel) {
-                auto peers = data.value("name").toString().split(QStringLiteral("__"));
-                if (peers.size() != 2 || !peers.removeOne(currentUserId())) return;
-                resolvePeer(peers.first());
+                const auto peer = directConversationPeerUserId(currentUserId(), data.value("name").toString());
+                if (!peer.isEmpty()) resolvePeer(peer);
             } else {
                 remember(data.value("display_name").toString());
             }

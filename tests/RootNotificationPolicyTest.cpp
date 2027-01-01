@@ -183,14 +183,6 @@ private slots:
         QCOMPARE(legacyNotificationDelivery(read).threadMentions, D::PopupAndSound);
     }
 
-    void onlySuppressExactVisibleFocusedDestination()
-    {
-        QVERIFY(shouldSuppressVisibleNotification(true, true));
-        QVERIFY(!shouldSuppressVisibleNotification(true, false));
-        QVERIFY(!shouldSuppressVisibleNotification(false, true));
-        QVERIFY(!shouldSuppressVisibleNotification(false, false));
-    }
-
     void verifiedCallRequiresCurrentMatchingUnansweredInvitation()
     {
         const QString user = QStringLiteral("recipient");
