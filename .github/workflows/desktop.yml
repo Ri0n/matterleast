@@ -402,7 +402,7 @@ jobs:
             $options = @('-DBUILD_MULTIMEDIA=ON')
           }
           cmake -S . -B build -G Ninja `
-            -DCMAKE_BUILD_TYPE=Release -DQT_6=ON `
+            -DCMAKE_BUILD_TYPE=Release -DQT_6=ON -DMATTERLEAST_COMPACT_MSVC_RUNTIME=ON `
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache `
             -DMATTERLEAST_USE_KEYCHAIN=ON -DMATTERLEAST_BUNDLED_QCA=ON `
             -DMATTERLEAST_UPDATE_DEFAULT_CHANNEL="$env:MATTERLEAST_BUILD_UPDATE_CHANNEL" `
@@ -566,7 +566,8 @@ jobs:
       - name: Verify deployed runtime
         run: |
           $stage = Join-Path $env:GITHUB_WORKSPACE "stage"
-          cmake --install build --prefix "$stage"
+          # Portable updates only consume the versioned runtime, never SDK headers or import libraries.
+          cmake --install build --prefix "$stage" --component Runtime
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $version = (Get-Content build/matterleast-version.txt -Raw).Trim()
           $installId = (Get-Content build/matterleast-install-id.txt -Raw).Trim()
@@ -607,6 +608,22 @@ jobs:
             }
           }
 
+          # Check the shipped files, not the runner's preinstalled VC redistributable.
+          $crt = '(?im)^\s*((?:msvcp|vcruntime|concrt)14[\w.]*\.dll)\s*$'
+          $helpers = @("$stage/MatterLeastLauncher.exe", "$runtime/bin/MatterLeastUpdater.exe")
+          $dependencies = dumpbin.exe /DEPENDENTS @helpers | Out-String
+          if ($LASTEXITCODE -or $dependencies -match $crt) { throw "Helpers must have a static CRT" }
+          $files = Get-ChildItem $runtime -File -Recurse
+          $unwanted = $files | Where-Object { $_.Name -match '^(vc_redist.*\.exe|(?:opengl32sw|d3dcompiler_47|dxcompiler|dxil)\.dll)$' }
+          if ($unwanted) { throw "Unexpected deployment files: $($unwanted.Name)" }
+          $binaries = @($files | Where-Object { $_.Extension -in '.dll','.exe' } | ForEach-Object { $_.FullName })
+          $dependencies = dumpbin.exe /DEPENDENTS @binaries | Out-String
+          if ($LASTEXITCODE) { throw "Cannot inspect runtime imports" }
+          foreach ($match in [regex]::Matches($dependencies, $crt)) {
+            $dll = $match.Groups[1].Value
+            if (!(Test-Path "$runtime/bin/$dll")) { throw "Missing app-local runtime $dll" }
+          }
+          $files | Sort-Object Length -Descending | Select-Object -First 15 Name, Length | Format-Table
           # The bundled Windows provider is now native CNG/wincrypto.
           # A reintroduced libssl/libcrypto import would break portable builds.
           $exe = Join-Path $runtime "bin/matterleast.exe"
@@ -732,6 +749,14 @@ jobs:
           $output = Join-Path $installer.DirectoryName "matterleast-$version-windows-x64-installer.exe"
           Move-Item -LiteralPath $installer.FullName -Destination $output
           "path=$output" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Retain native link map for size analysis
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-msvc-link-map
+          path: build/matterleast.map
+          retention-days: 7
+          if-no-files-found: error
 
       - name: Upload Windows installer
         uses: actions/upload-artifact@v7
