@@ -1,0 +1,84 @@
+name: Desktop performance
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/desktop-performance.yml'
+      - 'tests/performance/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-performance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    # Bootstrap this suite on its own PR only. Normal use is manual.
+    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'perf/desktop-scenarios'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install Linux desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config ccache libssl-dev libhunspell-dev \
+            qtbase5-dev qttools5-dev qttools5-dev-tools libqt5svg5-dev libqt5websockets5-dev \
+            libqt5sql5-sqlite libqca-qt5-2-dev libqca-qt5-2-plugins libxss-dev fonts-dejavu-core
+      - name: Resolve the latest published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name > "$RUNNER_TEMP/release-tag"
+      - name: Build only the scenario executable for three revisions
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/desktop-perf"
+          mkdir -p "$root" results
+          export CCACHE_DIR="$root/ccache"
+          ccache --max-size=2G
+          tag=$(cat "$RUNNER_TEMP/release-tag")
+          test -n "$tag"
+          echo "Latest stable release $tag"
+          for role in release master candidate; do
+            case "$role" in
+              release) ref="refs/tags/$tag" ;;
+              master) ref=refs/remotes/origin/master ;;
+              candidate) ref=HEAD ;;
+            esac
+            sha=$(git rev-parse --verify "$ref^{commit}")
+            printf '%s\t%s\t%s\n' "$role" "$ref" "$sha" >> results/revisions.tsv
+            git worktree add --detach "$root/src" "$sha"
+            cp tests/performance/DesktopScenarios.cpp "$root/src/tests/DesktopScenarios.cpp"
+            cat >> "$root/src/CMakeLists.txt" <<'CMAKE'
+
+          add_executable(desktop-scenarios EXCLUDE_FROM_ALL tests/DesktopScenarios.cpp resource.qrc)
+          target_link_libraries(desktop-scenarios PRIVATE matterleast-widgets Qt5::Test)
+          target_include_directories(desktop-scenarios PRIVATE sources tests)
+          CMAKE
+            cmake -S "$root/src" -B "$root/build" -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" \
+              -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DQT_6=OFF -DBUILD_TESTING=ON \
+              -DBUILD_MULTIMEDIA=OFF -DMATTERLEAST_ENABLE_AI=OFF -DMATTERLEAST_USE_KEYCHAIN=OFF
+            cmake --build "$root/build" --parallel 3 --target desktop-scenarios
+            cp "$root/build/desktop-scenarios" "$root/$role"
+            git worktree remove --force "$root/src"
+            rm -rf "$root/build"
+          done
+          ccache --show-stats
+          { qmake -query QT_VERSION; c++ --version; uname -a; } > results/environment.txt
+      - name: Run six scenarios and compare
+        run: python3 tests/performance/compare.py "$RUNNER_TEMP/desktop-perf" results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-performance
+          path: results/
+          retention-days: 14
