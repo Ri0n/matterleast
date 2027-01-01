@@ -23,8 +23,13 @@ for trial in 1 2; do
       adb shell am force-stop com.google.android.apps.nexuslauncher
     fi
   done
-  sleep 10
-  adb exec-out screencap -p > "screen-$trial.png"
+  for frame in {1..12}; do
+    sleep 4
+    adb exec-out screencap -p > "screen-$trial.png"
+    # Wait for content below the system bars, not just a focused splash window.
+    if convert "screen-$trial.png" -gravity center -crop 90%x75%+0+0 +repage -colorspace Gray -format '%[fx:maxima-minima]' info: | awk '{exit !($1 > 0.35)}'; then break; fi
+    test "$frame" -lt 12
+  done
   adb shell pidof "$app"
   adb shell dumpsys activity activities > activity.txt
   grep -E 'ResumedActivity|topResumedActivity|mResumedActivity' activity.txt | grep -F "$app/.MatterLeastActivity"
