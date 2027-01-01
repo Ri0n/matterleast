@@ -1,0 +1,15 @@
+name: Test bookmark edits on Android 3.7
+on:
+  push:
+    branches: [test/android-bookmark-rename-860]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  android:
+    uses: ./.github/workflows/android-debug.yml
+    secrets: inherit
+    with:
+      version: '3.7'
+      source_ref: '77d8857f071be4cbc714d185209dfb6b3cc8177c'
+      package_release: true
