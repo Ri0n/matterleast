@@ -9094,7 +9094,7 @@ private slots:
         window.show();
         for (const QString& scheme : {QStringLiteral("light"), QStringLiteral("lavender"),
                                       QStringLiteral("sandstone"), QStringLiteral("lagoon"),
-                                      QStringLiteral("nordic"), QStringLiteral("twilight"),
+                                      QStringLiteral("nordic"), QStringLiteral("twilight"), QStringLiteral("amber-dusk"),
                                       QStringLiteral("dark"), QStringLiteral("default")}) {
             qApp->setProperty(key, scheme);
             const auto colors = AppearancePalette::forScheme(scheme);
@@ -9110,7 +9110,7 @@ private slots:
             // owns the process palette and can restore it on the next event.
             window.setPalette(palette);
             const auto expected = scheme == QStringLiteral("light") || scheme == QStringLiteral("default")
-                    || scheme == QStringLiteral("dark") ? palette.color(QPalette::Base) : colors.chat.background;
+                    || scheme == QStringLiteral("dark") ? palette.color(QPalette::Base) : colors.sidebarBackground;
             for (QTreeView* list : {static_cast<QTreeView*>(tree), static_cast<QTreeView*>(activity)}) {
                 QCOMPARE(list->frameWidth(), 0);
                 auto* viewport = list->viewport();

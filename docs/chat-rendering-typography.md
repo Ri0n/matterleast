@@ -199,10 +199,12 @@ the scroll position remains zero, changing the setting updates an existing
 post and code preview expansion is reversible. SUSE/Qt 6.12.1 manual validation
 remains pending.
 
-Named color schemes (Nordic, Forest, Twilight, Lagoon, Sandstone, Lavender)
+Named color schemes (Nordic, Forest, Twilight, Amber Dusk, Lagoon, Sandstone, Lavender)
 share sidebar/composer chrome, distinct chat backgrounds, and coordinated
 incoming/outgoing fills. Palette and chat layout remain independent. Both
 frontends consume the same palette definitions; no QML layout changes.
+Amber Dusk uses an unpatterned chat background, amber highlights, green
+unread labels and ten fixed thread accents.
 Twilight uses a cool dark-blue, non-black conversation background with the
 existing wallpaper at its original opacity (0.16), matching blue-gray chrome
 and distinct blue incoming/outgoing fills. The existing scheme identifier is

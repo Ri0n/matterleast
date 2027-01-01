@@ -184,6 +184,22 @@ private:
                 {QColor("#0E1621"), QColor("#182533"), QColor("#2B5278"), 0.16}
             };
         }
+        if (scheme == QLatin1String("amber-dusk")) {
+            AppearancePalette colors{
+                QColor("#1c1f26"), QColor("#313542"), QColor("#1c1f26"), QColor("#d9d1c9"), QColor("#d9d1c9"), QColor("#b3aca6"),
+                QColor("#a19b96"), QColor("#82a2d9"), QColor("#d9b445"), QColor("#181b21"), QColor("#414656"), QColor("#4e5468"),
+                {QColor("#242730"), QColor("#313542"), QColor("#414656"), 0.0}
+            };
+            colors.sidebarBackground = colors.window;
+            colors.unreadChannel = QColor("#92bf8e");
+            colors.threads.randomHues = false;
+            colors.threads.opacity = 0.07;
+            colors.threads.accents = {
+                QColor("#82a2d9"), QColor("#92bf8e"), QColor("#b394de"), QColor("#f5a97f"), QColor("#4cbaa4"),
+                QColor("#d68fb8"), QColor("#b1b6e2"), QColor("#e07f7f"), QColor("#d9b445"), QColor("#e1b9b9")
+            };
+            return colors;
+        }
         if (scheme == QLatin1String("lagoon")) {
             return {
                 QColor("#D8EBE9"), QColor("#D8EBE9"), QColor("#CEE5E2"), QColor("#23433F"), QColor("#23433F"), QColor("#587B75"), QColor("#5B7974"), QColor("#1A625E"), QColor("#287C77"), QColor("#ffffff"), QColor("#A9CECA"), QColor("#287C77"),

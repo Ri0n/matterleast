@@ -288,13 +288,21 @@ private slots:
             const auto palette = AppearancePalette::builtinForScheme(id);
             const auto entry = palette.toEntry(AppearanceCatalog::builtinName(id), AppearanceCatalog::builtinDark(id));
             QVERIFY(AppearanceCatalog::validEntry(entry));
-            QCOMPARE(palette.unreadChannel, palette.text);
-            QCOMPARE(palette.sidebarBackground, palette.chat.background);
+            const bool amber = id == QLatin1String("amber-dusk");
+            QCOMPARE(palette.unreadChannel, amber ? QColor("#92bf8e") : palette.text);
+            QCOMPARE(palette.sidebarBackground, amber ? palette.window : palette.chat.background);
             QCOMPARE(palette.header, palette.window);
             QCOMPARE(palette.sidebarHeader, palette.window);
             QCOMPARE(palette.sidebarText, palette.text);
             QCOMPARE(palette.sidebarHeaderText, palette.headerText);
-            QVERIFY(AppearancePalette::mobileForScheme(id).header != palette.window);
+            QCOMPARE(AppearancePalette::mobileForScheme(id).header == palette.window, amber);
+            if (amber) {
+                QVERIFY(AppearanceCatalog::builtinDark(id));
+                QCOMPARE(palette.accent, QColor("#d9b445"));
+                QVERIFY(!palette.threads.randomHues);
+                QCOMPARE(palette.threads.accents.size(), 10);
+                QCOMPARE(palette.threads.opacity, qreal(0.07));
+            }
             auto legacy = entry;
             auto colors = legacy.value("colors").toObject();
             colors.remove("unreadChannel");
@@ -619,6 +627,8 @@ private slots:
         QVERIFY(light->isEnabled());
         QVERIFY(light->currentData().toString().isEmpty());
         QVERIFY(!page->findChild<QComboBox*>(QStringLiteral("appearanceColorScheme")));
+        QVERIFY(dark->findData(QStringLiteral("amber-dusk")) >= 0);
+        QCOMPARE(light->findData(QStringLiteral("amber-dusk")), -1);
         const QString id = QStringLiteral("custom-preview-test");
         AppearanceCatalog catalog;
         QVERIFY(catalog.setEntry(id, AppearancePalette::builtinForScheme(QStringLiteral("light"))

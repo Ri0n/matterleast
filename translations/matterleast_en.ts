@@ -4,6 +4,10 @@
 <context>
     <name>ApplicationSettings</name>
     <message>
+        <source>Amber Dusk</source>
+        <translation>Amber Dusk</translation>
+    </message>
+    <message>
         <source>Hide threads older than this many days. Zero shows up to 60 days.</source>
         <translation>Hide threads older than this many days. Zero shows up to 60 days.</translation>
     </message>

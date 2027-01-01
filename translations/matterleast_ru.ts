@@ -4,6 +4,10 @@
 <context>
     <name>ApplicationSettings</name>
     <message>
+        <source>Amber Dusk</source>
+        <translation>Янтарные сумерки</translation>
+    </message>
+    <message>
         <source>Hide threads older than this many days. Zero shows up to 60 days.</source>
         <translation>Скрывать обсуждения старше указанного числа дней. При нуле показываются обсуждения за последние 60 дней.</translation>
     </message>

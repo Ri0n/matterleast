@@ -12,7 +12,7 @@ namespace Mattermost {
 
 const QStringList& AppearanceCatalog::builtinIds()
 {
-    static const QStringList values{"light", "dark", "nordic", "forest", "twilight", "lagoon", "sandstone", "lavender"};
+    static const QStringList values{"light", "dark", "nordic", "forest", "twilight", "lagoon", "sandstone", "lavender", "amber-dusk"};
     return values;
 }
 
@@ -24,6 +24,7 @@ QString AppearanceCatalog::builtinName(const QString& id)
     if (id == QLatin1String("nordic")) return tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Nordic"));
     if (id == QLatin1String("forest")) return tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Forest"));
     if (id == QLatin1String("twilight")) return tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Twilight"));
+    if (id == QLatin1String("amber-dusk")) return tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Amber Dusk"));
     if (id == QLatin1String("lagoon")) return tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Lagoon"));
     if (id == QLatin1String("sandstone")) return tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Sandstone"));
     if (id == QLatin1String("lavender")) return tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Lavender"));
