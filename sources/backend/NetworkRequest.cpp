@@ -26,6 +26,9 @@
 
 #include "NetworkSessionContext.h"
 
+#include <QHttpMultiPart>
+#include <QUuid>
+
 namespace Mattermost {
 
 const QString NetworkRequest::mattermostMain = QStringLiteral("api/v4/");
@@ -43,6 +46,15 @@ NetworkRequest::NetworkRequest(const NetworkSessionContext& context,
                                bool useCache)
     : QNetworkRequest(context.request(urlRoot, url, useCache))
 {
+}
+
+void NetworkRequest::setFormDataBoundary(QHttpMultiPart& body)
+{
+    // Keep the delimiter a simple, unquoted HTTP token. Qt's default
+    // quoted Base64 boundary can contain slashes and plus signs.
+    const auto boundary = QByteArrayLiteral("----FormBoundary") + QUuid::createUuid().toRfc4122().toHex();
+    body.setBoundary(boundary);
+    setRawHeader("Content-Type", QByteArrayLiteral("multipart/form-data; boundary=") + boundary);
 }
 
 NetworkRequest::~NetworkRequest() = default;
