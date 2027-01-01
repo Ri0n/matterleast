@@ -120,23 +120,6 @@ void InteractiveTextEdit::setCompletionRules(QVector<CompletionRule> rules)
     hideCompletion();
 }
 
-void InteractiveTextEdit::addCompletionRule(CompletionRule rule)
-{
-    if (rule.prefix.isEmpty() || !rule.provider) {
-        return;
-    }
-    completionRules.push_back(std::move(rule));
-}
-
-void InteractiveTextEdit::clearCompletionRules()
-{
-    endCompletionQuery();
-    completionRules.clear();
-    completionDelayTimer.stop();
-    completionMayOpen = false;
-    hideCompletion();
-}
-
 bool InteractiveTextEdit::completionPopupVisible() const
 {
     return completionView && completionView->isVisible();

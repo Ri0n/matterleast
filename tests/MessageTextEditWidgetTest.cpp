@@ -681,7 +681,7 @@ private slots:
         connect(&editor, &QTextEdit::textChanged, &editor, [&] {
             if (!invalidatedRules) {
                 invalidatedRules = true;
-                editor.clearCompletionRules();
+                editor.setCompletionRules({});
             }
         });
 

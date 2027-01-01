@@ -248,6 +248,7 @@ public:
     int returnedReplies = 0;
     bool failPost = false;
     QJsonObject createdPostResponse;
+    int postCreateRequests = 0;
     bool startupChannels = false;
     bool secondChannel = false;
     bool crtMentionFixture = false;
@@ -363,6 +364,7 @@ public:
                         body = R"({"id":"f","username":"missing.name"})";
                     } else if (!createdPostResponse.isEmpty() && input.startsWith("POST ")
                         && url.path() == "/api/v4/posts") {
+                        ++postCreateRequests;
                         body = QJsonDocument(createdPostResponse).toJson(QJsonDocument::Compact);
                     } else if (publicDirectoryFixture && input.startsWith("POST ")
                                && url.path() == "/api/v4/channels/public-0/members") {
@@ -9453,8 +9455,9 @@ private slots:
         QSignalSpy accepted(&backend, &Backend::localPostAccepted);
         server.createdPostResponse = {{"id", "sent-old"}, {"channel_id", old->id},
             {"user_id", "user"}, {"message", "sent"}, {"create_at", 500}};
-        PostCreateService::instance(backend).createPost(*old, QStringLiteral("sent"), {});
+        backend.postCreator().createPostDetailed(*old, QStringLiteral("sent"), {}, {}, {}, {}, {});
         QTRY_COMPARE(accepted.size(), 1);
+        QCOMPARE(server.postCreateRequests, 1);
         QCOMPARE(incoming.size(), 0);
         QCOMPARE(old->last_post_at, uint64_t(500));
         QCOMPARE(oldRow->parentNode()->indexOfChild(oldRow), 0);
@@ -9468,8 +9471,9 @@ private slots:
 
         server.createdPostResponse = {{"id", "sent-hidden"}, {"channel_id", hidden->id},
             {"user_id", "user"}, {"message", "sent"}, {"create_at", 600}};
-        PostCreateService::instance(backend).createPost(*hidden, QStringLiteral("sent"), {});
+        backend.postCreator().createPostDetailed(*hidden, QStringLiteral("sent"), {}, {}, {}, {}, {});
         QTRY_COMPARE(accepted.size(), 2);
+        QCOMPARE(server.postCreateRequests, 2);
         QCOMPARE(incoming.size(), 0);
         auto* hiddenRow = rowFor(hidden->id);
         QVERIFY(hiddenRow);
@@ -9603,6 +9607,11 @@ private slots:
             && tree->getCurrentPage()->session() == &second);
         QPointer<ChatArea> secondPage(tree->getCurrentPage());
         QCOMPARE(window.backendOrNull(), &first);
+        // Only the displayed account's channel can suppress a notification.
+        auto& visibility = NavigationUiController::instance(window);
+        QVERIFY(!visibility.isConversationVisible(first, QStringLiteral("channel"), {}));
+        QCOMPARE(visibility.isConversationVisible(second, QStringLiteral("channel"), {}),
+                 window.isActiveWindow());
 
         window.setVisibleAccounts({"a"}, {}, "recent");
         window.bindViewNavigation(&onlyA);
@@ -9630,6 +9639,7 @@ private slots:
         QPointer<PostCollectionView> retainedDrafts(
             qobject_cast<PostCollectionView*>(stack->currentWidget()));
         QVERIFY(retainedDrafts);
+        QVERIFY(!visibility.isConversationVisible(second, QStringLiteral("channel"), {}));
         QCOMPARE(retainedDrafts->viewMode(), PostCollectionView::Mode::Drafts);
         window.releaseSessionViews(accountB, second, true);
         QVERIFY(retainedDrafts);

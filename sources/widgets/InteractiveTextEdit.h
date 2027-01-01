@@ -58,8 +58,6 @@ public:
     ~InteractiveTextEdit() override;
 
     void setCompletionRules(QVector<CompletionRule> rules);
-    void addCompletionRule(CompletionRule rule);
-    void clearCompletionRules();
 
     /**
      * Re-query the active completion provider after its data changes

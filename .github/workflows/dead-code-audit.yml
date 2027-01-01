@@ -1,5 +1,7 @@
 name: Dead code audit
 on:
+  push:
+    branches: ['audit/run-575-after-886']
   workflow_dispatch:
 
 permissions:

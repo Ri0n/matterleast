@@ -28,6 +28,10 @@ but never represents loss of unsent user/server state because the cache is dispo
 
 ## Direct cache-first `loadPost()`
 
+The store and service both return a single raw post for a direct hit and an empty
+object for a miss. The store skips the LRU update when the previous access is
+still within the touch interval. Range reads use recorded tail windows.
+
 Direct lookup is conservative:
 
 - SQLite and HTTP start independently;

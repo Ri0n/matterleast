@@ -14,6 +14,7 @@
 #include "backend/Storage.h"
 #include "backend/AttachmentService.h"
 #include "backend/ChannelReferenceService.h"
+#include "backend/PostCreateService.h"
 #include "backend/PostRepository.h"
 #include "backend/ConversationsManager.h"
 #include "backend/FollowingModel.h"
@@ -762,7 +763,8 @@ private slots:
                 [&](BackendChannel&, const BackendPost&) { ++accepted; });
         connect(session, &Backend::onNewPost, this,
                 [&](BackendChannel&, const BackendPost&) { ++incoming; });
-        session->addPost(*oldChannel, QStringLiteral("Headless send"), {});
+        session->postCreator().createPostDetailed(
+            *oldChannel, QStringLiteral("Headless send"), {}, {}, {}, {}, {});
         QTRY_COMPARE(server.postCreates.size(), 1);
         QCOMPARE(server.postCreates.first().value("message").toString(), QStringLiteral("Headless send"));
         QTRY_COMPARE(accepted, 1);

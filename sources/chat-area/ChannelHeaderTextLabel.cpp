@@ -21,7 +21,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <utility>
 
 #include <QAbstractAnimation>
 #include <QApplication>
@@ -352,11 +351,6 @@ void ChannelHeaderTextLabel::refreshPalette()
                 updatePopoverGeometry(false);
         }
     });
-}
-
-void ChannelHeaderTextLabel::setLinkHandler(LinkHandler handler)
-{
-    linkHandler = std::move(handler);
 }
 
 void ChannelHeaderTextLabel::setLinkTeamName(const QString& teamName)
@@ -866,10 +860,6 @@ Backend* ChannelHeaderTextLabel::linkBackend() const
 void ChannelHeaderTextLabel::openLink(const QUrl& url)
 {
     if (!url.isValid()) {
-        return;
-    }
-    if (linkHandler) {
-        linkHandler(url);
         return;
     }
 

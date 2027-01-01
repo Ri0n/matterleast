@@ -172,6 +172,10 @@ private slots:
                                              QStringLiteral("other__peer")).isEmpty());
         QVERIFY(directConversationPeerUserId(QStringLiteral("me"),
                                              QStringLiteral("malformed")).isEmpty());
+        QVERIFY(directConversationPeerUserId(QStringLiteral("me"),
+                                             QStringLiteral("me__")).isEmpty());
+        QVERIFY(directConversationPeerUserId(QStringLiteral("me"),
+                                             QStringLiteral("me__peer__other")).isEmpty());
     }
 
     void promotesRealtimeConversationWithoutDuplicates()

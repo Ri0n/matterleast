@@ -42,8 +42,10 @@ The decorator is responsible for:
 - preserving semantic identity through `postIdAt()`;
 - caching rejected post IDs across resident-body eviction;
 - leaving unresolved/non-resident rows provisionally present until there is enough post data to
-  evaluate the predicate;
-- `setPredicate()` / `invalidatePost()` for future policies whose acceptance can change.
+  evaluate the predicate.
+
+The predicate is fixed at construction. The projection re-evaluates posts as the wrapped
+source reports available ranges or restores resident bodies.
 
 It must **not**:
 

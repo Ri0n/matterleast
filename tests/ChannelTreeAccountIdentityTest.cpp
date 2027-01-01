@@ -815,10 +815,9 @@ private slots:
         QCOMPARE(resets.count(), 0);
 
         // A team materialized after the first snapshot goes under its server.
-        auto* late = tree.appendNode();
-        late->setData(SidebarItem::KindRole, int(SidebarItem::Team));
-        late->setData(SidebarItem::AccountIdRole, QStringLiteral("b"));
-        tree.attachTeamToAccountRoot(late);
+        auto* late = ensureSidebarTeam(*tree.sidebarModel(), QStringLiteral("b"),
+                                       QStringLiteral("late-team"), QStringLiteral("Team C")).first;
+        QVERIFY(late);
         QCOMPARE(late->parentNode(), bRoot);
 
         // A singleton View restores the original team-root hierarchy.
@@ -871,16 +870,19 @@ private slots:
         QVERIFY(secondStorage.addDirectChannel(
             QJsonObject{{"id", channelId}, {"type", "D"}, {"name", "self__peer"}}));
 
-        for (const QString& accountId : {QStringLiteral("a"), QStringLiteral("b")}) {
+        const auto addChannel = [&](const QString& accountId) {
             auto* row = new SidebarTreeNode;
             row->setData(SidebarItem::KindRole, int(SidebarItem::Channel));
             row->setData(SidebarItem::IdRole, channelId);
             row->setData(SidebarItem::AccountIdRole, accountId);
             tree.addTopLevelItem(row);
-        }
+            return QPersistentModelIndex(tree.indexFromItem(row));
+        };
+        const auto firstRow = addChannel(firstAccount.id());
+        const auto secondRow = addChannel(secondAccount.id());
 
         // Exercise the real menu instead of overriding a legacy item method.
-        const auto actionsFor = [&](const QString& accountId) {
+        const auto actionsFor = [&](const QPersistentModelIndex& index) {
             QStringList actions;
             QTimer closeMenu;
             closeMenu.setSingleShot(true);
@@ -892,19 +894,21 @@ private slots:
                 }
             });
             closeMenu.start(0);
-            tree.showChannelContextMenuForAccount(channelId, accountId, {});
+            if (auto* row = tree.itemFromIndex(index))
+                tree.showConversationContextMenu(*row, {});
             closeMenu.stop();
             return actions;
         };
-        const auto secondActions = actionsFor(QStringLiteral("b"));
+        const auto secondActions = actionsFor(secondRow);
         QVERIFY(secondActions.contains(QStringLiteral("viewConversationProfileAction")));
         QVERIFY(!secondActions.contains(QStringLiteral("convertGroupMessageAction")));
-        const auto firstActions = actionsFor(QStringLiteral("a"));
+        const auto firstActions = actionsFor(firstRow);
         QVERIFY(firstActions.contains(QStringLiteral("convertGroupMessageAction")));
         QVERIFY(!firstActions.contains(QStringLiteral("viewConversationProfileAction")));
 
         tree.unregisterAccountBackend(QStringLiteral("b"), &second);
-        QVERIFY(actionsFor(QStringLiteral("b")).isEmpty());
+        QVERIFY(secondRow.isValid());
+        QVERIFY(actionsFor(secondRow).isEmpty());
     }
 
     void channelSourcesRetainAccountSignalsButRetireSessionConnections()
@@ -1148,8 +1152,6 @@ private slots:
         auto& secondAccount = AccountTestSession::createAccount(manager, QStringLiteral("b"));
         auto firstSession = AccountTestSession::create(firstAccount);
         auto secondSession = AccountTestSession::create(secondAccount);
-        Backend& first = *firstSession;
-        Backend& second = *secondSession;
         ChannelTree tree;
         QVERIFY(tree.registerAccount(firstAccount));
         QVERIFY(tree.registerAccount(secondAccount));
@@ -1163,8 +1165,6 @@ private slots:
             tree.addTopLevelItem(entry.first);
         }
 
-        tree.populateSidebars(first);
-        tree.populateSidebars(second);
         auto& firstSidebar = firstAccount.conversations();
         auto& secondSidebar = secondAccount.conversations();
         emit secondSidebar.channelMutedChanged(QStringLiteral("shared-remote-id"), true);

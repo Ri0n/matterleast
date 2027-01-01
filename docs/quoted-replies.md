@@ -126,7 +126,7 @@ The experimental `alotts/f96f50b` path of enabling unrestricted HTML in
 strip or escape the wrapper selectively and preserve textual content using a
 bounded, explicitly tested conversion; ordinary Markdown remains canonical.
 
-For outgoing ordinary quoted replies, `PendingPostService::enqueueMessage` builds the wire fallback from the resident quote target and stores the explicit reply property together with the immutable outgoing payload. Retrying never recomputes that quote. The `PostCreateService::editPost(BackendPost, ...)` overload preserves the existing fallback when saving editor text. The desktop editor still owns selection and preview widgets; another frontend can submit through the same services.
+For outgoing ordinary quoted replies, `PendingPostService::enqueueMessage` builds the wire fallback from the resident quote target and stores the explicit reply property together with the immutable outgoing payload. Retrying never recomputes that quote. `PostCreateService::captureEdit` preserves the existing fallback in the edit request before uploads begin. The desktop editor still owns selection and preview widgets; another frontend can submit through the same services.
 
 ## Partial text quotes
 

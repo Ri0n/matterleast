@@ -232,30 +232,6 @@ void FilteredPostSource::requestBeforeFirst(RequestReason reason, quint64 genera
     }
 }
 
-void FilteredPostSource::setPredicate(Predicate nextPredicate)
-{
-    predicate = std::move(nextPredicate);
-    rejectedPostIds.clear();
-    if (source) {
-        for (int index : source->availableIndices()) evaluateRange(index, index);
-    }
-    applyRejectedSourceIndices(currentRejectedSourceIndices());
-}
-
-void FilteredPostSource::invalidatePost(const QString& postId)
-{
-    if (!source || postId.isEmpty()) {
-        return;
-    }
-
-    rejectedPostIds.remove(postId);
-    const int sourceIndex = source->indexOfPost(postId);
-    if (sourceIndex >= 0) {
-        evaluateRange(sourceIndex, sourceIndex);
-    }
-    applyRejectedSourceIndices(currentRejectedSourceIndices());
-}
-
 void FilteredPostSource::evaluateRange(int first, int last)
 {
     if (!source || sourceCount <= 0) {

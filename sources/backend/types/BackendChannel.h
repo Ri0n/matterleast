@@ -162,12 +162,10 @@ signals:
 	void onDeletedPostBodyEvicted(const QString& postId);
 	void onPostBodyAvailabilityChanged(const QString& postId, bool available);
 
-	void onUserTyping (const BackendUser& user);
     // Transient events routed by account and qualified by thread root.
     void typingObserved(const QString& rootId, const QString& userId, int lifetimeMs);
     void typingProfileResolved(const QString& userId);
     void typingEnded(const QString& rootId, const QString& userId);
-	void onMissedPosts ();
 	void onLeave ();
 	void onUserAdded (const BackendUser& user);
 	void onUserRemoved (const BackendUser& user);

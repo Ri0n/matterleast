@@ -47,15 +47,6 @@ public:
     bool canRequestBeforeFirst() const override;
     void requestBeforeFirst(RequestReason reason, quint64 generation) override;
 
-    /** Replace the predicate and re-project all currently resident rows. */
-    void setPredicate(Predicate predicate);
-
-    /**
-     * Drop the cached decision for one post and re-evaluate it when possible.
-     * Predicates over immutable fields never need to call this.
-     */
-    void invalidatePost(const QString& postId);
-
     AbstractPostSource* wrappedSource() const override { return source.data(); }
     bool isPostPositionAuthoritative(const QString& postId) const override
     {
@@ -94,7 +85,7 @@ private:
     int filteredInsertionIndexForSource(int sourceIndex) const;
 
     QPointer<AbstractPostSource> source;
-    Predicate predicate;
+    const Predicate predicate;
 
     // Cache only rejected identities. Accepted and unresolved rows have the same
     // projection behavior, which keeps this adapter sparse even for huge chats.

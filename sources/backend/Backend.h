@@ -36,7 +36,6 @@
 #include <QPointer>
 #include <QList>
 #include <QSet>
-#include <QAtomicInteger>
 #include <QTimer>
 #include <QStringList>
 
@@ -55,7 +54,6 @@ class QJsonObject;
 
 namespace Mattermost {
 
-struct BackendNewPollData;
 
 class AttachmentUploadService;
 class PostCreateService;
@@ -77,7 +75,6 @@ public:
     void retire();
     ~Backend() override;
 
-	bool autoLoginEnabled ();
     bool lastLoginFailureTransient() const { return _lastLoginFailureTransient; }
     const LoginFailure& lastLoginFailure() const { return _lastLoginFailure; }
     bool canCreatePersonalAccessToken() const;
@@ -218,32 +215,18 @@ public:
     void editChannelHeader(BackendChannel& channel, const QString& header,
                            StatusUpdateResult callback);
 
-	//add new post in a channel (/posts)
-	void addPost (BackendChannel& channel, const QString& message, const QList<QString>& attachments, const QString& rootID = "");
-	void addPost (BackendChannel& channel, const QString& message, const QList<QString>& attachments,
-	              const QString& rootID, const QJsonObject& props);
-
-	//edit post (/posts/{post_id}/patch)
-	void editPost (const QString& postID, const QString& message, const QList<QString>& attachments);
-
 	//delete a post (/posts/{post_id})
 	void deletePost (const QString postID);
     void deletePostChecked (const QString postID, std::function<void(bool)> done);
 
 	// pin/unpin a post (/posts/{post_id}/pin, /posts/{post_id}/unpin)
-	void pinPost(const QString& postID, const QString& channelID);
-	void unpinPost(const QString& postID, const QString& channelID);
     void setPostPinned(const QString& postId, const QString& channelId, bool pinned);
     bool pinChangePending(const QString& postId) const { return _pendingPins.contains(postId); }
     void setPostPinnedChecked(const QString& postId, const QString& channelId, bool pinned, std::function<void(bool)> done);
 
-	//add a poll (/actions/dialogs/submit /plugins/com.github.matterpoll.matterpoll/api/v1/polls/create)
-	void addPoll (BackendChannel& channel, const BackendNewPollData& pollData);
-
 	//add/remove the logged-in user's reaction
 	void addPostReaction(const QString& postID, const QString& emojiName);
     void addPostReactionChecked(const QString& postID, const QString& emojiName, std::function<void(bool)> done);
-	void removePostReaction(const QString& postID, const QString& emojiName);
     void removePostReactionChecked(const QString& postID, const QString& emojiName, std::function<void(bool)> done);
     // Pickers ensure a reaction exists; clicking a reaction chip toggles it.
     enum class ReactionAction { EnsureAdded, Toggle };
@@ -320,10 +303,6 @@ public:
 	//remove a user from a channel (/channels/{channel_id}/members/{user_id})
 	void removeUserFromChannel (const BackendChannel& channel, const QString& userID,
                                 StatusUpdateResult completed = {});
-
-	//join a channel (addUserToChannel for loginUser)
-	void joinChannel (const BackendChannel& channel,
-	                  std::function<void()> callback = {});
 
 	//leave a channel (/channels/{channel_id}/members/{user_id})
 	void leaveChannel (const BackendChannel& channel, StatusUpdateResult completed = {});
@@ -550,7 +529,6 @@ private:
     int _webSocketRetryFailures = 0;
     QTimer 							timeoutTimer;
     bool							isLoggedIn;
-    bool							autoLoginEnabledFlag;
     bool _accountDataStarted = false;
     bool _accountCatalogReady = false;
     bool _gapRecoveryPending = false;
@@ -567,8 +545,6 @@ private:
     bool _hasTokenRole = false;
     bool _bookmarksUnsupported = false;
     bool _sessionEndingNotified = false;
-    uint64_t						lastStartTime;
-    QAtomicInteger<unsigned>				avatarsLoaded;
 };
 
 } /* namespace Mattermost */

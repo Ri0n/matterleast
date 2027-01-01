@@ -531,88 +531,35 @@ QJsonObject PostCacheStore::loadPost(const QString& postId)
 
     QSqlQuery query(database);
     query.prepare(QStringLiteral(
-        "SELECT post_id, payload FROM posts WHERE account_id=? AND post_id=?"));
+        "SELECT payload, last_access FROM posts WHERE account_id=? AND post_id=?"));
     query.addBindValue(accountId);
     query.addBindValue(postId);
     if (!query.exec()) {
         qCWarning(lcPostCache) << "cannot read cached post" << query.lastError().text();
         return {};
     }
-    return readPostQuery(query, true);
-}
-
-QJsonObject PostCacheStore::loadLatestChannelRoots(const QString& channelId, int limit)
-{
-    if (!hasAccount() || channelId.isEmpty() || limit <= 0
-        || !isChannelEligible(channelId, nowMs())) {
+    if (!query.next())
         return {};
-    }
 
-    QSqlQuery query(database);
-    query.prepare(QStringLiteral(
-        "SELECT post_id, payload FROM posts "
-        "WHERE account_id=? AND channel_id=? AND root_id='' "
-        "ORDER BY create_at DESC, post_id DESC LIMIT ?"));
-    query.addBindValue(accountId);
-    query.addBindValue(channelId);
-    query.addBindValue(limit);
-    if (!query.exec()) {
-        qCWarning(lcPostCache) << "cannot read cached channel roots"
-                               << query.lastError().text();
-        return {};
-    }
-    return readPostQuery(query, true);
-}
+    const auto post = decodePost(query.value(0).toByteArray(), postId);
+    const auto lastAccess = query.value(1).toLongLong();
+    query.finish();
 
-QJsonObject PostCacheStore::loadThread(const QString& channelId,
-                                       const QString& rootId,
-                                       int limit)
-{
-    if (!hasAccount() || channelId.isEmpty() || rootId.isEmpty() || limit <= 0
-        || !isChannelEligible(channelId, nowMs())) {
-        return {};
+    // Avoid preparing a write for each recently read row during tail hydration.
+    const auto timestamp = nowMs();
+    const auto cutoff = timestamp - LruTouchGranularityMs;
+    if (!post.isEmpty() && lastAccess < cutoff) {
+        QSqlQuery touch(database);
+        touch.prepare(QStringLiteral(
+            "UPDATE posts SET last_access=? WHERE account_id=? AND post_id=? AND last_access<?"));
+        touch.addBindValue(timestamp);
+        touch.addBindValue(accountId);
+        touch.addBindValue(postId);
+        touch.addBindValue(cutoff);
+        if (!touch.exec())
+            qCWarning(lcPostCache) << "cannot touch cached post" << touch.lastError().text();
     }
-
-    QJsonObject result;
-    QSqlQuery rootQuery(database);
-    rootQuery.prepare(QStringLiteral(
-        "SELECT post_id, payload FROM posts "
-        "WHERE account_id=? AND channel_id=? AND post_id=? LIMIT 1"));
-    rootQuery.addBindValue(accountId);
-    rootQuery.addBindValue(channelId);
-    rootQuery.addBindValue(rootId);
-    if (rootQuery.exec()) {
-        const QJsonObject root = readPostQuery(rootQuery, true);
-        for (auto it = root.constBegin(); it != root.constEnd(); ++it) {
-            result.insert(it.key(), *it);
-        }
-    }
-
-    const int replyLimit = std::max(0, limit - (result.isEmpty() ? 0 : 1));
-    if (replyLimit == 0) {
-        return result;
-    }
-
-    QSqlQuery replies(database);
-    replies.prepare(QStringLiteral(
-        "SELECT post_id, payload FROM posts "
-        "WHERE account_id=? AND channel_id=? AND root_id=? "
-        "ORDER BY create_at DESC, post_id DESC LIMIT ?"));
-    replies.addBindValue(accountId);
-    replies.addBindValue(channelId);
-    replies.addBindValue(rootId);
-    replies.addBindValue(replyLimit);
-    if (!replies.exec()) {
-        qCWarning(lcPostCache) << "cannot read cached thread"
-                               << replies.lastError().text();
-        return result;
-    }
-
-    const QJsonObject cachedReplies = readPostQuery(replies, true);
-    for (auto it = cachedReplies.constBegin(); it != cachedReplies.constEnd(); ++it) {
-        result.insert(it.key(), *it);
-    }
-    return result;
+    return post;
 }
 
 // A separate discriminator keeps projection metadata out of both cursor windows.
@@ -762,36 +709,17 @@ QJsonObject PostCacheStore::loadTailWindow(const QString& channelId,
     // contiguous. This makes row-level invalidation and LRU eviction degrade the
     // window rather than silently closing a hole and inventing adjacency.
     const int firstCandidate = std::max(0, static_cast<int>(ids.size()) - limit);
-    QJsonObject reversedSuffix;
-    int firstUsable = static_cast<int>(ids.size());
+    QJsonObject result;
     for (int index = static_cast<int>(ids.size()) - 1; index >= firstCandidate; --index) {
         const QString& postId = ids.at(index);
-        const QJsonObject wrapped = loadPost(postId);
-        const auto postIt = wrapped.constFind(postId);
-        if (postIt == wrapped.constEnd() || !postIt->isObject()) {
+        const QJsonObject post = loadPost(postId);
+        if (post.isEmpty())
             break;
-        }
-        const QJsonObject post = postIt->toObject();
         if (post.value(QStringLiteral("channel_id")).toString() != channelId
             || (mode == ChannelHistoryMode::Collapsed && post.value(QStringLiteral("root_id")).toString() != rootId)) {
             break;
         }
-        reversedSuffix.insert(postId, post);
-        firstUsable = index;
-    }
-
-    if (firstUsable == static_cast<int>(ids.size())) {
-        return {};
-    }
-
-    QJsonObject result;
-    for (int index = firstUsable; index < ids.size(); ++index) {
-        const QString& postId = ids.at(index);
-        const auto post = reversedSuffix.constFind(postId);
-        if (post == reversedSuffix.constEnd()) {
-            break;
-        }
-        result.insert(postId, *post);
+        result.insert(postId, post);
     }
     return result;
 }
@@ -930,54 +858,6 @@ QJsonObject PostCacheStore::decodePost(const QByteArray& payload,
         return {};
     }
     return document.object();
-}
-
-QJsonObject PostCacheStore::readPostQuery(QSqlQuery& query, bool touchRows)
-{
-    QJsonObject result;
-    QStringList touched;
-    while (query.next()) {
-        const QString postId = query.value(0).toString();
-        const QJsonObject post = decodePost(query.value(1).toByteArray(), postId);
-        if (postId.isEmpty() || post.isEmpty()) {
-            continue;
-        }
-        result.insert(postId, post);
-        if (touchRows) {
-            touched.push_back(postId);
-        }
-    }
-    query.finish();
-
-    if (!touched.isEmpty()) {
-        touchPosts(touched, nowMs());
-    }
-    return result;
-}
-
-bool PostCacheStore::touchPosts(const QStringList& postIds, qint64 timestamp)
-{
-    if (!hasAccount() || postIds.isEmpty()) {
-        return true;
-    }
-
-    QSqlQuery query(database);
-    query.prepare(QStringLiteral(
-        "UPDATE posts SET last_access=? "
-        "WHERE account_id=? AND post_id=? AND last_access<?"));
-    const qint64 cutoff = timestamp - LruTouchGranularityMs;
-    for (const QString& postId : postIds) {
-        query.bindValue(0, timestamp);
-        query.bindValue(1, accountId);
-        query.bindValue(2, postId);
-        query.bindValue(3, cutoff);
-        if (!query.exec()) {
-            qCWarning(lcPostCache) << "cannot touch cached post"
-                                   << query.lastError().text();
-            return false;
-        }
-    }
-    return true;
 }
 
 bool PostCacheStore::isChannelEligible(const QString& channelId, qint64 timestamp) const

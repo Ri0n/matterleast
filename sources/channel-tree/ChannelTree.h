@@ -132,7 +132,6 @@ public:
 	Backend* backendInstance() const;
 
 	void addTeam (Backend& backend, BackendTeam& team);
-	void populateSidebars(Backend& backend);
     SidebarTreeNode* destinationRow(const QString& accountId, int destination) const;
     void openDestination(const QString& accountId, int destination);
     // Reconcile a temporary, non-persistent view of older conversations while
@@ -160,43 +159,6 @@ public:
     // sidebar category is refreshed. Admit it into every loaded Direct Messages
     // category without opening the conversation or issuing a category reload.
     void admitStoredConversation(BackendChannel& channel);
-
-	// Recent and Attention are alternate views over the same channel objects.
-	// Route their context-menu requests through the same controller so all
-	// actions and handlers stay identical to the Channels tab.
-	void showChannelContextMenu(const QString& channelID, const QPoint& globalPos)
-    {
-        if (_visibleAccountRootIds.size() > 1)
-            return;
-        // Old Recent/Attention widgets belong to a single-account window.
-        showChannelContextMenuForAccount(channelID, boundAccountId(), globalPos);
-    }
-
-    // Merged projections must supply the originating account: remote
-    // channel IDs are not globally unique.
-    void showChannelContextMenuForAccount(const QString& channelID,
-                                          const QString& accountId,
-                                          const QPoint& globalPos)
-    {
-        if (accountId.isEmpty() && _visibleAccountRootIds.size() > 1)
-            return;
-        const ScopedId key {accountId.isEmpty() ? boundAccountId() : accountId,
-                            channelID};
-        Backend* owner = backendForAccount(key.first);
-        if (!owner)
-            return;
-        const auto it = sidebarModel()->channelRows().constFind(key);
-        if (it == sidebarModel()->channelRows().cend())
-            return;
-        for (SidebarTreeNode* item : it.value()) {
-            if (!item || item->data(ItemKindRole).toInt() != ChannelItemKind
-                || backendForRow(item) != owner)
-                continue;
-            showConversationContextMenu(*item, globalPos);
-            return;
-        }
-    }
-
 
     bool threadTreesEnabled() const { return threadMode_ != 0; }
     void setThreadFilter(int mode, bool unreadOnly);
@@ -258,16 +220,11 @@ private:
     void setThreadTreeEnabled(const QString& account, const QString& channel, bool enabled);
     void toggleThreadBranch(const QString& account, const QString& channel);
     bool activateThread(SidebarTreeNode* row);
-    void attachTeamToAccountRoot(SidebarTreeNode* team);
     using ScopedId = QPair<QString, QString>;
     QSet<ScopedId> changedThreadChannels_;
     ScopedId activeThreadChannel_;
     // Keep the remote identifier local to its owning account. The row role
     // takes priority for retained/moved items; before login it is unbound.
-    ScopedId scopedId(const QString& remoteId) const
-    {
-        return {boundAccountId(), remoteId};
-    }
     ScopedId scopedId(const QString& remoteId, const SidebarTreeNode* item) const
     {
         const QString account = item

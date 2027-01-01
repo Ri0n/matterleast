@@ -286,11 +286,6 @@ void ThreadFollowService::queryOlderThreads(Cursor cursor, ThreadListCallback ca
     queryThreads(Listing::Following, std::move(callback), cursor);
 }
 
-void ThreadFollowService::queryUnreadThreads(ThreadListCallback callback)
-{
-    queryThreads(Listing::Unread, std::move(callback));
-}
-
 void ThreadFollowService::querySubscriptionHistory(ThreadListCallback callback)
 {
     queryThreads(Listing::Subscriptions, std::move(callback));
