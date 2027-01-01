@@ -87,10 +87,8 @@ void Storage::reset ()
 	teams.clear();
 
 	directChannels.channels.clear();
-	directChannels.members.clear();
 	directChannelsByUser.clear();
 	groupChannels.channels.clear();
-	groupChannels.members.clear();
 
 	channels.clear();
 	users.clear();
@@ -421,8 +419,6 @@ bool Storage::restoreSidebarCatalog(const QJsonObject& catalog, const QString& s
             channels[id] = channel;
             if (type == BackendChannel::directChannel) {
                 directChannelsByUser[channel->name] = channel;
-                if (auto* peer = getUserById(channel->name))
-                    directChannels.members.push_back(peer);
             }
         } else if (!addOwnChannel(data)) {
             continue;
@@ -590,7 +586,6 @@ BackendChannel* Storage::addDirectChannel (const QJsonObject& json)
 	//set user's name as a channel display name
 	if (user) {
 		newChannel->display_name = user->serverDisplayName();
-		directChannels.members.push_back (user);
 	} else {
 		LOG_DEBUG ("Channel " << newChannel->id) << ": user name not found";
 		newChannel->display_name = userID;
@@ -673,8 +668,6 @@ BackendUser* Storage::addUser (const QJsonObject& json, bool isLoggedInUser)
     // The direct channel may have been admitted before the peer profile.
     // Keep its canonical local label in sync for every presentation.
     if (auto* direct = getDirectChannelByUserId(userId)) {
-        if (!directChannels.members.contains(user))
-            directChannels.members.append(user);
         const auto name = user->serverDisplayName();
         if (!name.isEmpty() && direct->display_name != name) {
             direct->display_name = name;
@@ -715,8 +708,6 @@ void Storage::eraseChannel (BackendChannel& channel)
             ? directChannels : groupChannels;
         if (channel.type == BackendChannel::directChannel) {
             directChannelsByUser.remove(channel.name);
-            if (auto* user = getUserById(channel.name))
-                collection.members.removeAll(user);
         }
         channels.remove(channel.id);
         auto& owned = collection.channels;

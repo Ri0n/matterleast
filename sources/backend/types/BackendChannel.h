@@ -83,7 +83,6 @@ private:
     QString groupTitle(bool local, bool request) const;
 public:
 
-	QSet<const BackendUser*> getAllMembers () const;
 	void addMember (const Storage& storage, const QJsonObject& jsonObject);
 
 	BackendPost* addPost (const QJsonObject& postObject);

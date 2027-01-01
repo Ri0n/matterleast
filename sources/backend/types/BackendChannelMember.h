@@ -35,11 +35,6 @@ class BackendUser;
 class BackendChannelMember {
 public:
 	BackendChannelMember (const Storage& storage, const QJsonObject& jsonObject);
-	virtual ~BackendChannelMember ();
-public:
-	uint64_t			last_viewed_at;
-	uint32_t			msg_count;
-	uint32_t			mention_count;
 	QString				userId;
     QString             roles;
 	const BackendUser*	user;

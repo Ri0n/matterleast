@@ -23,7 +23,6 @@
  */
 
 #include "BackendTeam.h"
-#include <QSet>
 #include "log.h"
 
 namespace Mattermost {
@@ -65,19 +64,6 @@ void BackendTeam::updateMetadata(const QJsonObject& jsonObject)
 
 
 BackendTeam::~BackendTeam () = default;
-
-QSet<const BackendUser*> BackendTeam::getAllMembers () const
-{
-	QSet<const BackendUser*> ret;
-
-	for (auto& member: members) {
-		if (member.user) {
-			ret.insert (member.user);
-		}
-	}
-
-	return ret;
-}
 
 void BackendTeam::addMember (const Storage& storage, const QJsonObject& jsonObject)
 {

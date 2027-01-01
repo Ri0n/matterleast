@@ -59,7 +59,7 @@ UserSearchDialog::UserSearchDialog(Backend& backend,
     // FilterListDialog filter operates only on local list items.
     setClientSideFilteringEnabled(false);
     setProfileBackend(&backend, account);
-    create(cfg, {}, {QStringLiteral("Full Name"), QStringLiteral("Status")});
+    create(cfg, {});
 
     if (mode != Mode::UserSelection) {
         setupConversationUi();
@@ -278,9 +278,7 @@ void UserSearchDialog::showUsers()
             conversations.insert(candidate.user->id, candidate.conversationId);
     }
 
-    QStringList columns {tr("Full Name"), tr("Status")};
-    if (mode == Mode::ChannelMembers) columns.append(tr("Channel membership"));
-    create(cfg, entries, columns);
+    create(cfg, entries);
 
     // Give every person row an explicit participant identity. Existing DMs also
     // carry their channel id so the dynamic action area can distinguish "Open"

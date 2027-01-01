@@ -29,20 +29,17 @@
 
 #include <set>
 
-#include <QDateTime>
 #include <QDebug>
 #include <QEvent>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QImageReader>
 #include "ui/EmojiRaster.h"
-#include <QPainter>
 #include <QMenu>
 #include <QPalette>
 #include <QScrollBar>
 #include <QTimer>
 
-#include "backend/types/BackendChannelMember.h"
 #include "backend/types/BackendTeamMember.h"
 #include "backend/types/BackendUser.h"
 #include "backend/ActiveDirectory.h"
@@ -66,83 +63,19 @@ QIcon userListIcon(const BackendUser* user, const QPalette& palette)
 
 } // namespace
 
-UserListEntry::UserListEntry (const BackendUser* user, bool disabledItem)
-:disabledItem (disabledItem)
-,highlight (false)
+UserListEntry::UserListEntry(const BackendUser* user, bool disabledItem)
+    : user(user), disabledItem(disabledItem)
 {
-	if (!user) {
-		return;
-	}
-
-	fields[userName] = user->getDisplayName(false);
-
-	if (!user->nickname.isEmpty()) {
-		fields[userName] += " (" + user->nickname + ")";
-	}
-
-	fields[userStatus] = user->status;
-	dataPointer = user;
+    if (!user) return;
+    displayName = user->getDisplayName(false);
+    if (!user->nickname.isEmpty())
+        displayName += " (" + user->nickname + ")";
 }
 
-UserListEntry::UserListEntry (const BackendTeamMember& teamMember)
-:UserListEntry (teamMember.user)
+UserListEntry::UserListEntry(const BackendTeamMember& member)
+    : UserListEntry(member.user)
 {
-	if (teamMember.isAdmin) {
-		highlight = true;
-	}
-}
-
-static QString timeToString (uint64_t timestamp)
-{
-	QDate currentDate = QDateTime::currentDateTime().date();
-	QDateTime targetTime = QDateTime::fromMSecsSinceEpoch (timestamp);
-	QDate targetDate = targetTime.date();
-
-	QString format;
-
-	if (currentDate.year() != targetDate.year()) {
-		format = "dd MMM yyyy, hh:mm:ss";
-	} else {
-		format = "dd MMM, hh:mm:ss";
-	}
-
-	return targetTime.toString (format);
-}
-
-UserListEntry::UserListEntry (const BackendChannelMember& channelMember)
-:UserListEntry (channelMember.user)
-{
-	fields[userMessageCount] = timeToString (channelMember.last_viewed_at);
-
-	if (channelMember.isAdmin) {
-		highlight = true;
-	}
-}
-
-UserListDialog::UserListDialog (const FilterListDialogConfig& cfg, const std::map<QString, BackendUser>& allUsers, const QSet<const BackendUser*>* alreadyExistingUsers, QWidget* parent)
-:FilterListDialog (parent)
-{
-	std::set<UserListEntry> entrySet;
-
-	for (auto& it: allUsers) {
-		bool isAlreadyExisting = alreadyExistingUsers->find (&it.second) != alreadyExistingUsers->end();
-		entrySet.emplace (&it.second, isAlreadyExisting);
-	}
-
-	create (cfg, entrySet, {"Full Name", "Status"});
-}
-
-UserListDialog::UserListDialog (const FilterListDialogConfig& cfg, const std::vector<const BackendUser*>& allUsers, const QSet<const BackendUser*>* alreadyExistingUsers, QWidget* parent)
-:FilterListDialog (parent)
-{
-	std::set<UserListEntry> entrySet;
-
-	for (auto& it: allUsers) {
-		bool isAlreadyExisting = alreadyExistingUsers->find (it) != alreadyExistingUsers->end();
-		entrySet.emplace (it, isAlreadyExisting);
-	}
-
-	create (cfg, entrySet, {"Full Name", "Status"});
+    highlight = member.isAdmin;
 }
 
 UserListDialog::~UserListDialog ()
@@ -183,7 +116,7 @@ void UserListDialog::changeEvent(QEvent* event)
 }
 
 void UserListDialog::create(const FilterListDialogConfig& cfg,
-                            const std::set<UserListEntry>& users, const QStringList&)
+                            const std::set<UserListEntry>& users)
 {
     FilterListDialog::create(cfg);
     clearVisualConnections();
@@ -206,9 +139,9 @@ void UserListDialog::create(const FilterListDialogConfig& cfg,
     }
 
     for (const UserListEntry& entry : users) {
-        const BackendUser* user = entry.dataPointer;
+        const BackendUser* user = entry.user;
         if (!user) continue;
-        auto* item = new QListWidgetItem(entry.fields[UserListEntry::userName], list);
+        auto* item = new QListWidgetItem(entry.displayName, list);
         item->setData(Qt::UserRole, QVariant::fromValue(const_cast<BackendUser*>(user)));
         item->setData(DirectoryProfileRole, true);
         item->setData(DirectoryMetaRole, QStringLiteral("@") + user->username

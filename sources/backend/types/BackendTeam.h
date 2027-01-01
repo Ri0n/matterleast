@@ -40,14 +40,11 @@ public:
 	BackendTeam (const QJsonObject& jsonObject);
 	virtual ~BackendTeam ();
     void updateMetadata(const QJsonObject& jsonObject);
-public:
-	QSet<const BackendUser*> getAllMembers () const;
 	void addMember (const Storage& storage, const QJsonObject& jsonObject);
 signals:
     void onUpdated();
 	void onLeave ();
 	void onNewChannel (BackendChannel& channel);
-	void onChannelDeleted (BackendChannel& channel);
 
 	/**
 	 * Called when a user has been added to the team
@@ -75,7 +72,6 @@ public:
 	QVariant 		scheme_id;
 
 	QMap<QString, BackendTeamMember> 					members;
-	std::list<BackendChannel>							allPublicChannels;
 	std::vector<std::unique_ptr<BackendChannel>>		channels;
 };
 

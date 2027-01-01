@@ -25,10 +25,7 @@
 #pragma once
 
 #include <QJsonObject>
-#include <QVariant>
-#include "BackendUser.h"
-
-class QJsonObject;
+#include <QString>
 
 namespace Mattermost {
 
@@ -38,13 +35,6 @@ class BackendUser;
 class BackendTeamMember {
 public:
 	BackendTeamMember (const Storage& storage, const QJsonObject& jsonObject);
-	virtual ~BackendTeamMember ();
-public:
-	QString getDisplayUsername () const;
-public:
-	uint64_t			delete_at;
-	QString				explicit_roles;
-	QString				roles;
 	QString				userId;
 	const BackendUser*	user;
 	bool				isAdmin;

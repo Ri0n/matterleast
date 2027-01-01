@@ -6,7 +6,9 @@
 #include <QtTest>
 
 #include "backend/Backend.h"
+#include "backend/Storage.h"
 #include "backend/UserDiscovery.h"
+#include "backend/types/BackendTeamMember.h"
 #include "backend/types/BackendUser.h"
 #include "channel-tree-dialogs/UserListDialog.h"
 #include "channel-tree-dialogs/UserSearchDialog.h"
@@ -68,29 +70,31 @@ class UserSearchDialogTest : public QObject
 private slots:
     void rebuildClearsHiddenRowState()
     {
-        BackendUser alice(userJson(
-            QStringLiteral("alice-id"),
-            QStringLiteral("alice"),
-            QStringLiteral("Alice"),
-            QStringLiteral("Example")));
-        BackendUser bob(userJson(
-            QStringLiteral("bob-id"),
-            QStringLiteral("bob"),
-            QStringLiteral("Bob"),
-            QStringLiteral("Example")));
-
-        std::set<UserListEntry> entries {
-            UserListEntry(&alice),
-            UserListEntry(&bob),
-        };
+        Storage storage;
+        auto* admin = storage.addUser(userJson("id-a", "user-a", "User", "A"));
+        auto* peer = storage.addUser(userJson("id-b", "user-b", "User", "A"));
+        std::set<UserListEntry> entries;
+        entries.emplace(BackendTeamMember(storage, {{"user_id", admin->id}, {"scheme_admin", true}}));
+        entries.emplace(peer);
 
         TestUserListDialog dialog;
-        dialog.create(dialogConfig(), entries,
-                      {QStringLiteral("Full Name"), QStringLiteral("Status")});
+        dialog.create(dialogConfig(), entries);
 
         auto* table = dialog.findChild<QListWidget*>(QStringLiteral("listWidget"));
         QVERIFY(table);
         QCOMPARE(table->count(), 2);
+        // Equal display names must retain both identities and their individual roles.
+        QSet<BackendUser*> expected {admin, peer};
+        for (int row = 0; row < table->count(); ++row) {
+            const auto* item = table->item(row);
+            QCOMPARE(item->text(), QStringLiteral("User A"));
+            auto* user = item->data(Qt::UserRole).value<BackendUser*>();
+            QVERIFY(expected.remove(user));
+            if (user == admin)
+                QVERIFY(item->font().bold());
+            else
+                QCOMPARE(item->data(DirectoryMetaRole).toString(), QStringLiteral("@user-b"));
+        }
         dialog.resize(500, 400);
         dialog.show();
         const auto avatar = DirectoryItemDelegate::avatarRect(table->visualItemRect(table->item(0)));
@@ -103,8 +107,7 @@ private slots:
         table->item(0)->setHidden(true);
         QVERIFY(table->item(0)->isHidden());
 
-        dialog.create(dialogConfig(), entries,
-                      {QStringLiteral("Full Name"), QStringLiteral("Status")});
+        dialog.create(dialogConfig(), entries);
 
         QCOMPARE(table->count(), 2);
         QVERIFY(!table->item(0)->isHidden());

@@ -24,10 +24,10 @@
 
 #pragma once
 
-#include <array>
 #include <set>
 #include <functional>
 
+#include <QMap>
 #include <QMetaObject>
 #include <QPointer>
 #include <QVariant>
@@ -43,15 +43,12 @@ namespace Mattermost {
 class Account;
 class Backend;
 class BackendTeamMember;
-class BackendChannelMember;
 struct UserListEntry;
 
 class UserListDialog: public FilterListDialog {
 public:
 	using FilterListDialog::FilterListDialog;
 
-	UserListDialog (const FilterListDialogConfig& cfg, const std::map<QString, BackendUser>& allUsers, const QSet<const BackendUser*>* alreadyExistingUsers, QWidget *parent);
-	UserListDialog (const FilterListDialogConfig& cfg, const std::vector<const BackendUser*>& allUsers, const QSet<const BackendUser*>* alreadyExistingUsers, QWidget *parent);
 	virtual ~UserListDialog ();
 public:
     const BackendUser* getSelectedUser ();
@@ -63,7 +60,7 @@ protected:
     void changeEvent(QEvent* event) override;
     void showUserProfile(const BackendUser& user);
     virtual void removeDirectoryUser(const BackendUser&) {}
-    void create (const FilterListDialogConfig& cfg, const std::set<UserListEntry>& users, const QStringList& columnNames);
+    void create (const FilterListDialogConfig& cfg, const std::set<UserListEntry>& users);
 
     QMap<const BackendUser*, QListWidgetItem*> dataToItemMap;
     Backend* profileBackend = nullptr;
@@ -78,32 +75,21 @@ private:
     bool avatarViewportTrackingInstalled = false;
 };
 
-using ViewTeamMembersDialog = UserListDialog;
-
 struct UserListEntry {
-public:
+    explicit UserListEntry(const BackendTeamMember& member);
+    explicit UserListEntry(const BackendUser* user, bool disabledItem = false);
 
-	enum fields {
-		userName,
-		userStatus,
-		userMessageCount,
-	};
+    bool operator<(const UserListEntry& other) const
+    {
+        if (displayName != other.displayName)
+            return displayName < other.displayName;
+        return std::less<const BackendUser*>{}(user, other.user);
+    }
 
-	UserListEntry (const BackendTeamMember& teamMember);
-	UserListEntry (const BackendChannelMember& teamMember);
-	UserListEntry (const BackendUser* user, bool disabledItem = false);
-	bool operator < (const UserListEntry& other) const
-	{
-		if (fields[userName] != other.fields[userName])
-            return fields[userName] < other.fields[userName];
-        return std::less<const BackendUser*>{}(dataPointer, other.dataPointer);
-	}
-public:
-	const BackendUser*		dataPointer = nullptr;
-
-	std::array<QString, 4> 	fields;
-	bool					disabledItem;
-	bool					highlight;
+    const BackendUser* user;
+    QString displayName;
+    bool disabledItem;
+    bool highlight = false;
 };
 
 } /* namespace Mattermost */

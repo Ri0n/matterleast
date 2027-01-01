@@ -189,9 +189,6 @@ public:
     // Consumers own interpretation; a partial page never escapes.
     void fetchChannelMemberships(std::function<void(bool, const QJsonArray&)> callback);
 
-	//get multiple team members (/teams/{teamID}/members)
-	void retrieveTeamMembers (BackendTeam& team, int page = 0);
-
 	//get a single team member (/teams/teamID/members/{userID})
 	void retrieveTeamMember (BackendTeam& team, const BackendUser& user);
 

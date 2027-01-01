@@ -25,25 +25,14 @@
 #include "BackendTeamMember.h"
 
 #include "backend/Storage.h"
-#include "log.h"
 
 namespace Mattermost {
 
 BackendTeamMember::BackendTeamMember (const Storage& storage, const QJsonObject& jsonObject)
-:delete_at (jsonObject.value("delete_at").toVariant().toULongLong())
-,explicit_roles (jsonObject.value("explicit_roles").toString())
-,roles (jsonObject.value("roles").toString())
-,userId (jsonObject.value("user_id").toString())
+:userId (jsonObject.value("user_id").toString())
 ,user (storage.getUserById (userId))
 ,isAdmin (jsonObject.value("scheme_admin").toBool())
 {
-}
-
-BackendTeamMember::~BackendTeamMember () = default;
-
-QString BackendTeamMember::getDisplayUsername () const
-{
-	return user ? user->getDisplayName() : userId;
 }
 
 } /* namespace Mattermost */
