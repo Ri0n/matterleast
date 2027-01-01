@@ -35,7 +35,6 @@ public:
     ~MessageTextEditWidget() override;
 
     void keyPressEvent(QKeyEvent* event) override;
-    bool hasNonEmptyText();
     // Canonical Markdown for sending, drafts and clipboard; cursor positions
     // always refer to the visible QTextEdit document instead.
     QString messageText() const;

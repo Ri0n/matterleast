@@ -2,6 +2,7 @@
 
 #include <QAbstractTextDocumentLayout>
 #include <QApplication>
+#include <QDesktopServices>
 #include <QHelpEvent>
 #include <QEvent>
 #include <QSignalSpy>
@@ -58,6 +59,8 @@ void hoverAt(ChannelHeaderTextLabel& label, const QPoint& point)
 class ChannelHeaderTextLabelTest : public QObject
 {
     Q_OBJECT
+    QList<QUrl> openedLinks;
+    Q_INVOKABLE void captureLink(const QUrl& url) { openedLinks.append(url); }
 
 private slots:
     void hoverOpensOnlyAfterTooltipDwell();
@@ -448,22 +451,22 @@ void ChannelHeaderTextLabelTest::topicLinksUsePostRendererAndNavigation()
     };
     checkBrowser();
 
-    QUrl clicked;
-    label.setLinkHandler([&clicked](const QUrl& url) { clicked = url; });
+    openedLinks.clear();
+    QDesktopServices::setUrlHandler(QStringLiteral("https"), this, "captureLink");
+    const auto unregister = qScopeGuard([] { QDesktopServices::unsetUrlHandler(QStringLiteral("https")); });
     const QUrl target(QStringLiteral(
         "https://mattermost.example.test/offtopic/channels/offmarket"));
     emit content->findChild<QTextBrowser*>(
         QStringLiteral("messageRichText"))->anchorClicked(target);
-    QCOMPARE(clicked, target);
+    QCOMPARE(openedLinks, QList<QUrl>{target});
 
-    // Palette/content rebuilds replace QTextBrowser: the same link handler
-    // must be reconnected without letting Qt open its own browser.
+    // A rebuilt browser must dispatch the link exactly once as well.
     content->setMessage(topic);
     checkBrowser();
-    clicked = QUrl();
+    openedLinks.clear();
     emit content->findChild<QTextBrowser*>(
         QStringLiteral("messageRichText"))->anchorClicked(target);
-    QCOMPARE(clicked, target);
+    QCOMPARE(openedLinks, QList<QUrl>{target});
 }
 
 void ChannelHeaderTextLabelTest::collapsedLabelShowsHoveredLinkTooltip()
