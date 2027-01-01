@@ -51,8 +51,6 @@ if(TARGET matterleast-widgets)
         "${CMAKE_CURRENT_SOURCE_DIR}/outgoing-post/OutgoingPostCreatorImages.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/outgoing-post/OutgoingPostCreatorPoll.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/outgoing-post/OutgoingPostCreatorPriority.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/post-separator/PostDaySeparatorWidget.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/post-separator/PostSeparatorWidget.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/post/ForwardPostDialog.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/post/InteractivePostWidget.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/post/MessageContentWidget.cpp"

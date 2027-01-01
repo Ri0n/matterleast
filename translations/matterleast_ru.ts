@@ -11002,19 +11002,6 @@ Option 3
     </message>
 </context>
 <context>
-    <name>PostSeparatorWidget</name>
-    <message>
-        <location filename="../sources/chat-area/post-separator/PostSeparatorWidget.ui" line="14"/>
-        <source>Form</source>
-        <translation>Форма</translation>
-    </message>
-    <message>
-        <location filename="../sources/chat-area/post-separator/PostSeparatorWidget.ui" line="50"/>
-        <source>TextLabel</source>
-        <translation>Текст</translation>
-    </message>
-</context>
-<context>
     <name>PostTimePanel</name>
     <message>
         <location filename="../sources/mobile/PostTimePanel.qml" line="22"/>

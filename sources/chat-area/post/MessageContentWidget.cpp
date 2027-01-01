@@ -298,8 +298,6 @@ public:
         }
     }
 
-    bool empty() const { return entries_.empty(); }
-
     QSizeF intrinsicSize(QTextDocument*, int, const QTextFormat& format) override
     {
         return QSizeF(format.doubleProperty(QTextFormat::ImageWidth),
@@ -565,15 +563,6 @@ public:
         QTextCursor cursor(target);
         cursor.movePosition(QTextCursor::Start);
         cursor.insertFragment(fragment);
-        finishContent(jumboEmoji);
-    }
-
-    void setContentMarkdown(const QString& markdown, bool jumboEmoji = false)
-    {
-        QTextDocument* target = document();
-        target->setDefaultFont(font());
-        MessageFormatter::buildMarkdownDocument(
-            *target, markdown, _emojiRegistry, palette().color(QPalette::Text));
         finishContent(jumboEmoji);
     }
 #endif
