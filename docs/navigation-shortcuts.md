@@ -199,8 +199,10 @@ In Channels and Activity, unused keys no longer select rows by name or
 activate them. The sidebar filter still accepts text, and window shortcuts,
 Tab and idle Escape retain their normal behavior.
 
-Clicking the composer starts typing. Escape leaves typing, then returns from
-the composer to its timeline. Idle Escape retains the ordinary thread-close
+Clicking the composer starts typing. A single Vim Cancel (Escape by default)
+leaves typing and returns focus directly from
+the composer to its pane. Composer-specific cancellation such as ending a
+post edit still takes precedence. Idle Escape retains the ordinary thread-close
 behavior. Ctrl+U retains its attachment action while typing.
 
 Message Search opens with a dashed outline around the query editor. Escape

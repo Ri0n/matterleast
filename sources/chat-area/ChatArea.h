@@ -107,6 +107,7 @@ public:
 	BackendChannel& getChannel ();
     QMenu* headerActionsMenu() const { return chatActionsMenu; }
     const QPalette& headerPalette() const;
+    bool isHeaderWidget(const QWidget* widget) const;
     bool cancelMessageSelection();
     void openFind();
     void attachFileFromKeyboard();

@@ -982,6 +982,11 @@ void ChatArea::refreshHeaderTitle(bool hovered, bool requestDirectory)
     ui->titleLabel->setText(title);
 }
 
+bool ChatArea::isHeaderWidget(const QWidget* widget) const
+{
+    return ui && widget && (widget == ui->headerPanel || ui->headerPanel->isAncestorOf(widget));
+}
+
 const QPalette& ChatArea::headerPalette() const
 {
     return ui->headerPanel->palette();

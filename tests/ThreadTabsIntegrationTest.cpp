@@ -47,6 +47,7 @@
 #include <QScrollArea>
 #include <QScopedPointer>
 #include <QTabBar>
+#include <QMouseEvent>
 #include <QListWidget>
 #include <QToolButton>
 #include <QStackedWidget>
@@ -4799,7 +4800,6 @@ private slots:
                 QVERIFY(!editor->editingPost());
                 QVERIFY(editor->hasFocus());
                 press(Qt::Key_Escape);
-                press(Qt::Key_Escape);
             };
             QTRY_VERIFY(log->findPost(channelPostId(48)));
             checkEditPrevious(channelComposer, channelPostId(47));
@@ -4901,10 +4901,8 @@ private slots:
         const int caretWidth = channelComposer->cursorWidth();
         QVERIFY(caretWidth > 0);
         press(Qt::Key_Escape);
-        checkComposer(channelArea, channelComposer);
-        QCOMPARE(channelComposer->cursorWidth(), 0);
-        press(Qt::Key_Escape);
         QVERIFY(log->hasFocus());
+        checkOutline(channelArea, log);
         QCOMPARE(channelComposer->cursorWidth(), caretWidth);
         SettingsWindow settings;
         auto* rightEdit = settings.findChild<QKeySequenceEdit*>(QStringLiteral("vimKey_right"));
@@ -4926,6 +4924,14 @@ private slots:
         QTest::keyClick(log, Qt::Key_L, Qt::ShiftModifier);
         QVERIFY(replies->hasFocus());
         checkOutline(thread, replies);
+        auto* channelTitle = channelArea->findChild<QWidget*>(QStringLiteral("titleLabel"));
+        auto* threadHeader = thread->findChild<QWidget*>(QStringLiteral("headerPanel"));
+        QVERIFY(channelTitle && threadHeader);
+        QTest::mouseClick(channelTitle, Qt::LeftButton);
+        QTRY_VERIFY(log->hasFocus());
+        checkOutline(channelArea, log);
+        QTest::mouseClick(threadHeader, Qt::LeftButton, {}, QPoint(1, 1));
+        QTRY_VERIFY(replies->hasFocus());
         window.resize(1160, 760);
         checkOutline(thread, replies);
         auto* previous = VimOptions::option(VimOptions::PreviousRow);
@@ -4962,7 +4968,10 @@ private slots:
         press(Qt::Key_X);
         QCOMPARE(composer->toPlainText(), QStringLiteral("x"));
         QTest::keyClick(composer, Qt::Key_BracketLeft, Qt::ControlModifier);
-        QVERIFY(composer->hasFocus());
+        QVERIFY(replies->hasFocus());
+        QCOMPARE(composer->toPlainText(), QStringLiteral("x"));
+        press(Qt::Key_G);
+        press(Qt::Key_I);
         press(Qt::Key_G);
         QTest::keyClick(composer, Qt::Key_BracketLeft, Qt::ControlModifier);
         QVERIFY(composer->hasFocus());
@@ -4999,6 +5008,35 @@ private slots:
             checkPaneEdges(border);
         };
         checkSidebarOutline(tree);
+        auto* sidebarTabs = window.findChild<QTabWidget*>("sidebarTabs");
+        QVERIFY(sidebarTabs);
+        auto* sidebarBar = sidebarTabs->tabBar();
+        const int channelsIndex = sidebarBar->currentIndex();
+        auto* activityList = window.findChild<ChannelQuickList*>("unreadSidebarList");
+        QVERIFY(activityList);
+        const int activityIndex = sidebarTabs->indexOf(window.findChild<QWidget*>("unreadSidebarPage"));
+        QVERIFY(activityIndex >= 0);
+        const auto channelsCenter = sidebarBar->tabRect(channelsIndex).center();
+        log->setFocus();
+        QTest::mouseRelease(sidebarBar, Qt::LeftButton, {}, channelsCenter);
+        QCoreApplication::processEvents();
+        QVERIFY(log->hasFocus());
+        QTest::mousePress(sidebarBar, Qt::LeftButton, {}, channelsCenter);
+        const auto away = channelsCenter + QPoint(0, QApplication::startDragDistance() + 1);
+        QMouseEvent dragAway(QEvent::MouseMove, QPointF(away), QPointF(sidebarBar->mapToGlobal(away)),
+                             Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(sidebarBar, &dragAway);
+        log->setFocus();
+        QTest::mouseRelease(sidebarBar, Qt::LeftButton, {}, channelsCenter);
+        QCoreApplication::processEvents();
+        QVERIFY(log->hasFocus());
+        QTest::mouseClick(sidebarBar, Qt::LeftButton, {}, channelsCenter);
+        QTRY_VERIFY(tree->hasFocus());
+        QTest::mouseClick(sidebarBar, Qt::LeftButton, {}, sidebarBar->tabRect(activityIndex).center());
+        QTRY_VERIFY(activityList->hasFocus());
+        checkSidebarOutline(activityList);
+        QTest::mouseClick(sidebarBar, Qt::LeftButton, {}, channelsCenter);
+        QTRY_VERIFY(tree->hasFocus());
         const auto checkSearchBindings = [&] {
             press(Qt::Key_Period);
             QVERIFY(tree->hasFocus());
@@ -5213,8 +5251,7 @@ private slots:
             QVERIFY(channelComposer->cursorWidth() > 0);
         }
         QTest::keyClick(channelComposer, Qt::Key_BracketLeft, Qt::ControlModifier);
-        QCOMPARE(channelComposer->cursorWidth(), 0);
-        log->setFocus();
+        QVERIFY(log->hasFocus());
         press(Qt::Key_F);
         QVERIFY(log->findChild<QWidget*>(QStringLiteral("linkHintOverlay")));
         QTest::keyClick(log, Qt::Key_BracketLeft, Qt::ControlModifier);
@@ -5449,7 +5486,15 @@ private slots:
         QTRY_VERIFY(opened->composer()->hasFocus());
         press(Qt::Key_X);
         QVERIFY(opened->composer()->toPlainText().contains(QLatin1Char('x')));
-        QTest::keyClick(opened->composer(), Qt::Key_BracketLeft, Qt::ControlModifier);
+        const auto editedDraft = opened->composer()->toPlainText();
+        // Finish deferred tab presentation before testing a click on the active tab.
+        QCoreApplication::processEvents();
+        QTest::mouseClick(opened->composer()->viewport(), Qt::LeftButton);
+        QVERIFY(opened->composer()->hasFocus());
+        const auto tabCenter = tabs->tabRect(tabs->currentIndex()).center();
+        QTest::mouseClick(tabs, Qt::LeftButton, {}, tabCenter);
+        QTRY_VERIFY(opened->chatLog()->hasFocus());
+        QCOMPARE(opened->composer()->toPlainText(), editedDraft);
         QTest::keyClick(QApplication::focusWidget(), Qt::Key_O, Qt::ControlModifier);
         QTRY_VERIFY(drafts->isVisible());
         QVERIFY(!tabs->isVisible());
