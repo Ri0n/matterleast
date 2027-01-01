@@ -12,6 +12,9 @@ This document contains repository-wide workflow rules that are useful to contrib
 
 ## CI and packaging
 
+Run [Dead code audit](../tools/dead-code-audit/README.md) manually for a desktop Qt 6
+reachability report. Review other platform builds before removing candidates.
+
 The build workflow disables automatic Git maintenance during source checkout.
 The version resolver removes its temporary bare repository on exit, so a
 background commit-graph writer can race cleanup and fail the job.

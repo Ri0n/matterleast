@@ -26,8 +26,6 @@
 
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QDebug>
-#include <iostream>
 
 namespace Mattermost {
 
@@ -40,14 +38,6 @@ void BackendUserCustomStatus::deserialize (const QJsonObject& json)
     if (expiresAt.isEmpty()) {
         expiresAt = json.value("expires_at").toString();
     }
-}
-
-std::ostream& operator<< (std::ostream& os, const BackendUserCustomStatus& status)
-{
-	return os 	<< "emoji: " << status.emoji.toStdString() << std::endl
-				<< "text: " << status.text.toStdString() << std::endl
-				<< "duration: " << status.duration.toStdString() << std::endl
-				<< "expire at: " << status.expiresAt.toStdString() << std::endl;
 }
 
 BackendUserProps::BackendUserProps (const QJsonValue& json)
@@ -75,12 +65,6 @@ BackendUserProps::BackendUserProps (const QJsonValue& json)
 		} else if (it.key() == "last_search_pointer") {
 			lastSearchPointer = it.value().toInt();
 		}
-	}
-	
-	
-	const QJsonValue statusJson = jsonObject.value("customStatus");
-	if (statusJson == QJsonValue::Undefined) {
-		return;
 	}
 }
 
