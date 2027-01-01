@@ -435,7 +435,16 @@ if(MATTERLEAST_USE_KEYCHAIN)
       set(LIBSECRET_SUPPORT ${MATTERLEAST_LIBSECRET_FOUND}
           CACHE BOOL "Enable QtKeychain libsecret backend if available" FORCE)
     endif()
+    set(_keychain_patch "")
+    if(ANDROID)
+      get_target_property(_keychain_qt_type Qt6::Core TYPE)
+      if(_keychain_qt_type STREQUAL "STATIC_LIBRARY")
+        set(_keychain_patch PATCH_COMMAND patch --batch -F0 -p1 -i
+            "${CMAKE_CURRENT_SOURCE_DIR}/cmake/qtkeychain-static-android.patch")
+      endif()
+    endif()
     FetchContent_Declare(matterleast_qtkeychain
+      ${_keychain_patch}
       URL https://codeload.github.com/frankosterfeld/qtkeychain/tar.gz/${MATTERLEAST_QTKEYCHAIN_LOCK_COMMIT}
       DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
     FetchContent_MakeAvailable(matterleast_qtkeychain)
