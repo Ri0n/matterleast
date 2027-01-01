@@ -566,7 +566,8 @@ jobs:
       - name: Verify deployed runtime
         run: |
           $stage = Join-Path $env:GITHUB_WORKSPACE "stage"
-          cmake --install build --prefix "$stage"
+          # Portable updates only consume the versioned runtime, never SDK headers or import libraries.
+          cmake --install build --prefix "$stage" --component Runtime
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $version = (Get-Content build/matterleast-version.txt -Raw).Trim()
           $installId = (Get-Content build/matterleast-install-id.txt -Raw).Trim()
