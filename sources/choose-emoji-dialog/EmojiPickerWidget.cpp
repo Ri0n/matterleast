@@ -132,7 +132,7 @@ protected:
             return;
         }
 
-        painter.setPen(palette().color(QPalette::ButtonText));
+        painter.setPen(palette().color(isChecked() && selectionColor().isValid() ? QPalette::Highlight : QPalette::ButtonText));
         painter.setFont(font());
         painter.drawText(rect(), Qt::AlignCenter, text());
     }

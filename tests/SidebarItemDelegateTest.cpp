@@ -1,3 +1,5 @@
+#include "navigation/VimOptions.h"
+#include "ui/FocusColor.h"
 #include <QtTest>
 #include "ui/ApplicationAppearance.h"
 #include "Settings.h"
@@ -183,6 +185,26 @@ private slots:
                 view.setCurrentIndex(model.index(1, 0));
                 const QColor selected = color(1);
                 checkEdges(1, selected);
+                const QColor focus("#708090");
+                auto* vim = VimOptions::enabled();
+                const auto previous = vim->value();
+                for (bool enabled : {false, true}) {
+                    vim->setValue(enabled);
+                    qApp->setProperty(SelectionColorProperty, focus);
+                    const auto image = viewport->grab().toImage();
+                    qApp->setProperty(SelectionColorProperty, QVariant());
+                    vim->setValue(previous);
+                    const auto scale = image.devicePixelRatio();
+                    const int y = qRound(point(1).y() * scale);
+                    const int inset = enabled ? VimOptions::ZoneBorderWidth : 0;
+                    const int start = image.width() - qRound((4 + inset) * scale);
+                    const int end = image.width() - qRound(inset * scale);
+                    QCOMPARE(image.pixelColor(0, y), focus);
+                    QCOMPARE(image.pixelColor(start - 1, y), focus);
+                    QCOMPARE(image.pixelColor(start, y), palette.color(QPalette::Highlight));
+                    QCOMPARE(image.pixelColor(end - 1, y), palette.color(QPalette::Highlight));
+                    if (enabled) QCOMPARE(image.pixelColor(end, y), focus);
+                }
                 view.moveHighlight(-1);
                 QCOMPARE(view.highlightedIndex(), model.index(0, 0));
                 checkEdges(0, hover);

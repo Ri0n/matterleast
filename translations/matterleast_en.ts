@@ -2232,6 +2232,26 @@
 <context>
     <name>ColorSchemeEditor</name>
     <message>
+        <source>Low contrast focus color</source>
+        <translation>Low contrast focus color</translation>
+    </message>
+    <message>
+        <source>Hover opacity</source>
+        <translation>Hover opacity</translation>
+    </message>
+    <message>
+        <source>Selection opacity</source>
+        <translation>Selection opacity</translation>
+    </message>
+    <message>
+        <source>Hover color</source>
+        <translation>Hover color</translation>
+    </message>
+    <message>
+        <source>Selection color</source>
+        <translation>Selection color</translation>
+    </message>
+    <message>
         <location filename="../sources/ui/ColorSchemeEditor.cpp" line="406"/>
         <source>Reply background opacity</source>
         <translation>Reply background opacity</translation>

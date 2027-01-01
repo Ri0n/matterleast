@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ui/FocusColor.h"
 #include <QAbstractButton>
 #include <QPainter>
 
@@ -16,8 +17,8 @@ inline void paintButtonFeedback(QPainter& painter, const QAbstractButton& button
     const QRectF bounds = QRectF(button.rect()).adjusted(1, 1, -1, -1);
     const bool enabled = button.isEnabled();
     const bool selected = button.isChecked() && selection != ButtonSelection::None;
-    const bool fullRect = selected && selection == ButtonSelection::FullRect;
-    const bool solid = fullRect || (selected && selection == ButtonSelection::Solid);
+    const bool fullRect = selection == ButtonSelection::FullRect;
+    const bool solid = selected && (fullRect || selection == ButtonSelection::Solid);
     const bool focused = enabled && button.hasFocus()
         && button.window()->testAttribute(Qt::WA_KeyboardFocusChange);
     const bool interacting = enabled && (button.underMouse() || button.isDown());
@@ -27,13 +28,15 @@ inline void paintButtonFeedback(QPainter& painter, const QAbstractButton& button
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
     const QColor accent = button.palette().color(QPalette::Highlight);
+    const QColor focus = selectionColor();
     if (selected || interacting) {
-        QColor fill = accent;
-        if (solid && interacting) {
+        const bool custom = focus.isValid() && !tabClose;
+        QColor fill = custom ? (selected || button.isDown() ? focus : hoverColor()) : accent;
+        if ((solid || (selected && custom)) && interacting) {
             const int factor = button.isDown() ? 130 : 115;
-            fill = accent.lightness() > 127 ? accent.darker(factor) : accent.lighter(factor);
+            fill = fill.lightness() > 127 ? fill.darker(factor) : fill.lighter(factor);
         }
-        const qreal opacity = solid ? 1.0
+        const qreal opacity = (solid || custom) ? 1.0
             : selected ? (interacting ? (button.isDown() ? 0.44 : 0.34) : 0.24)
                        : (button.isDown() ? 0.26 : 0.14);
         if (tabClose) {
@@ -43,7 +46,7 @@ inline void paintButtonFeedback(QPainter& painter, const QAbstractButton& button
             fill = dark ? darkThemeCloseColor : lightThemeCloseColor;
             fill.setAlphaF(dark ? (button.isDown() ? 0.50 : 0.32) : opacity);
         } else {
-            fill.setAlphaF(opacity * (enabled ? 1.0 : 0.35));
+            fill.setAlphaF((custom ? fill.alphaF() : opacity) * (enabled ? 1.0 : 0.35));
         }
         if (fullRect) {
             painter.fillRect(button.rect(), fill);
@@ -52,7 +55,7 @@ inline void paintButtonFeedback(QPainter& painter, const QAbstractButton& button
             painter.setBrush(fill);
             painter.drawRoundedRect(bounds, radius, radius);
         }
-        if (selected && !solid) {
+        if (selected && !solid && !custom) {
             QColor edge = accent;
             edge.setAlphaF(enabled ? 0.55 : 0.2);
             // Keep the outer edge of the centered stroke on the fill boundary.
@@ -63,7 +66,7 @@ inline void paintButtonFeedback(QPainter& painter, const QAbstractButton& button
         }
     }
     if (focused) {
-        QPen pen(solid ? button.palette().color(QPalette::HighlightedText) : accent);
+        QPen pen(solid && !focus.isValid() ? button.palette().color(QPalette::HighlightedText) : accent);
         pen.setStyle(Qt::DotLine);
         painter.setPen(pen);
         painter.setBrush(Qt::NoBrush);

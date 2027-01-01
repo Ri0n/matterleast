@@ -78,6 +78,7 @@
 #include "backend/ThreadFollowService.h"
 #include "application/ThreadFollowModel.h"
 #include "ui/ApplicationAppearance.h"
+#include "ui/FocusColor.h"
 #include "ui/HeaderMetrics.h"
 #include "ui/DocumentTabBar.h"
 #include <QProxyStyle>
@@ -9283,12 +9284,20 @@ private slots:
         QVERIFY(catalog.setEntry("custom-light", alternate.toEntry("Theme B", false)));
         schemes->setValue(catalog.toJson());
         QTRY_COMPARE(tree->viewport()->palette().color(QPalette::Text), alternate.sidebarText);
+        alternate.lowContrastFocus = true;
+        alternate.hover = QColor("#effaff");
+        alternate.selection = QColor("#deeaff");
+        QVERIFY(catalog.setEntry("custom-light", alternate.toEntry("Theme B", false)));
+        schemes->setValue(catalog.toJson());
+        QTRY_COMPARE(hoverColor(), alternate.hover);
+        QTRY_COMPARE(selectionColor(), alternate.selection);
         QCOMPARE(QApplication::palette(), shared);
 
         mode->setValue(QStringLiteral("default"));
         light->setValue(QStringLiteral(""));
         dark->setValue(QStringLiteral(""));
         QTRY_COMPARE(effectiveApplicationColorScheme(), QStringLiteral("default"));
+        QVERIFY(!selectionColor().isValid());
     }
 
     void channelReadUpdatesOnlyItsOwnFilteredRowsAndAncestors()

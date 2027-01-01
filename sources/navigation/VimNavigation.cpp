@@ -142,8 +142,9 @@ public:
     void paintEvent(QPaintEvent*) override
     {
         QPainter p(this);
-        p.setPen(QPen(palette().highlight(), 2, typing ? Qt::DashLine : Qt::SolidLine));
-        p.drawRect(rect().adjusted(1, 1, -1, -1));
+        p.setPen(QPen(palette().highlight(), VimOptions::ZoneBorderWidth, typing ? Qt::DashLine : Qt::SolidLine));
+        constexpr int inset = VimOptions::ZoneBorderWidth / 2;
+        p.drawRect(rect().adjusted(inset, inset, -inset, -inset));
         if (!composerBadge && (!pending.isEmpty() || (typing && qobject_cast<OutgoingPostCreator*>(zone.data())))) {
             const int top = zone && zone != parentWidget() ? zone->mapTo(parentWidget(), QPoint()).y() - y() : 0;
             const auto text = modeText();

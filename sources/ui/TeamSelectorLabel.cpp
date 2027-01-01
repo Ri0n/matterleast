@@ -132,7 +132,8 @@ protected:
         f.setBold(isChecked());
         p.setFont(f);
         const auto tint = property("teamColor").value<QColor>();
-        p.setPen(tint.isValid() ? tint : palette().color(QPalette::Text));
+        p.setPen(isChecked() && selectionColor().isValid() ? palette().color(QPalette::Highlight)
+                 : tint.isValid() ? tint : palette().color(QPalette::Text));
         p.drawText(rect().adjusted(9, 0, -8, 0),
                    Qt::AlignLeft | Qt::AlignVCenter, text());
     }

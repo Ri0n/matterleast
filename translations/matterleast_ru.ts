@@ -2329,6 +2329,26 @@
 <context>
     <name>ColorSchemeEditor</name>
     <message>
+        <source>Low contrast focus color</source>
+        <translation>Низкоконтрастный цвет фокуса</translation>
+    </message>
+    <message>
+        <source>Hover opacity</source>
+        <translation>Непрозрачность при наведении</translation>
+    </message>
+    <message>
+        <source>Selection opacity</source>
+        <translation>Непрозрачность выделения</translation>
+    </message>
+    <message>
+        <source>Hover color</source>
+        <translation>Цвет при наведении</translation>
+    </message>
+    <message>
+        <source>Selection color</source>
+        <translation>Цвет выделения</translation>
+    </message>
+    <message>
         <location filename="../sources/ui/ColorSchemeEditor.cpp" line="406"/>
         <source>Reply background opacity</source>
         <translation>Непрозрачность фона ответов</translation>

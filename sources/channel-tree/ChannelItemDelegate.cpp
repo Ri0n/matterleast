@@ -1,3 +1,5 @@
+#include "navigation/VimOptions.h"
+#include "ui/FocusColor.h"
 #include "options/ConversationAliases.h"
 #include "ChannelItemDelegate.h"
 #include "SidebarTreeView.h"
@@ -316,6 +318,7 @@ ChannelItemDelegate::ChannelItemDelegate(QObject* parent, const char* compactKey
 {
     if (!view_)
         return;
+    connect(VimOptions::enabled(), &MLOptionObject::changed, view_->viewport(), qOverload<>(&QWidget::update));
     const auto key = QString::fromLatin1(compactKey ? compactKey : SIDEBAR_COMPACT);
     const auto surface = key == QLatin1String(ACTIVITY_COMPACT) ? Aliases::activity : Aliases::channels;
     const auto refresh = [this, surface] {
@@ -651,12 +654,14 @@ void ChannelItemDelegate::paint(QPainter* painter,
     }
     const int rowInset = (category || server) ? 0 : SidebarEdgeInset;
     content.rect.adjust(rowInset, geometry.before, -rowInset, -geometry.after);
+    const bool active = content.state.testFlag(QStyle::State_Selected);
+    const bool conversationSelected = active && isConversationRow(index);
+    const auto selection = conversationSelected ? selectionColor() : QColor();
 #ifdef Q_OS_WIN
     // Native Windows highlight brushes sometimes produce white selected text
     // over a light gray selection. Use contrast-safe pairs while keeping
     // separate light/dark desktop palettes.
-    if (content.state.testFlag(QStyle::State_Selected)
-        && isConversationRow(index)) {
+    if (conversationSelected && !selection.isValid()) {
         const bool dark = content.palette.color(QPalette::Base).lightness() < 128;
         const QColor selectedBackground = dark ? QColor(58, 79, 105)
                                                : QColor(211, 227, 245);
@@ -673,9 +678,10 @@ void ChannelItemDelegate::paint(QPainter* painter,
     painter->save();
     painter->setOpacity(painter->opacity() * (1.0 - collapse));
 
-    const bool selected = content.state.testFlag(QStyle::State_Selected);
+    // Focus rows retain the ordinary text, icons and badge palette.
+    const bool selected = active && !selection.isValid();
     const auto* tree = qobject_cast<SidebarTreeView*>(view_.data());
-    const bool hovered = !selected && content.state.testFlag(QStyle::State_Enabled)
+    const bool hovered = !active && content.state.testFlag(QStyle::State_Enabled)
         && (content.state.testFlag(QStyle::State_MouseOver) || (tree && tree->highlighted(index)));
     // Keep native item styles from adding a second hover background.
     content.state &= ~QStyle::State_MouseOver;
@@ -685,12 +691,22 @@ void ChannelItemDelegate::paint(QPainter* painter,
         tint.setAlphaF(0.18f);
         painter->fillRect(rowBackground, tint);
     }
-    QColor hoverColor = content.palette.color(QPalette::Highlight);
-    hoverColor.setAlphaF(0.12f);
-    if (selected)
+    if (selection.isValid()) {
+        painter->fillRect(rowBackground, selection);
+        constexpr int stripWidth = 4;
+        const int inset = VimOptions::enabled()->value().toBool() ? VimOptions::ZoneBorderWidth : 0;
+        painter->fillRect(rowBackground.right() + 1 - inset - stripWidth, rowBackground.top(),
+                          stripWidth, rowBackground.height(), content.palette.color(QPalette::Highlight));
+    } else if (selected) {
         painter->fillRect(rowBackground, content.palette.brush(QPalette::Highlight));
-    else if (hovered && !category)
-        painter->fillRect(rowBackground, hoverColor);
+    } else if (hovered && !category) {
+        auto fill = hoverColor();
+        if (!fill.isValid()) {
+            fill = content.palette.color(QPalette::Highlight);
+            fill.setAlphaF(0.12f);
+        }
+        painter->fillRect(rowBackground, fill);
+    }
 
     if (kind == SidebarItem::ThreadBranch || (kind == SidebarItem::Thread && index.parent().isValid())) {
         const bool folded = kind == SidebarItem::ThreadBranch;
@@ -841,7 +857,7 @@ void ChannelItemDelegate::paint(QPainter* painter,
     // Match Mattermost's sidebar: read labels use 64% of the theme
     // foreground, and muting multiplies that opacity by 0.4.
     // Keep selected rows and virtual destinations contrast-safe.
-    const qreal rowOpacity = selected ? 1.0
+    const qreal rowOpacity = active ? 1.0
         : (conversation && !unread ? 0.64 : 1.0) * (muted ? 0.4 : 1.0);
 
     if (conversation && unread && !selected) {

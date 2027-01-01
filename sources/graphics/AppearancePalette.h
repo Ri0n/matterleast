@@ -93,6 +93,14 @@ struct AppearancePalette {
     QColor sidebarHeader = window;
     QColor sidebarHeaderText = headerText;
 
+    QColor hover = {}, selection = {};
+    bool lowContrastFocus = false;
+
+    static QString colorName(const QColor& color)
+    {
+        return color.name(color.alpha() == 255 ? QColor::HexRgb : QColor::HexArgb);
+    }
+
     QJsonObject toEntry(const QString& name, bool dark) const
     {
         QJsonObject colors, decoration;
@@ -100,6 +108,11 @@ struct AppearancePalette {
         AppearanceCatalog::visitColors([&](Group group, const char* key, const char*, auto field) {
             (group == Group::Chat ? decoration : colors).insert(key, field(*this).name());
         });
+        if (hover.isValid() && selection.isValid()) {
+            colors.insert("hover", colorName(hover));
+            colors.insert("selection", colorName(selection));
+            colors.insert("lowContrastFocus", lowContrastFocus);
+        }
         decoration.insert("patternOpacity", chat.patternOpacity);
         decoration.insert("randomThreadColors", threads.randomHues);
         if (!threads.accents.isEmpty() && threads.accents.front().isValid()) {
@@ -124,6 +137,9 @@ struct AppearancePalette {
             const auto& source = group == Group::Chat ? decoration : colors;
             field(result) = QColor(source.value(key).toString());
         });
+        result.hover = QColor(colors.value("hover").toString());
+        result.selection = QColor(colors.value("selection").toString());
+        result.lowContrastFocus = colors.value("lowContrastFocus").toBool();
         if (!result.sidebarBackground.isValid()) result.sidebarBackground = result.chat.background;
         if (!result.sidebarHeader.isValid()) result.sidebarHeader = result.header;
         if (!result.sidebarText.isValid())
@@ -192,6 +208,9 @@ private:
             };
             colors.sidebarBackground = colors.window;
             colors.unreadChannel = QColor("#92bf8e");
+            colors.lowContrastFocus = true;
+            colors.hover = QColor("#1a9cadd6");
+            colors.selection = colors.surface;
             colors.threads.randomHues = false;
             colors.threads.opacity = 0.07;
             colors.threads.accents = {

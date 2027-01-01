@@ -258,6 +258,8 @@ void ThemeToolButton::paintEvent(QPaintEvent*)
         ? ButtonSelection::Solid : ButtonSelection::Tinted, tabClose);
     QStyleOptionToolButton option;
     initStyleOption(&option);
+    if (isChecked() && isEnabled() && selectionColor().isValid())
+        option.palette.setColor(QPalette::ButtonText, palette().color(QPalette::Highlight));
     option.state &= ~(QStyle::State_MouseOver | QStyle::State_Sunken | QStyle::State_Raised);
     if (menu() && !text().isEmpty() && icon().isNull()) {
         const int extent = style()->pixelMetric(QStyle::PM_MenuButtonIndicator, &option, this);
@@ -404,10 +406,11 @@ void ThemeIconButton::paintEvent(QPaintEvent* event)
     const QPalette::ColorGroup group = isEnabled() || toolbarAction
         ? QPalette::Active : QPalette::Disabled;
     const bool checkedToolbarAction = toolbarAction && isChecked();
+    const bool inverted = checkedToolbarAction && !selectionColor().isValid();
     const bool subtext = property(ThemeIconSubtextProperty).toBool();
     QColor color = currentPalette.color(group, subtext ? QPalette::PlaceholderText : QPalette::ButtonText);
     if (checkedToolbarAction) {
-        color = currentPalette.color(QPalette::HighlightedText);
+        color = currentPalette.color(inverted ? QPalette::HighlightedText : QPalette::Highlight);
     } else if (isChecked() && isEnabled()) {
         color = currentPalette.color(QPalette::Highlight);
     }
@@ -419,7 +422,7 @@ void ThemeIconButton::paintEvent(QPaintEvent* event)
         color.setAlphaF(color.alphaF() * RestingOpacity);
     }
 
-    const auto selection = checkedToolbarAction && property(ThemeIconFullSelectionProperty).toBool()
+    const auto selection = toolbarAction && property(ThemeIconFullSelectionProperty).toBool()
         ? ButtonSelection::FullRect : ButtonSelection::Solid;
     paintButtonFeedback(painter, *this, toolbarAction ? selection : ButtonSelection::None);
 
@@ -493,10 +496,10 @@ void ThemeIconButton::paintEvent(QPaintEvent* event)
                 const QRect badge(qMin(width() - w, width() / 2 + 5),
                                   qMin(height() - h, height() / 2 + 4), w, h);
                 painter.setPen(Qt::NoPen);
-                painter.setBrush(currentPalette.brush(checkedToolbarAction
+                painter.setBrush(currentPalette.brush(inverted
                     ? QPalette::HighlightedText : QPalette::Highlight));
                 painter.drawRoundedRect(badge, h / 2., h / 2.);
-                painter.setPen(currentPalette.color(checkedToolbarAction
+                painter.setPen(currentPalette.color(inverted
                     ? QPalette::Highlight : QPalette::HighlightedText));
                 if (textWidth > w - 6 && textWidth > 0) {
                     painter.translate(badge.x() + w / 2., badge.y());

@@ -1,3 +1,4 @@
+#include "ui/FocusColor.h"
 #include <QSet>
 #include <QScopeGuard>
 #include "Settings.h"
@@ -787,6 +788,47 @@ private slots:
                 QVERIFY(hover.red() > idle.pixelColor(5, 12).red() + 50);
         }
         qApp->setPalette(saved);
+    }
+
+    void lowContrastToggle()
+    {
+        ThemeIconButton button;
+        button.setFixedSize(40, 28);
+        button.setProperty(ThemeIconToolbarProperty, true);
+        button.setCheckable(true);
+        button.setChecked(true);
+        const QColor focus("#708090");
+        qApp->setProperty(SelectionColorProperty, focus);
+        const QColor hover("#dfedfe");
+        qApp->setProperty(HoverColorProperty, hover);
+        button.setChecked(false);
+        button.setAttribute(Qt::WA_UnderMouse);
+        const auto hovered = renderButton(button);
+        button.setDown(true);
+        const auto pressed = renderButton(button);
+        button.setDown(false);
+        button.setAttribute(Qt::WA_UnderMouse, false);
+        button.setChecked(true);
+        const auto toggle = renderButton(button);
+        button.setProperty(ThemeIconFullSelectionProperty, true);
+        const auto destination = renderButton(button);
+        qApp->setProperty(SelectionColorProperty, QColor(100, 30, 80, 0));
+        const auto transparent = renderButton(button);
+        button.setChecked(false);
+        const auto idle = renderButton(button);
+        button.setAttribute(Qt::WA_UnderMouse);
+        const auto destinationHover = renderButton(button);
+        qApp->setProperty(SelectionColorProperty, QVariant());
+        qApp->setProperty(HoverColorProperty, QVariant());
+        QCOMPARE(transparent.pixelColor(5, 14), idle.pixelColor(5, 14));
+        QCOMPARE(hovered.pixelColor(5, 14), hover);
+        QCOMPARE(hovered.pixelColor(0, 0), idle.pixelColor(0, 0));
+        QCOMPARE(destinationHover.pixelColor(0, 0), hover);
+        QCOMPARE(destinationHover.pixelColor(39, 27), hover);
+        QCOMPARE(pressed.pixelColor(5, 14), focus);
+        QCOMPARE(toggle.pixelColor(5, 14), focus);
+        QCOMPARE(toggle.pixelColor(1, 14), focus);
+        QCOMPARE(destination.pixelColor(0, 14), focus);
     }
 
     void compactButtonFeedback()

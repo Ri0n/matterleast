@@ -53,6 +53,15 @@ bool AppearanceCatalog::validEntry(const QJsonObject& entry)
         if (value.size() != 7 || !color.match(value).hasMatch()) valid = false;
     });
     if (!valid) return false;
+    const auto enabled = colors.value("lowContrastFocus");
+    if (!enabled.isUndefined() && !enabled.isBool()) return false;
+    if (enabled.toBool() || colors.contains("hover") || colors.contains("selection")) {
+        static const QRegularExpression highlight(QStringLiteral("^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?\\z"));
+        for (const auto& key : {QStringLiteral("hover"), QStringLiteral("selection")}) {
+            const auto value = colors.value(key).toString();
+            if (!highlight.match(value).hasMatch()) return false;
+        }
+    }
     const auto randomColors = chat.value("randomThreadColors");
     if (!randomColors.isUndefined() && !randomColors.isBool()) return false;
     if (chat.contains("threadAccents")) {
@@ -154,6 +163,8 @@ bool AppearanceCatalog::setEntry(const QString& id, const QJsonObject& entry)
         else if (sourceColors.contains(key))
             colors.insert(key, sourceColors.value(key));
     });
+    for (const auto& key : {QStringLiteral("hover"), QStringLiteral("selection"), QStringLiteral("lowContrastFocus")})
+        if (sourceColors.contains(key)) colors.insert(key, sourceColors.value(key));
     chat.insert("patternOpacity", source.value("patternOpacity"));
     for (const auto& key : {QStringLiteral("threadAccents"), QStringLiteral("threadBackgroundOpacity"),
                             QStringLiteral("randomThreadColors")})

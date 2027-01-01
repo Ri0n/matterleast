@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "ui/FocusColor.h"
 #include "ApplicationAppearance.h"
 #include "DocumentTabBar.h"
 #include "graphics/AppearancePalette.h"
@@ -13,6 +14,8 @@
 #include <QJsonObject>
 #include <QScopedValueRollback>
 #include <QMenu>
+#include <QMouseEvent>
+#include <optional>
 #include <QPainter>
 #include <QProxyStyle>
 #include <QPointer>
@@ -42,10 +45,52 @@ class MenuIconStyle final : public QProxyStyle
 public:
     using QProxyStyle::QProxyStyle;
 
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        // QMenu uses State_Selected for both keyboard and pointer navigation.
+        const auto type = event->type();
+        if (type == QEvent::MouseMove || type == QEvent::KeyPress || type == QEvent::MouseButtonPress
+            || type == QEvent::Leave || type == QEvent::Hide) {
+            if (auto* menu = qobject_cast<QMenu*>(watched)) {
+                const bool hover = type == QEvent::MouseMove
+                    && static_cast<QMouseEvent*>(event)->buttons() == Qt::NoButton;
+                if (hover != (hoveredMenu_ == menu)) {
+                    hoveredMenu_ = hover ? menu : nullptr;
+                    if (selectionColor().isValid()) menu->update();
+                }
+            }
+        }
+        return QProxyStyle::eventFilter(watched, event);
+    }
+
     void drawControl(ControlElement element, const QStyleOption* option, QPainter* painter,
                      const QWidget* widget) const override
     {
         const auto* item = element == CE_MenuItem ? qstyleoption_cast<const QStyleOptionMenuItem*>(option) : nullptr;
+        std::optional<QStyleOptionMenuItem> themed;
+        if (item && (item->state & State_Enabled) && item->menuItemType != QStyleOptionMenuItem::Separator
+            && (item->checked || (item->state & State_Selected)) && selectionColor().isValid()) {
+            themed.emplace(*item);
+            const bool pointer = widget && hoveredMenu_ == widget;
+            const bool hover = pointer && (item->state & State_Selected) && !(item->state & State_Sunken);
+            auto fill = hover ? hoverColor() : selectionColor();
+            // Some styles repaint the menu background. Composite exactly once.
+            if (fill.alpha() < 255) {
+                const auto base = item->palette.color(QPalette::Window);
+                const auto blend = [alpha = fill.alpha()](int bg, int fg) {
+                    return (bg * (255 - alpha) + fg * alpha + 127) / 255;
+                };
+                fill = QColor(blend(base.red(), fill.red()), blend(base.green(), fill.green()),
+                              blend(base.blue(), fill.blue()));
+            }
+            painter->fillRect(item->rect, fill);
+            themed->palette.setColor(QPalette::Button, fill);
+            themed->palette.setColor(QPalette::Window, fill);
+            // Keep native checkmarks, shortcut layout and normal text on the custom fill.
+            themed->state &= ~State_Selected;
+            item = &*themed;
+            option = item;
+        }
         if (item && widget && widget->property("_matterleast_alignShortcuts").toBool()) {
             const auto tab = item->text.indexOf('\t');
             if (tab >= 0) {
@@ -89,6 +134,9 @@ public:
             return qMax(native, widget->fontMetrics().height() - 4);
         return native;
     }
+
+private:
+    QPointer<QMenu> hoveredMenu_;
 };
 
 // QTabBar and QCommonStyle reserve four pixels beside a non-empty side
@@ -195,6 +243,7 @@ protected:
                     menuStyle_->setParent(this);
                 }
                 menu->setStyle(menuStyle_);
+                menu->installEventFilter(menuStyle_);
             }
         }
         if (watched == &app_ && event->type() == QEvent::DynamicPropertyChange
@@ -296,9 +345,18 @@ private:
         syncNativeStyle(custom && AppearanceScheme::isDarkScheme(effective) != systemDark_);
 #endif
         QColor unread;
+        QColor selection, hover;
+        const auto previousHover = hoverColor();
+        const auto previousSelection = selectionColor();
         if (custom) {
             const auto appearance = AppearancePalette::forScheme(effective);
             unread = appearance.unreadChannel;
+            if (appearance.lowContrastFocus) {
+                selection = appearance.selection;
+                hover = appearance.hover;
+            }
+            app_.setProperty(HoverColorProperty, hover);
+            app_.setProperty(SelectionColorProperty, selection);
             ThreadAppearance::instance().apply(appearance.threads);
             const auto palette = appearance.widgetPalette();
             overridden_ = true;
@@ -306,8 +364,14 @@ private:
                 QApplication::setPalette(palette);
         } else if (overridden_) {
             ThreadAppearance::instance().apply({});
+            app_.setProperty(HoverColorProperty, QColor());
+            app_.setProperty(SelectionColorProperty, QColor());
             overridden_ = false;
             QApplication::setPalette(QPalette());
+        }
+        if (previousSelection != selection || previousHover != hover) {
+            for (auto* widget : QApplication::allWidgets())
+                widget->update();
         }
         // A sidebar-only edit does not generate a Qt palette change.
         if (app_.property(UnreadChannelProperty).value<QColor>() != unread) {

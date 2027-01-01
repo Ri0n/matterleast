@@ -21,7 +21,7 @@ unreadChannel. The `chat` group contains background, incoming, outgoing and
 patternOpacity. Missing unreadChannel falls back to sidebarText. Desktop applies this role to unread
 and mentioned channel and Activity thread labels and symbolic icons. Selection uses the highlighted
 foreground instead. Native themes use the current palette text color. Optional chat fields randomThreadColors (boolean), threadAccents (12 colors) and
-threadBackgroundOpacity (0 to 1) customize inline threads. Every color is an opaque six-digit HEX value,
+threadBackgroundOpacity (0 to 1) customize inline threads. Except for hover and selection, colors use opaque six-digit HEX values,
 opacity is a number from 0 to 1. Invalid entries are ignored; malformed or
 unknown document versions fall back to built-ins. Names are bounded to 100
 characters, the catalog to 128 entries and input to 1 MiB. Native/System
@@ -94,13 +94,40 @@ A new scheme becomes available in the selector but does not automatically
 replace the active scheme. Quick can resolve and display stored custom
 schemes; the editor itself is desktop-only.
 
+## Low contrast focus color
+
+Desktop schemes optionally store a boolean `colors.lowContrastFocus` and two
+swatches, `colors.hover` and `colors.selection`. The option defaults
+to off unless a scheme enables it. The built-in dark theme Amber Dusk
+(`amber-dusk`) enables it with a translucent hover and opaque selection.
+Its sidebar uses the window background, and threads use ten fixed colors.
+First enable for schemes without swatches blends 8% and 15% accent respectively into the window
+color. Disabling hides both swatches and retains their values. Enabled
+schemes require both colors. Each swatch has its own opacity control from
+0% to 100% and an alpha channel in the color picker. Six-digit `#RRGGBB`
+values are fully opaque. Translucent colors use Qt's `#AARRGGBB` format.
+The opacity affects the fill only. Accent strips and glyphs
+retain their contrast. Menu styles that repaint the background receive
+the color already composited over the menu surface to avoid double tinting.
+
+Context menus use hover for the item under the pointer and selection for
+checked, pressed or keyboard-selected items. Disabled entries retain their
+native appearance. Qt's Highlight stays
+the accent for text selection and semantic indicators. A focus-only edit
+therefore requires repainting even when the application palette is unchanged.
+Checked toggles use accent ink on a borderless selection fill. Hovered and active
+destinations use the full button rectangle without an outline. Channel and
+Activity selections retain ordinary or unread ink at full opacity and add
+a 4 px accent strip on the right, excluding row spacers. Vim mode reserves
+the zone border width between the strip and the right edge.
+
 ## Desktop compact buttons
 
 Compact buttons use a 4 px corner radius and a 1 px inset in logical
 coordinates. Selection borders stay inside this outline. The channel
 unread filter uses the solid toolbar selection.
 
-Compact actions share the widget palette highlight at 14% on hover and
+With low contrast focus disabled, compact actions share the widget palette highlight at 14% on hover and
 26% on press. Checked toolbar actions use solid highlight and highlighted
 text. Team pills, emoji tabs and checked header controls retain their own
 foreground over a tinted selection with an accent outline. Keyboard focus
@@ -186,8 +213,7 @@ palettes where it is nearly indistinguishable from the window background.
 
 Inline threads use a stable FNV-1a hash over the starter ID's UTF-16 code
 units. A final mixing step spreads similar IDs across 360 hues. Base lightness
-selects saturation and brightness. Fixed palettes use the original hash modulo twelve so saved
-colors keep their existing thread assignments. The starter and replies share a solid bar. Only replies tint
+selects saturation and brightness. Fixed palettes use the original hash modulo the palette length. The starter and replies share a solid bar. Only replies tint
 the underlying chat background, at 18/255 opacity by default. The symbolic
 icon and composer bar use the solid accent. The composer retains its fixed
 blend over Window independently of reply opacity. Quote cards paint

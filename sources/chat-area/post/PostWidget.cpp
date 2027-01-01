@@ -1,3 +1,4 @@
+#include "ui/FocusColor.h"
 #include "backend/ActiveDirectory.h"
 #include "ui/ContextMenus.h"
 #include <array>
@@ -1080,8 +1081,8 @@ void PostWidget::paintEvent(QPaintEvent* event)
         && !property("_mmqt_contextMenuActive").toBool()) {
         return;
     }
-    QColor selected = palette().color(QPalette::Highlight);
-    selected.setAlpha(34);
+    QColor selected = selectionBackground(palette());
+    selected.setAlpha(qRound(selected.alphaF() * 34));
     QPainter painter(this);
     QRect selectedArea = rect();
     // Separators are not part of the selected message chrome.

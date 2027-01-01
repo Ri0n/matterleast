@@ -17,6 +17,7 @@
  * along with Mattermost-QT. if not, see https://www.gnu.org/licenses/.
  */
 
+#include "ui/FocusColor.h"
 #include "ui/ShortcutBindings.h"
 #include "mainwindow.h"
 #include "ui/HeaderMetrics.h"
@@ -1074,7 +1075,7 @@ void MainWindow::setupChannelTabs()
 #endif
 
     leftLayout->addWidget(createDestinationBar(leftSidebar));
-    followApplicationAppearance(this, [this] { refreshSidebarBackground(); });
+    followApplicationAppearance(this, [this] { refreshSidebarBackground(); refreshUnreadFilterIcon(); });
 
 	sidebarSplitter = new ThinSplitter(Qt::Horizontal, ui->centralwidget);
 	sidebarSplitter->setChildrenCollapsible(false);
@@ -1854,7 +1855,7 @@ void MainWindow::refreshUnreadFilterIcon()
     // Match the explicit checked background instead of relying on native
     // styles to choose a contrasting foreground for a pre-tinted icon.
     const QColor color = unreadFilterButton->isChecked()
-        ? palette.color(QPalette::HighlightedText)
+        ? palette.color(selectionColor().isValid() ? QPalette::Highlight : QPalette::HighlightedText)
         : palette.color(QPalette::ButtonText);
     unreadFilterButton->setIcon(IconUtils::tintedSymbolicIcon(
         QStringLiteral(":/icons/filter-variant"), color));

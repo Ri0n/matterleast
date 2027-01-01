@@ -17,6 +17,7 @@
  * along with Mattermost-QT. if not, see https://www.gnu.org/licenses/.
  */
 
+#include "ui/FocusColor.h"
 #include "options/ConversationAliases.h"
 #include "ui/ContextMenus.h"
 #include "ui/WorkProfileEditor.h"
@@ -159,7 +160,7 @@ public:
         // not the selection background.
         painter->save();
         if (selected)
-            painter->fillRect(item.rect, item.palette.brush(QPalette::Highlight));
+            painter->fillRect(item.rect, selectionBackground(item.palette));
         else
             painter->fillRect(item.rect, item.palette.brush(QPalette::AlternateBase));
 
@@ -168,7 +169,7 @@ public:
         style->drawItemText(painter, textRect, alignment,
             item.palette, item.state.testFlag(QStyle::State_Enabled),
             item.fontMetrics.elidedText(item.text, item.textElideMode, textRect.width()),
-            selected ? QPalette::HighlightedText : QPalette::Text);
+            selected && !selectionColor().isValid() ? QPalette::HighlightedText : QPalette::Text);
 
         if (!selected && index.row() + 1 < index.model()->rowCount(index.parent())) {
             QColor separator = item.palette.color(QPalette::WindowText);
@@ -182,7 +183,7 @@ public:
             focus.state = item.state | QStyle::State_Item;
             focus.direction = item.direction;
             focus.palette = item.palette;
-            focus.backgroundColor = item.palette.color(selected ? QPalette::Highlight : QPalette::AlternateBase);
+            focus.backgroundColor = selected ? selectionBackground(item.palette) : item.palette.color(QPalette::AlternateBase);
             style->drawPrimitive(QStyle::PE_FrameFocusRect, &focus, painter, item.widget);
         }
         painter->restore();

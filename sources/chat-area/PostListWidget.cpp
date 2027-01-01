@@ -9,6 +9,7 @@
  * (at your option) any later version.
  */
 
+#include "ui/FocusColor.h"
 #include "ui/ContextMenus.h"
 #include "options/MLOptions.h"
 #include "PostListWidget.h"
@@ -231,6 +232,8 @@ QColor PostListWidget::hoverHighlightOverlayColor() const
 
 QColor PostListWidget::postHoverOverlay(const QPalette& palette)
 {
+    const auto hover = hoverColor();
+    if (hover.isValid()) return hover;
     QColor highlight = palette.color(QPalette::Highlight);
     // Keep the theme's selection hue, but use a slightly stronger overlay
     // than ordinary LongList rows without changing message text colors.

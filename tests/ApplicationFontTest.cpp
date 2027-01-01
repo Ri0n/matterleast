@@ -3,6 +3,10 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QMenu>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QStyleOptionMenuItem>
+#include "ui/FocusColor.h"
 #include <QProxyStyle>
 #include <QPixmap>
 #include <QGroupBox>
@@ -282,6 +286,29 @@ private slots:
         QCOMPARE(serverAppearanceMode({}), QStringLiteral("default"));
     }
 
+    void focusColorRoundTrip()
+    {
+        auto palette = AppearancePalette::builtinForScheme(QStringLiteral("light"));
+        QVERIFY(!palette.lowContrastFocus);
+        palette.hover = QColor("#00eefaff");
+        palette.selection = QColor("#80ddeeff");
+        AppearanceCatalog catalog;
+        for (bool enabled : {true, false}) {
+            palette.lowContrastFocus = enabled;
+            auto entry = palette.toEntry(QStringLiteral("Theme A"), false);
+            QVERIFY(catalog.setEntry(QStringLiteral("custom-theme-a"), entry));
+            const auto restored = AppearancePalette::fromEntry(
+                AppearanceCatalog::fromJson(catalog.toJson()).entry(QStringLiteral("custom-theme-a")));
+            QCOMPARE(restored.hover, palette.hover);
+            QCOMPARE(restored.selection, palette.selection);
+            QCOMPARE(restored.lowContrastFocus, enabled);
+            auto colors = entry.value("colors").toObject();
+            colors.insert("hover", "invalid");
+            entry.insert("colors", colors);
+            QVERIFY(!AppearanceCatalog::validEntry(entry));
+        }
+    }
+
     void appearancePaletteRoundTrip()
     {
         for (const auto& id : AppearanceCatalog::builtinIds()) {
@@ -299,6 +326,9 @@ private slots:
             if (amber) {
                 QVERIFY(AppearanceCatalog::builtinDark(id));
                 QCOMPARE(palette.accent, QColor("#d9b445"));
+                QVERIFY(palette.lowContrastFocus);
+                QCOMPARE(palette.hover, QColor("#1a9cadd6"));
+                QCOMPARE(palette.selection, QColor("#313542"));
                 QVERIFY(!palette.threads.randomHues);
                 QCOMPARE(palette.threads.accents.size(), 10);
                 QCOMPARE(palette.threads.opacity, qreal(0.07));
@@ -1151,6 +1181,42 @@ private slots:
         const auto originalStyle = QApplication::style()->objectName();
         initializeApplicationAppearance(*qApp);
         verifyMenuIconColumnFollowsFont();
+        {
+            QMenu popup;
+            popup.ensurePolished();
+            const QColor hover("#ddeeff"), selected("#aaccee");
+            qApp->setProperty(HoverColorProperty, hover);
+            qApp->setProperty(SelectionColorProperty, selected);
+            const auto restoreColors = qScopeGuard([] {
+                qApp->setProperty(HoverColorProperty, QVariant());
+                qApp->setProperty(SelectionColorProperty, QVariant());
+            });
+            QStyleOptionMenuItem item;
+            item.initFrom(&popup);
+            item.state |= QStyle::State_Selected;
+            item.rect = QRect(0, 0, 200, 32);
+            item.text = QStringLiteral("Action A");
+            const auto sample = [&] {
+                QImage image(item.rect.size(), QImage::Format_ARGB32);
+                image.fill(Qt::transparent);
+                QPainter painter(&image);
+                popup.style()->drawControl(QStyle::CE_MenuItem, &item, &painter, &popup);
+                painter.end();
+                return image.pixelColor(160, 16);
+            };
+            QCOMPARE(sample(), selected);
+            QMouseEvent move(QEvent::MouseMove, QPointF(1, 1), QPointF(1, 1),
+                             Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(&popup, &move);
+            QCOMPARE(sample(), hover);
+            qApp->setProperty(HoverColorProperty, QColor(10, 20, 30, 0));
+            QCOMPARE(sample(), item.palette.color(QPalette::Window));
+            item.state |= QStyle::State_Sunken;
+            QCOMPARE(sample(), selected);
+            item.state &= ~QStyle::State_Sunken;
+            QTest::keyClick(&popup, Qt::Key_Down);
+            QCOMPARE(sample(), selected);
+        }
         verifyDocumentTabActivationRepaintsWholeBar();
         QMenu menu;
         menu.ensurePolished();

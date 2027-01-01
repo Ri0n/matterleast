@@ -200,7 +200,12 @@ public:
         auto sidebarPalette = palette;
         sidebarPalette.setColor(QPalette::Base, appearance.sidebarBackground);
         sidebarPalette.setColor(QPalette::Text, appearance.sidebarText);
+        if (appearance.lowContrastFocus) {
+            sidebarPalette.setColor(QPalette::Highlight, appearance.selection);
+            sidebarPalette.setColor(QPalette::HighlightedText, appearance.sidebarText);
+        }
         sidebar_->setPalette(sidebarPalette);
+        sidebar_->item(1)->setBackground(appearance.lowContrastFocus ? QBrush(appearance.hover) : QBrush());
         sidebar_->item(1)->setForeground(appearance.unreadChannel);
         sidebar_->item(0)->setBackground(appearance.sidebarHeader);
         sidebar_->item(0)->setForeground(appearance.sidebarHeaderText);
@@ -312,6 +317,10 @@ public:
             connect(button, &QPushButton::clicked, this, [this, field, name] {
                 const auto original = palette_;
                 QColorDialog dialog(*field, this);
+                if (field == &palette_.hover || field == &palette_.selection) {
+                    dialog.setOption(QColorDialog::ShowAlphaChannel);
+                    dialog.setCurrentColor(*field);
+                }
                 dialog.setWindowTitle(name);
                 connect(&dialog, &QColorDialog::currentColorChanged, this, [this, field](const QColor& color) {
                     if (color.isValid()) {
@@ -342,6 +351,54 @@ public:
             });
         };
         addGroup(Group::Interface, QT_TRANSLATE_NOOP("ColorSchemeEditor", "Interface"));
+        if (col) ++row;
+        col = 0;
+        focusEnabled_ = new QCheckBox(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Low contrast focus color")), controls);
+        focusEnabled_->setObjectName(QStringLiteral("schemeLowContrastFocus"));
+        grid->addWidget(focusEnabled_, row++, 0, 1, 4);
+        addSwatch("hover", editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Hover color")), &palette_.hover, row, 0);
+        addSwatch("selection", editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Selection color")), &palette_.selection, row, 2);
+        const auto addOpacity = [&](int column, const QString& name, QColor* color) {
+            auto* spin = new QSpinBox(controls);
+            spin->setRange(0, 100);
+            spin->setSuffix(QStringLiteral("%"));
+            spin->setAccessibleName(name);
+            grid->addWidget(label(name, controls), row + 1, column);
+            grid->addWidget(spin, row + 1, column + 1);
+            connect(spin, qOverload<int>(&QSpinBox::valueChanged), this, [this, color](int percent) {
+                color->setAlpha((percent * 255 + 50) / 100);
+                store();
+                updatePreview();
+            });
+            return spin;
+        };
+        hoverOpacity_ = addOpacity(0, editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Hover opacity")), &palette_.hover);
+        selectionOpacity_ = addOpacity(2, editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Selection opacity")), &palette_.selection);
+        hoverOpacity_->setObjectName(QStringLiteral("schemeHoverOpacity"));
+        selectionOpacity_->setObjectName(QStringLiteral("schemeSelectionOpacity"));
+        for (int column = 0; column < 4; ++column) {
+            focusControls_.append(grid->itemAtPosition(row, column)->widget());
+            focusControls_.append(grid->itemAtPosition(row + 1, column)->widget());
+        }
+        row += 2;
+        connect(focusEnabled_, &QCheckBox::toggled, this, [this](bool enabled) {
+            palette_.lowContrastFocus = enabled;
+            if (enabled && !palette_.selection.isValid()) {
+                const auto tint = [this](int percent) {
+                    const auto blend = [percent](int base, int accent) {
+                        return ((100 - percent) * base + percent * accent + 50) / 100;
+                    };
+                    const auto base = palette_.window;
+                    const auto accent = palette_.accent;
+                    return QColor(blend(base.red(), accent.red()), blend(base.green(), accent.green()),
+                                  blend(base.blue(), accent.blue()));
+                };
+                palette_.hover = tint(8);
+                palette_.selection = tint(15);
+            }
+            store();
+            updatePreview();
+        });
         addGroup(Group::Sidebar, QT_TRANSLATE_NOOP("ColorSchemeEditor", "Sidebar"));
         addGroup(Group::Chat, QT_TRANSLATE_NOOP("ColorSchemeEditor", "Chat"));
         disclosure_ = new ThemeToolButton(controls);
@@ -476,6 +533,8 @@ private:
         randomColors_->setChecked(palette_.threads.randomHues);
         threadOpacity_->setValue(qRound(palette_.threads.opacity * 100));
         opacity_->setValue(qRound(palette_.chat.patternOpacity * 100));
+        const QSignalBlocker focusBlock(focusEnabled_);
+        focusEnabled_->setChecked(palette_.lowContrastFocus);
         dark_->setChecked(catalog_.dark(id));
         updatePreview();
     }
@@ -534,7 +593,12 @@ private:
 
     void updatePreview()
     {
+        const QSignalBlocker blockHover(hoverOpacity_), blockSelection(selectionOpacity_);
+        hoverOpacity_->setValue(qRound(palette_.hover.alphaF() * 100));
+        selectionOpacity_->setValue(qRound(palette_.selection.alphaF() * 100));
+        for (auto* control : focusControls_) control->setVisible(palette_.lowContrastFocus);
         for (const auto& [button, field] : swatches_) {
+            if (!field->isValid()) continue;
             QPixmap swatch(24, 14);
             swatch.fill(*field);
             QPainter painter(&swatch);
@@ -543,7 +607,7 @@ private:
             painter.end();
             button->setIcon(QIcon(swatch));
             button->setIconSize(swatch.size());
-            button->setToolTip(field->name());
+            button->setToolTip(AppearancePalette::colorName(*field));
         }
         updateThreadSwatches();
         const bool builtin = AppearanceCatalog::builtinIds().contains(id_);
@@ -628,6 +692,9 @@ private:
     QComboBox* schemes_;
     QPushButton *reset_, *remove_;
     QSpinBox* opacity_;
+    QCheckBox* focusEnabled_;
+    QSpinBox *hoverOpacity_, *selectionOpacity_;
+    QList<QWidget*> focusControls_;
     QCheckBox* dark_;
     SchemePreview* preview_;
     size_t previewAccent_ = 0;
