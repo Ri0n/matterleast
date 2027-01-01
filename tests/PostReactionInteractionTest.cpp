@@ -632,6 +632,30 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!toolbar->isVisible(), 1000);
     }
 
+    void selectionControlIsLazyAndRestoresExistingState()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("selection-fixture"));
+        auto post = std::make_shared<BackendPost>(QJsonObject{
+            {"id", "row"}, {"channel_id", "channel"},
+            {"create_at", 1}, {"message", "Example"}}, fixture.backend.getStorage());
+        PostWidget row(fixture.account, *post, nullptr, nullptr);
+        QSignalSpy toggled(&row, &PostWidget::wholeMessageSelectionToggled);
+        QVERIFY(!row.findChild<QCheckBox*>());
+        row.setWholeMessageSelected(true);
+        row.setWholeMessageSelectionMode(true);
+        auto* control = row.findChild<QCheckBox*>();
+        QVERIFY(control && control->isChecked() && !control->isHidden());
+        row.setWholeMessageSelectionMode(false);
+        QVERIFY(control->isHidden());
+        row.setWholeMessageSelected(false);
+        row.setWholeMessageSelectionMode(true);
+        QCOMPARE(row.findChild<QCheckBox*>(), control);
+        QVERIFY(!control->isChecked());
+        QCOMPARE(toggled.size(), 0);
+        control->click();
+        QCOMPARE(toggled.size(), 1);
+    }
+
     void hoverExcludesDateAndUnreadDividers()
     {
         SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
