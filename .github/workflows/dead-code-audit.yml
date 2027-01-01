@@ -1,6 +1,7 @@
 name: Dead code audit
 on:
-  workflow_dispatch:
+  push:
+    branches: [audit/run-575-e40fba4]
 
 permissions:
   contents: read
