@@ -3370,7 +3370,7 @@ ListModel {
             }
             // The offline fixture has no bookmarks. Exercise the real row in both layouts.
             auto* bookmarkBar = findVisual(chatItem, QStringLiteral("channelBookmarkBar"));
-            if (!bookmarkBar || bookmarkBar->isVisible()) {
+            if (!bookmarkBar || bookmarkBar->isVisible() || !waitFor([&] { return timelineViewport->height() > 44; })) {
                 qWarning("Bookmark smoke: expected a hidden channel bar");
                 app.exit(1);
                 return;

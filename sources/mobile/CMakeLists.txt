@@ -88,6 +88,10 @@ if(PROJECT_VERSION_MINOR GREATER 999)
     message(FATAL_ERROR "Android minor version must be below 1000")
 endif()
 math(EXPR _android_version_code "${PROJECT_VERSION_MAJOR} * 1000000 + ${PROJECT_VERSION_MINOR} * 1000")
+# Android-only bookmark layout hotfix for the published 3.7 APK.
+if(PROJECT_VERSION VERSION_EQUAL "3.7")
+    math(EXPR _android_version_code "${_android_version_code} + 1")
+endif()
 # Keep a positive versionCode for explicit 0.0.0 test builds.
 if(_android_version_code EQUAL 0)
     set(_android_version_code 1)
