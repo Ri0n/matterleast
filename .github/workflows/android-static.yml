@@ -46,6 +46,7 @@ jobs:
           # QtQuick.Dialogs imports generic Controls. Limit its optional styles
           # only in this build's scanner metadata, after archiving the shared kit.
           sed -i '/^optional import QtQuick\.Controls\.Material auto$/d' "$sdk/qml/QtQuick/Controls/qmldir"
+          sed -i '\|qml/+Material/|d' "$sdk/qml/QtQuick/Dialogs/quickimpl/qmldir"
           "$sdk/bin/qt-cmake" -S . -B static-build -G Ninja \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DQT_HOST_PATH="$QT_ROOT_DIR" -DANDROID_STL=c++_static -DANDROID_PLATFORM=android-28 \
