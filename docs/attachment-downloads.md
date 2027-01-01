@@ -13,6 +13,13 @@ without another transfer. Growth beyond its resolution can look softer until
 the card is rebuilt. Explicit viewer and clipboard downloads still decode at
 full resolution. Decoder scratch space is separate from retained pixel memory.
 
+Desktop Markdown and quote previews share the attachment decode worker.
+Before dispatch, snapshot the viewport and configured limits on the GUI
+thread. Shrink again only if necessary at publication. Widening the viewport
+does not re-fetch the image. External images still pass the raster checks
+before scaling, and only failed attachment decoding can start a thumbnail
+fallback for non-empty input.
+
 On Quick, message previews are enabled only while the containing
 conversation/collection is visible and the application is active; a parked
 channel underneath a thread does not start downloads. The normal bounded
