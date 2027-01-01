@@ -42,14 +42,6 @@ void MainWindow::beginSemanticNavigationFrom(Backend* source)
     }
 }
 
-void MainWindow::openDraft(const QString& channelId,
-                           const QString& rootId,
-                           const QString& draftKey)
-{
-    if (auto* source = backendOrNull())
-        openDraftForBackend(*source, channelId, rootId, draftKey);
-}
-
 void MainWindow::openDraftForBackend(Backend& source, const QString& channelId,
                                      const QString& rootId, const QString& draftKey)
 {
@@ -81,19 +73,6 @@ void MainWindow::openDraftForBackend(Backend& source, const QString& channelId,
                                .findThreadForBackend(*sourceGuard, channelId, rootId))
             thread->restoreDraftAndFocus(draftKey);
     });
-}
-
-void MainWindow::openChannelPost(const QString& channelId,
-                                 const QString& postId,
-                                 const QString& rootId,
-                                 const QStringList& contextPostIds,
-                                 bool reachedOldest,
-                                 bool reachedNewest,
-                                 bool preserveIfOpen)
-{
-    if (!backendOrNull()) return;
-    openChannelPostForBackend(backendInstance(), channelId, postId, rootId, contextPostIds,
-                              reachedOldest, reachedNewest, preserveIfOpen);
 }
 
 void MainWindow::revealDockRoot(ChatArea* thread, quint64 navigationGeneration)

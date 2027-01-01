@@ -95,8 +95,6 @@ public:
     explicit ChatArea(Account* account, BackendChannel& channel, QString rootId, ChatArea* parentArea,
                       QString teamContextId = {});
 	~ChatArea();
-public:
-	Ui::ChatArea* getUi ();
     Account* account() const;
     bool inlineThreads() const { return displayMode == ThreadDisplayMode::Inline; }
     bool latestResponse() const { return displayMode == ThreadDisplayMode::LatestResponse; }
@@ -117,7 +115,6 @@ public:
     enum class HintMode { Follow, FollowTab };
     void openLinkHints(HintMode mode);
     QString teamContextId() const;
-    ChatArea* parentChatArea() const { return parentArea.data(); }
     /** Last semantic centre captured when an inactive channel view was detached. */
     QString storedNavigationBookmark() const { return storedViewportPostId; }
 	void editPost(BackendPost& post);
@@ -306,7 +303,6 @@ private:
 public:
 	Ui::ChatArea* ui;
 	BackendChannel& channel;
-	QString lastReadPostId;
 	void init(const ChannelPostTarget* target = nullptr);
 	void deinit();
 

@@ -91,16 +91,8 @@ public:
     void installServersSidebar(AccountManager& manager);
     void showServersSidebar();
     void showChannelsSidebar();
-    void openAccountDestination(int destination, const QString& teamId);
     void openAccountDestination(Account& account, int destination, const QString& teamId);
     void beginSemanticNavigation();
-	void openChannelPost(const QString& channelId,
-	                     const QString& postId = QString(),
-	                     const QString& rootId = QString(),
-	                     const QStringList& contextPostIds = QStringList(),
-	                     bool reachedOldest = false,
-	                     bool reachedNewest = false,
-                         bool preserveIfOpen = false);
     void openChannelPostForBackend(Backend& source, const QString& channelId,
                                    const QString& postId, const QString& rootId,
                                    const QStringList& contextPostIds,
@@ -159,8 +151,6 @@ private:
 	void openDirectMessageSearch ();
     void openMessageSearch();
     PostCollectionView* searchPageForAccount(Account& account);
-    void openDraft(const QString& channelId, const QString& rootId,
-                   const QString& draftKey = QString());
     void showCollectionPage(PostCollectionView* page);
     void openDraftForBackend(Backend& source, const QString& channelId,
                              const QString& rootId, const QString& draftKey);

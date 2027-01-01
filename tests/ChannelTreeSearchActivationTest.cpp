@@ -371,7 +371,7 @@ private slots:
         // A DM/GM row is a projection. Keep it across search when it belongs
         // to the ordinary sidebar, and keep the live chat even if the server
         // snapshot drops the row while the other page is already materialized.
-        tree.openChannel(first->id);
+        QVERIFY(tree.openChannelForAccount(first->id, account.id()));
         QCOMPARE(tree.getCurrentPage(), activePage.data());
         state.categories[directs.id].sorting = QStringLiteral("manual");
         sidebar.applyLocalTeamState(team->id, state);
@@ -401,10 +401,10 @@ private slots:
         QCOMPARE(activePage->teamContextId(), team->id);
         QCOMPARE(activations.count(), 0);
 
-        tree.openStoredChannel(second->id);
+        tree.openStoredChannelForAccount(second->id, account.id());
         QVERIFY(tree.getCurrentPage());
         QCOMPARE(&tree.getCurrentPage()->getChannel(), second);
-        tree.openStoredChannel(first->id);
+        tree.openStoredChannelForAccount(first->id, account.id());
         QCOMPARE(tree.getCurrentPage(), activePage.data());
         QVERIFY(tree.getCurrentPage());
         QCOMPARE(&tree.getCurrentPage()->getChannel(), first);
@@ -426,7 +426,7 @@ private slots:
             QVERIFY(replacement.registerAccount(account));
             replacement.addTeam(backend, *team);
             const int pagesBefore = stack.count();
-            replacement.openStoredChannel(first->id);
+            replacement.openStoredChannelForAccount(first->id, account.id());
             QCOMPARE(replacement.getCurrentPage(), activePage.data());
             QCOMPARE(stack.count(), pagesBefore);
         }

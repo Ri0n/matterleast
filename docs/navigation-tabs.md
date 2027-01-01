@@ -192,7 +192,7 @@ presentation policy. With current-tab mode off and this policy enabled:
 
 `ThreadSidebarContextPolicy.h` holds the pure decision rules.
 `NavigationUiController` owns presentation/lifetime operations.
-`MainWindow::openChannelPost` owns the asynchronous parent-channel navigation
+`MainWindow::openChannelPostForBackend` owns the asynchronous parent-channel navigation
 and retains the semantic destination until the channel is ready.
 Opening a dock from the sidebar beside its own parent timeline centres and
 flashes the root there without taking keyboard focus from the thread.
@@ -278,7 +278,7 @@ message-search syntax has no thread-root modifier.
 A tab bookmark is passive revisit state and must never stand in for an explicit
 post target. Explicit post/permalink navigation, including `openPostInTab()`,
 activates the destination without restoring an older bookmark, preserves the
-resolved post context, and then runs the same `MainWindow::openChannelPost()`
+resolved post context, and then runs the same `MainWindow::openChannelPostForBackend()`
 prepare/lock/highlight path used outside tabs. Ordinary tab switching continues
 to restore bookmarks silently, without a highlight animation. Explicit
 `open*InTab()` requests remain idempotent for the same canonical destination.

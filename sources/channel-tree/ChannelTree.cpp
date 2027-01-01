@@ -594,11 +594,6 @@ ChannelTree::~ChannelTree()
     }
 }
 
-bool ChannelTree::isChannelActive (const BackendChannel& channel)
-{
-	return getCurrentPage () && &getCurrentPage()->getChannel() == &channel;
-}
-
 void ChannelTree::addTeam (Backend& backend, BackendTeam& team)
 {
     const ScopedId key {accountIdForBackend(&backend), team.id};
@@ -1399,13 +1394,6 @@ void ChannelTree::setChatAreaStackedWidget (QStackedWidget* stackedWidget)
     _channelPages = stackedWidget ? &ChannelPageHost::instance(*stackedWidget) : nullptr;
 }
 
-void ChannelTree::openChannel(QString channelID)
-{
-    if (_visibleAccountRootIds.size() > 1)
-        return;
-    openChannelForAccount(std::move(channelID), boundAccountId());
-}
-
 bool ChannelTree::openChannelForAccount(QString channelID, const QString& accountId)
 {
     return activateConversation(channelID, {}, accountId, true);
@@ -1559,15 +1547,6 @@ void ChannelTree::showContextMenu (const QPoint& pos)
         showTeamContextMenu(*item, globalPos);
     else
         showConversationContextMenu(*item, globalPos);
-}
-
-bool ChannelTree::hasChannelPage(const QString& accountId, const QString& channelId) const
-{
-    if (!_channelPages)
-        return false;
-    auto* account = accountForId(accountId);
-    auto* channel = account ? account->storage()->getChannelById(channelId) : nullptr;
-    return channel && _channelPages->pageFor(*channel);
 }
 
 ChatArea* ChannelTree::getCurrentPage ()
