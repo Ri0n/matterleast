@@ -12,7 +12,7 @@ Popup {
     onKeyboardInsetChanged: Qt.callLater(revealFocusedField)
     function revealFocusedField() {
         if (!opened || scroll.height <= 0) return
-        const field = statusField.activeFocus ? statusField : dateField.activeFocus ? dateField : null
+        const field = statusInput.field.activeFocus ? statusInput.field : dateField.activeFocus ? dateField : null
         if (!field) return
         const y = field.mapToItem(scroll.contentItem, 0, 0).y
         if (y + field.height > scroll.contentY + scroll.height)
@@ -34,9 +34,9 @@ Popup {
     property string historyRequest: ""
     property string action: ""
     property bool submitting: false
-    property bool choosingEmoji: false
+    property alias choosingEmoji: statusInput.choosingEmoji
     property string error: ""
-    property string statusEmoji: ""
+    property alias statusEmoji: statusInput.emoji
     property string statusExpiry: ""
     property string originalExpiry: ""
     property var recentStatuses: []
@@ -71,7 +71,7 @@ Popup {
         choosingEmoji = false
         recentStatuses = []
         applyStatus({emoji: profile.emoji, text: profile.statusText, duration: profile.duration, expiry: profile.expiry})
-        statusField.focus = false
+        statusInput.field.focus = false
         dateField.focus = false
         scroll.contentY = 0
         open()
@@ -130,7 +130,7 @@ Popup {
     }
     function applyStatus(row) {
         statusEmoji = String(row.emoji || "")
-        statusField.text = String(row.text || "")
+        statusInput.text = String(row.text || "")
         const expiry = new Date(String(row.expiry || ""))
         const validExpiry = !isNaN(expiry.getTime()) && expiry.getTime() > Date.now()
         originalExpiry = validExpiry ? String(row.expiry) : ""
@@ -143,7 +143,7 @@ Popup {
         if (!profile.own || !profile.online || submitting)
             return
         error = ""
-        const empty = clear || (!statusEmoji.trim().length && !statusField.text.trim().length)
+        const empty = clear || (!statusEmoji.trim().length && !statusInput.text.trim().length)
         const duration = clear || empty ? "" : durations[Math.max(0, durationBox.currentIndex)].value
         const expiry = duration !== "date_and_time" ? ""
             : originalExpiry.length && dateField.text.trim() === statusExpiry ? originalExpiry
@@ -156,7 +156,7 @@ Popup {
         submitting = true
         request = String(++serial)
         profileModel.setCustomStatus(request, clear ? "" : statusEmoji,
-            clear ? "" : statusField.text, duration, expiry)
+            clear ? "" : statusInput.text, duration, expiry)
     }
     function removeRecent(row) {
         if (submitting || !profile.online)
@@ -352,39 +352,18 @@ Popup {
                     font.bold: true
                 }
                 ColumnLayout {
-                    visible: !popup.choosingEmoji
                     enabled: popup.canEdit
                     Layout.fillWidth: true
-                    RowLayout {
-                        Layout.fillWidth: true
-                        ToolButton {
-                            Layout.preferredWidth: 48
-                            Layout.preferredHeight: 48
-                            Accessible.name: qsTr("Choose emoji")
-                            contentItem: EmojiGlyph {
-                                customStatus: true
-                            presentation: popup.controller.emojiPresentation(popup.statusEmoji || "slightly_smiling_face", popup.controller.emojiRevision)
-                            }
-                            onClicked: popup.choosingEmoji = true
-                        }
-                        TextField {
-                            id: statusField
-                            onActiveFocusChanged: if (activeFocus) Qt.callLater(popup.revealFocusedField)
-                            objectName: "ownStatusText"
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            maximumLength: 100
-                            placeholderText: qsTr("Set a status")
-                        }
-                        ToolButton {
-                            visible: popup.statusEmoji.length > 0
-                            icon.source: Qt.resolvedUrl("icons/close.svg")
-                            icon.color: MobileTheme.secondaryText
-                            Accessible.name: qsTr("Remove emoji")
-                            onClicked: popup.statusEmoji = ""
-                        }
+                    EmojiTextField {
+                        id: statusInput
+                        controller: popup.controller
+                        field.objectName: "ownStatusText"
+                        maximumLength: 100
+                        placeholderText: qsTr("Set a status")
+                        onEditingStarted: Qt.callLater(popup.revealFocusedField)
                     }
                     BackComboBox {
+                        visible: !popup.choosingEmoji
                         id: durationBox
                         Layout.fillWidth: true
                         model: popup.durations
@@ -394,18 +373,10 @@ Popup {
                         id: dateField
                         onActiveFocusChanged: if (activeFocus) Qt.callLater(popup.revealFocusedField)
                         Layout.fillWidth: true
-                        visible: durationBox.currentIndex === popup.durations.length - 1
+                        visible: !popup.choosingEmoji && durationBox.currentIndex === popup.durations.length - 1
                         placeholderText: qsTr("YYYY-MM-DD HH:mm (local)")
                         inputMethodHints: Qt.ImhNoPredictiveText
                     }
-                }
-                MobileEmojiPicker {
-                    Layout.fillWidth: true
-                    controller: popup.controller
-                    visible: popup.choosingEmoji
-                    active: popup.visible && visible
-                    onPicked: function(name) { popup.statusEmoji = name; popup.choosingEmoji = false }
-                    onCancelled: popup.choosingEmoji = false
                 }
             }
         }

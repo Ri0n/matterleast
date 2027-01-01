@@ -2826,6 +2826,28 @@ ListModel {
                 app.exit(1);
                 return;
             }
+            auto* bookmarkDialog = window->findChild<QObject*>(QStringLiteral("channelBookmarkDialog"));
+            auto* bookmarkTitle = bookmarkDialog ? bookmarkDialog->findChild<QQuickItem*>("bookmarkTitleField") : nullptr;
+            const QVariant bookmarkEntry = QVariantMap{{"display_name", "Link A"}, {"emoji", "eyes"}, {"type", "link"}};
+            if (!bookmarkTitle || !QMetaObject::invokeMethod(bookmarkDialog, "edit", Q_ARG(QVariant, bookmarkEntry))
+                || !waitFor([&] { return bookmarkDialog->property("opened").toBool(); })
+                || bookmarkTitle->property("emoji").toString() != QStringLiteral("eyes")) {
+                qWarning("Bookmark smoke: missing combined title and emoji field");
+                app.exit(1);
+                return;
+            }
+            bookmarkTitle->setProperty("text", QStringLiteral("Link B"));
+            bookmarkTitle->setProperty("choosingEmoji", true);
+            if (!waitFor([&] { return bookmarkTitle->findChild<QQuickItem*>("fieldEmojiPicker") != nullptr; })
+                || !pressBack() || !waitFor([&] { return !bookmarkTitle->property("choosingEmoji").toBool(); })
+                || !bookmarkDialog->property("opened").toBool()
+                || bookmarkTitle->property("text").toString() != QStringLiteral("Link B")
+                || bookmarkTitle->property("emoji").toString() != QStringLiteral("eyes")
+                || !pressBack() || !waitFor([&] { return !bookmarkDialog->property("visible").toBool(); })) {
+                qWarning("Bookmark smoke: picker Back must preserve title, emoji and editor");
+                app.exit(1);
+                return;
+            }
             // All public channel menu actions use a consistently sized icon.
             for (const auto* name : {"searchMessagesAction", "newConversationAction",
                                      "newChannelAction", "browsePublicChannelsAction", "addTeamAction",

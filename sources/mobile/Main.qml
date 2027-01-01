@@ -20,6 +20,7 @@ ApplicationWindow {
     ChannelBookmarkDialog {
         id: bookmarkDialog
         parent: window.contentItem
+        controller: window.controller
         bookmarks: window.controller.bookmarks
     }
     Binding {

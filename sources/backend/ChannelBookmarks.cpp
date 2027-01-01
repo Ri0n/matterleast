@@ -172,17 +172,23 @@ void ChannelBookmarks::request(Op op, const QString& id, const QJsonObject& data
             if (self->dirty_) self->refresh();
             return;
         }
+        const auto failure = [&] {
+            const auto message = json.object().value("message").toString().trimmed();
+            const auto reason = message.isEmpty() ? self->tr("Could not change channel bookmarks.") : message;
+            return reason + (status ? QStringLiteral(" (HTTP %1)").arg(status)
+                                    : QStringLiteral(" (Qt %1)").arg(int(reply.error())));
+        };
         if (op == Op::CreatePage || op == Op::EditPage) {
             self->writing_ = false;
             if (serial != self->page_.serial_) { emit self->changed(); self->refresh(); return; }
             emit self->changed();
             if (ok) self->page_.finish(json.object());
-            else self->page_.fail(json.object().value("message").toString(self->tr("Could not change channel bookmarks.")));
+            else self->page_.fail(failure());
             self->refresh();
             return;
         }
         if (!ok) {
-            self->finishError(json.object().value("message").toString(self->tr("Could not change channel bookmarks.")));
+            self->finishError(failure());
             return;
         }
         self->writing_ = false;
@@ -237,17 +243,26 @@ void ChannelBookmarks::save(const QString& id, const QString& title, const QStri
     QString icon = emoji.trimmed();
     const auto unicode = EmojiInfo::builtInNameForUnicode(icon);
     if (!unicode.isEmpty()) icon = unicode;
-    else icon.remove(QLatin1Char(':'));
-    QJsonObject data{{"display_name", title.trimmed()}, {"emoji", icon}};
+    else if (icon.size() >= 2 && icon.startsWith(':') && icon.endsWith(':'))
+        icon = icon.mid(1, icon.size() - 2);
+    QJsonObject data;
+    if (id.isEmpty() || title.trimmed() != old.value("display_name").toString())
+        data.insert("display_name", title.trimmed());
+    if (id.isEmpty() || icon != old.value("emoji").toString())
+        data.insert("emoji", icon);
     const auto op = id.isEmpty() ? Op::Create : Op::Edit;
     if (id.isEmpty()) data.insert("type", isFile ? "file" : "link");
-    if (!isFile) {
+    if (!isFile && (id.isEmpty() || url.trimmed() != old.value("link_url").toString())) {
         const QUrl target(url.trimmed(), QUrl::StrictMode);
         if (!safeLink(target)) {
             emit failed(tr("Enter a valid HTTP, HTTPS or Mattermost link."));
             return;
         }
         data.insert("link_url", target.toString(QUrl::FullyEncoded));
+    }
+    if (data.isEmpty() && (!isFile || file.isEmpty())) {
+        emit saved();
+        return;
     }
     writing_ = true;
     emit changed();

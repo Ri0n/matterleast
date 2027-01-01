@@ -5165,16 +5165,6 @@
         <source>Remove from recent statuses</source>
         <translation type="unfinished"></translation>
     </message>
-    <message>
-        <location filename="../sources/ui/CustomStatusEditorDialog.cpp" line="419"/>
-        <source>Choose an emoji</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sources/ui/CustomStatusEditorDialog.cpp" line="420"/>
-        <source>Change emoji: %1 (Backspace at the start removes it)</source>
-        <translation type="unfinished"></translation>
-    </message>
 </context>
 <context>
     <name>Mattermost::EmojiPickerWidget</name>
@@ -10350,18 +10340,8 @@ Option 3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mobile/OwnStatusPopup.qml" line="363"/>
-        <source>Choose emoji</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="377"/>
         <source>Set a status</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sources/mobile/OwnStatusPopup.qml" line="383"/>
-        <source>Remove emoji</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -13727,10 +13707,6 @@ Failed to change plugin state.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Optional emoji or :name:</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Remove this bookmark for everyone in the channel?</source>
         <translation type="unfinished"></translation>
     </message>
@@ -13794,10 +13770,6 @@ Failed to change plugin state.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Icon</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Link</source>
         <translation type="unfinished"></translation>
     </message>
@@ -13815,10 +13787,6 @@ Failed to change plugin state.</source>
     </message>
     <message>
         <source>Open</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Optional emoji or :name:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -14025,6 +13993,28 @@ Failed to change plugin state.</source>
     <message>
         <source>Export…</source>
         <translation>Export…</translation>
+    </message>
+</context>
+<context>
+    <name>Mattermost::EmojiLineEdit</name>
+    <message>
+        <source>Choose an emoji</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Change emoji: %1 (Backspace at the start removes it)</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>EmojiTextField</name>
+    <message>
+        <source>Choose emoji</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove emoji</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 </TS>

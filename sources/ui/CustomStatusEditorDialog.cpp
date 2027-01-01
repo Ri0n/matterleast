@@ -3,19 +3,13 @@
 
 #include <utility>
 
-#include <QAction>
 #include <QComboBox>
 #include <QDateTimeEdit>
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
-#include <QKeyEvent>
 #include <QLabel>
-#include <QLineEdit>
 #include <QPalette>
-#include <QPainter>
-#include <QProxyStyle>
-#include <QStyle>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSizePolicy>
@@ -25,7 +19,7 @@
 #include "backend/CustomStatusValidation.h"
 #include "backend/CustomStatusPresets.h"
 #include "backend/emoji/EmojiRegistry.h"
-#include "choose-emoji-dialog/ChooseEmojiDialog.h"
+#include "EmojiLineEdit.h"
 #include "backend/Backend.h"
 #include "ui/UserStatusEmoji.h"
 #include "ui/HoverEmoji.h"
@@ -33,52 +27,6 @@
 
 namespace Mattermost {
 namespace {
-
-// QLineEdit's side action is a QToolButton whose geometry is derived from
-// PM_LineEditIconSize. Keep that metric local to the status input so the icon
-// can be legible without manually moving an internal Qt child widget.
-class StatusLineEditStyle final : public QProxyStyle
-{
-public:
-    int pixelMetric(PixelMetric metric, const QStyleOption* option,
-                    const QWidget* widget) const override
-    {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-        if (metric == QStyle::PM_LineEditIconSize)
-            return 30;
-#else
-        // Qt 5 uses PM_SmallIconSize for QLineEdit side actions.
-        if (metric == QStyle::PM_SmallIconSize)
-            return 30;
-#endif
-        return QProxyStyle::pixelMetric(metric, option, widget);
-    }
-};
-
-// QLineEdit owns the clickable leading QAction; the separator is drawn
-// together with its icon, avoiding hard-coded overlay widget geometry.
-QIcon statusEmojiActionIcon(const QPixmap& emoji, const QPalette& palette)
-{
-    QPixmap image(32, 32);
-    image.fill(Qt::transparent);
-    QPainter painter(&image);
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.setRenderHint(QPainter::SmoothPixmapTransform);
-    if (!emoji.isNull()) {
-        painter.drawPixmap(1, 2, emoji);
-    } else {
-        // Empty or not-yet-resolved emoji: keep the picker accessible with
-        // a neutral, non-wire-value placeholder.
-        const QColor muted = palette.color(QPalette::Disabled, QPalette::Text);
-        painter.setPen(QPen(muted, 1.4));
-        painter.drawEllipse(QRectF(3, 4, 25, 25));
-        painter.drawLine(QPointF(10, 16), QPointF(21, 16));
-        painter.drawLine(QPointF(15.5, 10.5), QPointF(15.5, 21.5));
-    }
-    painter.setPen(QPen(palette.color(QPalette::Mid), 1.0));
-    painter.drawLine(QPointF(30, 3), QPointF(30, 29));
-    return QIcon(image);
-}
 
 QString durationLabel(const QString& duration)
 {
@@ -99,7 +47,7 @@ QString durationLabel(const QString& duration)
 
 CustomStatusEditorDialog::CustomStatusEditorDialog(
     EmojiRegistry& registry, Backend* session, const BackendUserCustomStatus& current, QWidget* parent)
-    : QDialog(parent), m_session(session), m_registry(registry)
+    : QDialog(parent), m_registry(registry)
 {
     setObjectName(QStringLiteral("customStatusEditor"));
     setWindowTitle(tr("Set a custom status"));
@@ -114,41 +62,12 @@ CustomStatusEditorDialog::CustomStatusEditorDialog(
     form->setVerticalSpacing(10);
     root->addLayout(form);
 
-    m_text = new QLineEdit(this);
+    m_text = new EmojiLineEdit(registry, session, QStringLiteral("customStatus"), this);
     m_text->setObjectName(QStringLiteral("customStatusText"));
-    auto* emojiStyle = new StatusLineEditStyle;
-    emojiStyle->setParent(m_text);
-    m_text->setStyle(emojiStyle);
-    m_text->setMinimumHeight(42);
     m_text->setMaxLength(100);
     m_text->setPlaceholderText(tr("What's your status?"));
     m_text->setText(current.text);
-    m_selectedEmoji = current.emoji.trimmed();
-    m_emojiAction = m_text->addAction(QIcon(), QLineEdit::LeadingPosition);
-    m_emojiAction->setObjectName(QStringLiteral("customStatusEmojiAction"));
-    // Qt internally represents a QLineEdit QAction with a QToolButton.
-    // Only customize the button belonging to this action (not clear actions).
-    for (QToolButton* button : m_text->findChildren<QToolButton*>()) {
-        if (button->defaultAction() == m_emojiAction) {
-            button->setObjectName(QStringLiteral("customStatusEmojiButton"));
-            button->setCursor(Qt::PointingHandCursor);
-            break;
-        }
-    }
-    m_text->installEventFilter(this);
-    connect(m_emojiAction, &QAction::triggered, this, [this] {
-        QPointer<CustomStatusEditorDialog> guard(this);
-        ChooseEmojiDialog::showFor(m_registry, m_session.data(), *this, [guard](const Emoji& emoji) {
-            if (guard)
-                guard->setSelectedEmoji(emoji.name);
-        });
-    });
-    connect(&m_registry, &EmojiRegistry::customEmojiAdded, this,
-            [this](const QString& name) {
-        if (name == m_selectedEmoji)
-            updateEmojiAction();
-    });
-    updateEmojiAction();
+    m_text->setEmoji(current.emoji);
     form->addRow(tr("Status message:"), m_text);
 
     m_duration = new QComboBox(this);
@@ -234,6 +153,7 @@ CustomStatusEditorDialog::CustomStatusEditorDialog(
         m_expirationLabel->setVisible(showExpiration);
         updateSuggestionVisibility();
     });
+    connect(m_text, &EmojiLineEdit::emojiChanged, this, &CustomStatusEditorDialog::updateSuggestionVisibility);
     connect(m_text, &QLineEdit::textChanged, this,
             [this] { updateSuggestionVisibility(); });
     updateSuggestionVisibility();
@@ -241,7 +161,7 @@ CustomStatusEditorDialog::CustomStatusEditorDialog(
 
 QString CustomStatusEditorDialog::statusEmoji() const
 {
-    return m_selectedEmoji;
+    return m_text->emoji();
 }
 
 QString CustomStatusEditorDialog::statusText() const
@@ -262,7 +182,7 @@ QString CustomStatusEditorDialog::statusExpiresAt() const
 
 void CustomStatusEditorDialog::applySuggestion(const BackendUserCustomStatus& status)
 {
-    setSelectedEmoji(status.emoji);
+    m_text->setEmoji(status.emoji);
     m_text->setText(status.text);
     const int index = m_duration->findData(status.duration);
     m_duration->setCurrentIndex(index < 0 ? 0 : index);
@@ -391,54 +311,5 @@ void CustomStatusEditorDialog::updateSuggestionVisibility()
     }
 }
 
-
-void CustomStatusEditorDialog::setSelectedEmoji(const QString& name)
-{
-    const QString normalized = name.trimmed();
-    if (m_selectedEmoji == normalized)
-        return;
-    m_selectedEmoji = normalized;
-    updateEmojiAction();
-    updateSuggestionVisibility();
-}
-
-void CustomStatusEditorDialog::updateEmojiAction()
-{
-    if (!m_emojiAction)
-        return;
-    QString source;
-    const auto still = UserStatusEmoji::pixmap(m_registry, m_selectedEmoji, 27,
-                                              m_text->font(), &source);
-    m_emojiAction->setIcon(statusEmojiActionIcon(still, m_text->palette()));
-    if (auto* button = m_text->findChild<QToolButton*>(QStringLiteral("customStatusEmojiButton"))) {
-        HoverEmoji::bind(button, source, still.size(), [this, still](const QPixmap& frame) {
-            const auto image = frame.isNull() ? still : HoverEmojiPlayback::centered(frame, still.size());
-            m_emojiAction->setIcon(statusEmojiActionIcon(image, m_text->palette()));
-        }, {}, true);
-    }
-    m_emojiAction->setToolTip(m_selectedEmoji.isEmpty()
-        ? tr("Choose an emoji")
-        : tr("Change emoji: %1 (Backspace at the start removes it)").arg(m_selectedEmoji));
-}
-
-bool CustomStatusEditorDialog::eventFilter(QObject* watched, QEvent* event)
-{
-    if (watched == m_text && event->type() == QEvent::KeyPress) {
-        const auto* key = static_cast<QKeyEvent*>(event);
-        if (key->key() == Qt::Key_Backspace && m_text->cursorPosition() == 0
-            && !m_text->hasSelectedText() && !m_selectedEmoji.isEmpty()) {
-            setSelectedEmoji(QString());
-            return true;
-        }
-    }
-    return QDialog::eventFilter(watched, event);
-}
-
-void CustomStatusEditorDialog::changeEvent(QEvent* event)
-{
-    QDialog::changeEvent(event);
-    if (event->type() == QEvent::PaletteChange || event->type() == QEvent::FontChange)
-        updateEmojiAction();
-}
 
 } // namespace Mattermost
