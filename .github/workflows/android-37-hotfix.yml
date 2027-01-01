@@ -1,0 +1,105 @@
+name: Replace Android 3.7 startup hotfix
+on:
+  push:
+    branches: [ops/android-3.7-startup-82cf1081]
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: matterleast-release
+  cancel-in-progress: false
+jobs:
+  apk:
+    if: github.repository == 'Ri0n/matterleast'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 53126582880
+          name: matterleast-android-arm64-release
+          path: candidate
+      - name: Verify the exact tested release binary, current release and signing identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          gh api "$repo/actions/runs/53128407808" | jq -e '.head_sha == "38553a621eb6de413f4f535028b8e4feca867364" and .conclusion == "success"' 
+          gh api "$repo/releases/latest" > stable.json
+          jq -e '.tag_name == "v3.7" and .immutable != true and .draft == false and .prerelease == false' stable.json
+          name=matterleast-3.7-android-arm64.apk
+          mkdir incoming original
+          mv "candidate/$name" "incoming/$name"
+          echo "e7b49d0d2dbc3b9db9251621aff584e3ef96da581ee8df3671089d7d5dc9b9df  incoming/$name" | sha256sum -c -
+          gh release download v3.7 -p "$name" -D original
+          echo "85b67298262c51e03bc3d1219bd6da70350a341588e5583276b5171820909598  original/$name" | sha256sum -c -
+          export PATH="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1 | xargs dirname):$PATH"
+          for dir in original incoming; do
+            apksigner verify --print-certs "$dir/$name" > "$dir/cert"
+            grep -F 'certificate SHA-256 digest: 22ea57c81e5d652fa315f32716b8235e16b4447d14eeb65f2e8ba0016461ce5d' "$dir/cert"
+            aapt dump badging "$dir/$name" > "$dir/badging"
+            grep -F "package: name='io.github.ri0n.matterleast'" "$dir/badging"
+            grep -F "versionName='3.7'" "$dir/badging"
+          done
+          grep -F "versionCode='3007001'" original/badging
+          grep -F "versionCode='3007002'" incoming/badging
+          grep -F "native-code: 'arm64-v8a'" incoming/badging
+          aapt dump permissions "incoming/$name" > permissions
+          if grep -E 'REQUEST_INSTALL_PACKAGES|READ_CONTACTS|WRITE_CONTACTS|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE' permissions; then exit 1; fi
+          if gh release list --limit 100 --json tagName --jq '.[].tagName' | grep -Fx updates-stable; then
+            gh release download updates-stable -p 'android-arm64.json*' -D original
+          fi
+          if [[ -f original/android-arm64.json ]] && jq -e '.releaseTag=="v3.7"' original/android-arm64.json; then
+            python3 scripts/make-windows-update-manifest.py --platform android-arm64 --channel stable --release-tag v3.7 --asset "incoming/$name" --output incoming/android-arm64.json
+          fi
+      - name: Preserve existing feed signature policy
+        if: hashFiles('original/android-arm64.json.sig') != '' && hashFiles('incoming/android-arm64.json') != ''
+        env:
+          SIGNING_KEY: ${{ secrets.MATTERLEAST_UPDATE_SIGNING_PRIVATE_KEY_PEM }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$SIGNING_KEY"
+          trap 'rm -f "$RUNNER_TEMP/update-key.pem"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$RUNNER_TEMP/update-key.pem"
+          bash scripts/sign-update-manifest.sh incoming/android-arm64.json "$RUNNER_TEMP/update-key.pem"
+      - name: Replace only the verified APK and its matching Android pointer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          name=matterleast-3.7-android-arm64.apk
+          repo="repos/$GITHUB_REPOSITORY"
+          asset=$(jq -er --arg n "$name" '.assets[] | select(.name==$n) | .id' stable.json)
+          test "$(gh api "$repo/releases/latest" --jq .tag_name)" = v3.7
+          test "$(gh api "$repo/releases/assets/$asset" --jq .name)" = "$name"
+          restore() {
+            gh release upload v3.7 "original/$name" --clobber
+            if [[ -f incoming/android-arm64.json ]]; then
+              gh release upload updates-stable original/android-arm64.json* --clobber
+            fi
+          }
+          trap restore ERR
+          gh release upload v3.7 "incoming/$name" --clobber
+          gh release download v3.7 -p "$name" -D verified
+          cmp "incoming/$name" "verified/$name"
+          if [[ -f incoming/android-arm64.json ]]; then
+            gh release upload updates-stable incoming/android-arm64.json* --clobber
+            gh release download updates-stable -p 'android-arm64.json*' -D verified
+            for file in incoming/android-arm64.json*; do cmp "$file" "verified/$(basename "$file")"; done
+          fi
+          trap - ERR
+          sha256sum "verified/$name"
+  fdroid:
+    needs: apk
+    uses: ./.github/workflows/fdroid.yml
+    with:
+      release_tag: v3.7
+    secrets: inherit
