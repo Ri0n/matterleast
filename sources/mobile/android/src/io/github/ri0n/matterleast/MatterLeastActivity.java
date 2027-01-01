@@ -66,8 +66,9 @@ public class MatterLeastActivity extends QtActivity implements CallsConnectionSe
     private static native void nativeKeyboardTopChanged(int pixels);
 
     @Override
-    public void onCreate(Bundle state) {
-        super.onCreate(state);
+    public void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        // Qt may finish setting up the activity after onCreate returns.
         applySystemBarTheme();
     }
 
@@ -99,7 +100,8 @@ public class MatterLeastActivity extends QtActivity implements CallsConnectionSe
         if (Build.VERSION.SDK_INT >= 29)
             window.setNavigationBarContrastEnforced(false);
         if (Build.VERSION.SDK_INT >= 30) {
-            WindowInsetsController controller = window.getInsetsController();
+            View decor = window.peekDecorView();
+            WindowInsetsController controller = decor == null ? null : decor.getWindowInsetsController();
             if (controller != null) {
                 int mask = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
                     | WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
@@ -205,7 +207,8 @@ public class MatterLeastActivity extends QtActivity implements CallsConnectionSe
         Window window = getWindow();
         if (window == null) return;
         if (Build.VERSION.SDK_INT >= 30) {
-            WindowInsetsController controller = window.getInsetsController();
+            View decor = window.peekDecorView();
+            WindowInsetsController controller = decor == null ? null : decor.getWindowInsetsController();
             if (controller == null) return;
             if (mediaImmersive) {
                 controller.setSystemBarsBehavior(
