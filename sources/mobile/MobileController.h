@@ -530,6 +530,7 @@ private:
     int adjacentSidebarTeamIndex(const QList<MobileSidebarProxy::TeamKey>& keys, bool forward) const;
     void synchronizeSidebarTeam();
     bool bindVisibleAccount(const QString& id);
+    bool canDiscardPendingPost(const QString& key) const;
     const BackendPost* actionablePost(const QString& key) const;
     QString postActionContext() const;
     QString composerContext() const;

@@ -242,12 +242,13 @@ Popup {
                 visible: popup.mode === "actions"
                 ActionRow {
                     objectName: "removePostAction"
-                    visible: popup.details.online === true && popup.details.own === true
+                    visible: popup.details.discard === true || (popup.details.online === true && popup.details.own === true)
                     text: qsTr("Delete")
                     icon.source: "qrc:/sidebar-icons/trash.svg"
                     onClicked: popup.mode = "delete"
                 }
                 ActionRow {
+                    visible: popup.details.discard !== true
                     text: qsTr("Copy message")
                     icon.source: "qrc:/sidebar-icons/copy.svg"
                     onClicked: popup.invoke("copy")
@@ -485,7 +486,7 @@ Popup {
                     width: parent.width
                     Button { text: qsTr("Cancel"); onClicked: popup.close() }
                     Item { Layout.fillWidth: true }
-                    Button { text: qsTr("Delete"); onClicked: popup.invoke("delete") }
+                    Button { text: qsTr("Delete"); onClicked: popup.invoke(popup.details.discard === true ? "discard" : "delete") }
                 }
             }
             Label {
