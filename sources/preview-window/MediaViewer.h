@@ -59,28 +59,15 @@ public:
     virtual bool saveAs(QWidget *) { return false; }
 signals:
     void changed(const MediaNavigationSource::View &);
-    // Include the media opened explicitly from chat, without overwriting
-    // the user's persisted default gallery filter.
-    void filterAdjustmentRequested(MediaFilter);
 };
 
 class MediaViewer final : public QWidget {
     Q_OBJECT
 public:
-    using SizeLoader = std::function<QSize()>;
-    using SizeSaver  = std::function<void(const QSize &)>;
-    using PathLoader = std::function<QString()>;
-    using PathSaver  = std::function<void(const QString &)>;
-    using FilterLoader = std::function<MediaFilter()>;
-    using FilterSaver  = std::function<void(MediaFilter)>;
-
     explicit MediaViewer(const QImage &image, QWidget *parent = nullptr);
     MediaViewer(const QImage &image, const QString &fileName, QWidget *parent = nullptr);
     ~MediaViewer() override;
 
-    static void setSizePersistence(SizeLoader loader, SizeSaver saver);
-    static void setSavePathPersistence(PathLoader loader, PathSaver saver);
-    static void setFilterPersistence(FilterLoader loader, FilterSaver saver);
     static void showImage(const QImage &image, const QString &fileName, MediaNavigationSource *source = nullptr,
                           bool fullscreen = false);
     // The viewer takes ownership. Replacing the source cancels pending navigation.
@@ -88,7 +75,6 @@ public:
 
     QRectF displayedImageRect() const;
     qreal  currentScale() const;
-    bool   hasTemporaryZoom() const { return temporaryZoom_; }
 
 protected:
     void closeEvent(QCloseEvent *event) override;
@@ -108,7 +94,7 @@ protected:
 private:
     void    applyView(const MediaNavigationSource::View &);
     void    setupControls();
-    void    applyFilter(bool persist = false);
+    void    applyFilter();
     void    toggleFullscreen();
     void    togglePlayback();
     void    handleVideoDoubleClick();
@@ -127,7 +113,6 @@ private:
     bool    showAdjacentImage(int step);
     void    setImage(const QImage &image, const QString &fileName);
     void    fitOpeningImage(const QSize &imageSize);
-    void    saveWindowSize() const;
     void    bringToFront();
     QString currentFilePath() const;
     void    showInFolder();

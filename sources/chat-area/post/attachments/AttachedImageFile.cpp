@@ -518,17 +518,6 @@ public:
 
     void start() override
     {
-        started_ = true;
-        // Explicitly opened files must remain in the initial selection.
-        for (const auto& file : files_) {
-            if (file.id != selected_) continue;
-            const auto type = file.mimeType.startsWith(QLatin1String("image/"), Qt::CaseInsensitive)
-                ? MediaFilter::Images : MediaFilter::Videos;
-            filter_.types |= type;
-            filter_.availability |= availability(file);
-            emit filterAdjustmentRequested(filter_);
-            break;
-        }
         if (!startedLoading_) rebuild();
     }
 
@@ -542,7 +531,7 @@ public:
             moreAfter_ = last >= 0 && last + 1 < source_->itemCount();
         }
         filter_ = filter;
-        if (started_) rebuild();
+        if (startedLoading_) rebuild();
     }
 
     void adjacent(int direction) override
@@ -897,7 +886,6 @@ private:
     QVector<int> visible_;
     int index_ = -1;
     quint64 generation_ = 0;
-    bool started_ = false;
     bool startedLoading_ = false;
     MediaFilter filter_;
     View view_;

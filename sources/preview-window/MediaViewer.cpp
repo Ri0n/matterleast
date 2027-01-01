@@ -2,15 +2,12 @@
 #include "ui/ButtonFeedback.h"
 #include "MediaViewer.h"
 #include "chat-area/post/attachments/AttachmentPresentation.h"
-#include <QDesktopServices>
-#include <QUrl>
 
 #include <QFrame>
 #include <QClipboard>
 #include <QChildEvent>
 #include <QCloseEvent>
 #include <QContextMenuEvent>
-#include <QCoreApplication>
 #include <QCursor>
 #include <QDir>
 #include <QEvent>
@@ -65,13 +62,6 @@ bool insideVisibleWidget(const QWidget *widget, const QPoint &global)
 constexpr int   Margin   = 16;
 constexpr qreal ZoomStep = 1.2;
 constexpr qreal OpeningScreenFraction = 0.75;
-
-MediaViewer::SizeLoader imageViewerSizeLoader;
-MediaViewer::SizeSaver  imageViewerSizeSaver;
-MediaViewer::PathLoader imageViewerSavePathLoader;
-MediaViewer::PathSaver  imageViewerSavePathSaver;
-MediaViewer::FilterLoader mediaViewerFilterLoader;
-MediaViewer::FilterSaver  mediaViewerFilterSaver;
 
 QPointer<MediaViewer> &currentMediaViewer()
 {
@@ -245,24 +235,6 @@ QIcon rotateClockwiseIcon(const QPalette &palette)
 
 }
 
-void MediaViewer::setSizePersistence(SizeLoader loader, SizeSaver saver)
-{
-    imageViewerSizeLoader = std::move(loader);
-    imageViewerSizeSaver  = std::move(saver);
-}
-
-void MediaViewer::setSavePathPersistence(PathLoader loader, PathSaver saver)
-{
-    imageViewerSavePathLoader = std::move(loader);
-    imageViewerSavePathSaver  = std::move(saver);
-}
-
-void MediaViewer::setFilterPersistence(FilterLoader loader, FilterSaver saver)
-{
-    mediaViewerFilterLoader = std::move(loader);
-    mediaViewerFilterSaver = std::move(saver);
-}
-
 void MediaViewer::showImage(const QImage &image, const QString &fileName, MediaNavigationSource *source,
                             bool fullscreen)
 {
@@ -310,23 +282,14 @@ MediaViewer::MediaViewer(const QImage &image, const QString &fileName, QWidget *
     const QSize available = screen ? screen->availableGeometry().size() : QSize(1024, 768);
     const QSize cap(qMax(minimumWidth(), qRound(available.width() * OpeningScreenFraction)),
                     qMax(minimumHeight(), qRound(available.height() * OpeningScreenFraction)));
-    QSize       windowSize(qBound(minimumWidth(), image_.width() + 2 * Margin, cap.width()),
-                           qBound(minimumHeight(), image_.height() + 2 * Margin, cap.height()));
-    if (imageViewerSizeLoader) {
-        const QSize savedSize = imageViewerSizeLoader();
-        if (savedSize.isValid() && !savedSize.isEmpty())
-            windowSize = savedSize;
-    }
-    resize(windowSize.expandedTo(minimumSize()));
+    resize(qBound(minimumWidth(), image_.width() + 2 * Margin, cap.width()),
+           qBound(minimumHeight(), image_.height() + 2 * Margin, cap.height()));
 
     setImage(image, fileName);
     if (!image_.isNull()) {
         openingFitSize_ = size();
         fitOpeningImage(image.size());
     }
-
-    if (auto *app = QCoreApplication::instance())
-        connect(app, &QCoreApplication::aboutToQuit, this, &MediaViewer::saveWindowSize);
 }
 
 MediaViewer::~MediaViewer() { releaseVideo(); }
@@ -375,14 +338,8 @@ void MediaViewer::setNavigationSource(MediaNavigationSource *source)
     setControlsShown(controls_, source != nullptr, false);
     if (source) {
         source->setParent(this);
-        // An explicit open starts a fresh selection containing that resource.
-        // Restore the user's last choice, or use the focused initial view.
-        // Reset controls without writing options or sending intermediate SQL
-        // queries for each bit of the restored filter.
-        const MediaFilter selected = mediaViewerFilterLoader
-            ? mediaViewerFilterLoader()
-            : MediaFilter { MediaFilter::Images | MediaFilter::Videos,
-                            MediaFilter::Remote | MediaFilter::Complete };
+        // Reset all supported filters together before the first gallery lookup.
+        const MediaFilter selected;
         for (auto *filter : controls_->findChildren<QToolButton *>()) {
             const auto type = filter->property("typeBit");
             const auto availability = filter->property("availabilityBit");
@@ -392,27 +349,6 @@ void MediaViewer::setNavigationSource(MediaNavigationSource *source)
             filter->setChecked(type.isValid() ? (selected.types & type.toInt()) != 0
                                              : (selected.availability & availability.toInt()) != 0);
         }
-        connect(source, &MediaNavigationSource::filterAdjustmentRequested, this,
-                [this, source](MediaFilter filter) {
-                    if (navigationSource_ != source)
-                        return;
-                    bool changed = false;
-                    for (auto *button : controls_->findChildren<QToolButton *>()) {
-                        const auto type = button->property("typeBit");
-                        const auto availability = button->property("availabilityBit");
-                        if (!type.isValid() && !availability.isValid())
-                            continue;
-                        const bool requested = type.isValid() ? bool(filter.types & type.toInt())
-                                                             : bool(filter.availability & availability.toInt());
-                        if (button->isChecked() == requested)
-                            continue;
-                        const QSignalBlocker blocker(button);
-                        button->setChecked(requested);
-                        changed = true;
-                    }
-                    if (changed)
-                        applyFilter(false);
-                });
         connect(source, &MediaNavigationSource::changed, this, &MediaViewer::applyView);
         connect(source, &QObject::destroyed, this, [this] { navigationPending_ = false; });
         setMinimumSize(680, 360);
@@ -508,9 +444,6 @@ void MediaViewer::setupControls()
         button->setObjectName(QStringLiteral("mediaFilter%1_%2").arg(group).arg(bit));
         button->setProperty(group ? "availabilityBit" : "typeBit", bit);
         button->setCheckable(true);
-        const bool checkedByDefault = !(group == 0 && bit == 4) && !(group == 1 && bit == 1);
-        button->setProperty("defaultChecked", checkedByDefault);
-        button->setChecked(checkedByDefault);
         if (group == 1)
             button->setFileState(bit);
         else {
@@ -521,7 +454,10 @@ void MediaViewer::setupControls()
         button->setToolTip(label);
         button->setAccessibleName(label);
         row->addWidget(button);
-        connect(button, &QToolButton::toggled, this, [this] { applyFilter(true); });
+        connect(button, &QToolButton::toggled, this, [this] {
+            openingFitSize_ = {}; // A manual filter change cancels pending opening growth.
+            applyFilter();
+        });
         return button;
     };
     filterButton(0, 1, tr("Images"), { "image-x-generic" }, QStyle::SP_FileIcon);
@@ -930,12 +866,10 @@ bool MediaViewer::eventFilter(QObject *object, QEvent *event)
     }
     return QWidget::eventFilter(object, event);
 }
-void MediaViewer::applyFilter(bool persist)
+void MediaViewer::applyFilter()
 {
     if (!navigationSource_)
         return;
-    if (persist)
-        openingFitSize_ = {}; // User changed the selection/filter while loading.
     MediaFilter filter;
     filter.types        = 0;
     filter.availability = 0;
@@ -946,8 +880,6 @@ void MediaViewer::applyFilter(bool persist)
         filter.availability |= button->property("availabilityBit").toInt();
     }
     navigationSource_->setFilter(filter);
-    if (persist && mediaViewerFilterSaver)
-        mediaViewerFilterSaver(filter);
 }
 void MediaViewer::applyView(const MediaNavigationSource::View &view)
 {
@@ -1030,12 +962,6 @@ void MediaViewer::applyView(const MediaNavigationSource::View &view)
     update();
 }
 
-void MediaViewer::saveWindowSize() const
-{
-    if (imageViewerSizeSaver && !isFullScreen() && !isMaximized())
-        imageViewerSizeSaver(size());
-}
-
 void MediaViewer::bringToFront()
 {
     if (isMinimized())
@@ -1094,18 +1020,7 @@ void MediaViewer::saveImageAs()
     QString currentName = currentFileName_.isEmpty() ? QStringLiteral("image.png") : currentFileName_;
     if (QFileInfo(currentName).suffix().isEmpty())
         currentName += QStringLiteral(".png");
-    QString initialPath;
-    if (imageViewerSavePathLoader)
-        initialPath = imageViewerSavePathLoader();
-    if (initialPath.isEmpty()) {
-        initialPath = QDir::home().filePath(currentName);
-    } else {
-        const QFileInfo info(initialPath);
-        if (info.isDir())
-            initialPath = QDir(initialPath).filePath(currentName);
-        else if (!info.dir().exists())
-            initialPath = QDir::home().filePath(currentName);
-    }
+    const QString initialPath = QDir::home().filePath(currentName);
 
     QStringList imagePatterns;
     for (const QByteArray &format : QImageWriter::supportedImageFormats())
@@ -1123,8 +1038,6 @@ void MediaViewer::saveImageAs()
     }
     currentFilePath_ = QFileInfo(path).absoluteFilePath();
     updateSaveButton();
-    if (imageViewerSavePathSaver)
-        imageViewerSavePathSaver(path);
 }
 
 void MediaViewer::contextMenuEvent(QContextMenuEvent *event)
@@ -1382,7 +1295,6 @@ void MediaViewer::resetTemporaryZoom()
 void MediaViewer::closeEvent(QCloseEvent *event)
 {
     releaseVideo();
-    saveWindowSize();
     if (currentMediaViewer() == this)
         currentMediaViewer() = nullptr;
     QWidget::closeEvent(event);
