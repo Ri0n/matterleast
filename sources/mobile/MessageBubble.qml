@@ -348,7 +348,7 @@ Item {
             onTapped: {
                 if (held)
                     return
-                if (!root.selectionEnabled) {
+                if (!root.selectionEnabled && !root.failed) {
                     root.activated()
                     return
                 }

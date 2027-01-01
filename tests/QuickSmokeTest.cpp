@@ -69,6 +69,7 @@
 #include "backend/PostCacheService.h"
 #include <QDir>
 #include "backend/DraftService.h"
+#include "backend/PendingPostService.h"
 #include "backend/FollowingModel.h"
 #include "backend/AttachmentUploadService.h"
 #include "backend/AttachmentService.h"
@@ -2004,6 +2005,15 @@ ListModel {
                 app.exit(1);
                 return;
             }
+            menu->setProperty("details", QVariantMap{{"discard", true}});
+            auto* actionView = menu->property("contentItem").value<QQuickItem*>();
+            auto* discard = actionView->findChild<QQuickItem*>(QStringLiteral("removePostAction"));
+            if (!discard || !discard->isVisible()
+                || actionView->findChild<QQuickItem*>(QStringLiteral("savePostAction"))->isVisible()) {
+                qWarning("Failed attachment smoke: expected local delete only");
+                app.exit(1);
+                return;
+            }
             QMetaObject::invokeMethod(menu, "close");
             menu->setProperty("details", QVariantMap{});
             auto* editMarker = smokeBubble->findChild<QQuickItem*>(QStringLiteral("messageEditedIndicator"));
@@ -2667,6 +2677,29 @@ ListModel {
                     qWarning("Queue history smoke: wrong pending row or failure to open the thread");
                     app.exit(1);
                     return;
+                }
+                if (systemBack) {
+                    // Borrow the retained storage only for this offline outbox test.
+                    Mattermost::Backend session(nullptr, std::shared_ptr<Mattermost::Storage>(
+                        &storage, [](Mattermost::Storage*) {}), {});
+                    auto& outbox = account->outbox();
+                    outbox.setBackend(&session);
+                    QTemporaryDir missing;
+                    const auto id = outbox.enqueue(*queueChannel, {},
+                        {{{}, missing.filePath(QStringLiteral("missing.bin")), {}}},
+                        rootId, {}, outbox.newPendingPostId());
+                    const auto details = controller.postActionDetails(id);
+                    const auto context = details.value("context").toString();
+                    if (id.isEmpty() || !details.value("discard").toBool()
+                        || controller.performPostAction(id, context, "delete", {})
+                        || controller.performPostAction(id, context + "!", "discard", {})
+                        || !controller.performPostAction(id, context, "discard", {})
+                        || outbox.pendingPost(id)
+                        || controller.performPostAction(id, context, "discard", {})) {
+                        qWarning("Failed attachment smoke: offline discard failed");
+                        app.exit(1);
+                        return;
+                    }
                 }
                 // A hidden reply is hidden only in the parent channel;
                 // copying it from its actual thread is an offline action.

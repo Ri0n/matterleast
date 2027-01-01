@@ -4783,8 +4783,17 @@ bool MobileController::deleteSelectedPosts(const QStringList& expected)
     return true;
 }
 
+bool MobileController::canDiscardPendingPost(const QString& key) const
+{
+    const auto* pending = _account && _channel ? _account->outbox().pendingPost(key) : nullptr;
+    return pending && pending->channelId == _channel->id && pending->rootId == _rootId
+        && (pending->state == PendingPostState::Failed || pending->state == PendingPostState::Blocked);
+}
+
 QVariantMap MobileController::postActionDetails(const QString& key) const
 {
+    if (canDiscardPendingPost(key))
+        return {{QStringLiteral("context"), postActionContext()}, {QStringLiteral("discard"), true}};
     const auto* post = actionablePost(key);
     if (!post)
         return {};
@@ -4832,6 +4841,8 @@ bool MobileController::performPostAction(const QString& key, const QString& cont
 {
     if (context != postActionContext())
         return false;
+    if (action == QLatin1String("discard"))
+        return canDiscardPendingPost(key) && _account->outbox().cancel(key);
     const auto* post = actionablePost(key);
     if (!post)
         return false;

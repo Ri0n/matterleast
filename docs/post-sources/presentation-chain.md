@@ -503,6 +503,10 @@ so Qt cannot transparently replay an append after the peer closes the
 connection without a response. The local progress
 indicator includes bytes that may still be buffered by a proxy.
 
+On Android, failed and blocked outbox rows offer local deletion even
+offline. Recheck the account, channel, thread and state on confirmation.
+A stale confirmation must never delete a delivered post.
+
 An atomic checkpoint stores only the upload session ID under a digest of
 the server, user, channel, absolute path, length and modification time.
 Concurrent staging of the same file uses an independent transfer if the
