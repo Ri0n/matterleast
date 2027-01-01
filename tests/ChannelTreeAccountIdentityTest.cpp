@@ -51,6 +51,15 @@ SidebarTreeNode* addRow(SidebarTreeNode* parent, SidebarItem::Kind kind,
     return row;
 }
 
+SidebarTreeNode* addObservedChannel(SidebarChannelSources& sources, Account& account,
+                                    const QString& teamId, SidebarTreeNode& parent, BackendChannel& channel)
+{
+    auto* row = insertSidebarChannel(parent, account.id(), teamId, channel.id,
+                                     SidebarChannelSources::channelData(channel, account.conversations()));
+    sources.observeChannel(account.id(), channel);
+    return row;
+}
+
 } // namespace
 
 class ChannelTreeAccountIdentityTest final : public QObject
@@ -156,7 +165,8 @@ private slots:
             auto* user = storage.addUser({{"id", peer}, {"username", peer}});
             user->status = QStringLiteral("offline");
             auto* dm = storage.addDirectChannel({{"id", "dm-" + peer}, {"type", "D"}, {"name", "self__" + peer}});
-            return tree._sources.insertChannel(fixture.account.id(), {}, *tree.sidebarModel()->rootNode(), *dm);
+            return addObservedChannel(tree._sources, fixture.account, {},
+                                      *tree.sidebarModel()->rootNode(), *dm);
         };
         auto* one = addDirect(QStringLiteral("peer"));
         auto* hidden = addDirect(QStringLiteral("hidden"));
@@ -1073,8 +1083,7 @@ private slots:
         QVERIFY(sources.reconcileTeam(account.id(), *team, state, false, nullptr, {}).created.isEmpty());
         QCOMPARE(model.node(retained), row);
 
-        auto* duplicate = sources.insertChannel(account.id(), category.teamId,
-                                                *model.rootNode(), *channel);
+        auto* duplicate = addObservedChannel(sources, account, category.teamId, *model.rootNode(), *channel);
         QVERIFY(duplicate);
         QSignalSpy updates(&sources, &SidebarChannelSources::channelChanged);
         channel->display_name = QStringLiteral("Renamed group");
@@ -1091,8 +1100,8 @@ private slots:
         QVERIFY(peer);
         auto* dm = storage.addDirectChannel({{"id", "dm"}, {"name", "self__peer"}, {"type", "D"}});
         QVERIFY(dm);
-        auto* dmRow = sources.insertChannel(account.id(), category.teamId, *model.rootNode(), *dm);
-        auto* dmDuplicate = sources.insertChannel(account.id(), category.teamId, *model.rootNode(), *dm);
+        auto* dmRow = addObservedChannel(sources, account, category.teamId, *model.rootNode(), *dm);
+        auto* dmDuplicate = addObservedChannel(sources, account, category.teamId, *model.rootNode(), *dm);
         QVERIFY(dmRow && dmDuplicate);
         peer->status = QStringLiteral("away");
         emit peer->onStatusChanged();

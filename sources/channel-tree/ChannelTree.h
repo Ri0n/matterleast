@@ -134,11 +134,8 @@ public:
 
 	void addTeam (Backend& backend, BackendTeam& team);
 	void populateSidebars(Backend& backend);
-    /** Re-fetch read state, preferences and server categories after reconnect. */
-    void refreshServerSnapshot();
     SidebarTreeNode* destinationRow(const QString& accountId, int destination) const;
     void openDestination(const QString& accountId, int destination);
-    void refreshServerSnapshotForAccount(const QString& accountId);
     // Reconcile a temporary, non-persistent view of older conversations while
     // the sidebar search field is populated.
     bool stepConversation(int direction, bool unreadOnly, bool firstMatch = false);
@@ -296,8 +293,6 @@ private:
     void reconcileTeamSidebar(const QString& accountId, ConversationsManager& sidebar,
                               SidebarTreeNode& teamItem, const SidebarTeamState& state);
     void removeTeamSidebar(const ScopedId& teamKey);
-    SidebarTreeNode* createChannelItem(const QString& accountId, SidebarTreeNode* teamItem,
-                                       SidebarTreeNode& categoryItem, BackendChannel& channel);
     void refreshVisiblePresence();
     QString customStatusToolTip(const QModelIndex& index) const;
     void decorateChannelItem(SidebarTreeNode& row, BackendChannel& channel);

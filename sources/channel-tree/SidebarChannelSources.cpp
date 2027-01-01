@@ -845,19 +845,4 @@ SidebarTeamReconcileResult SidebarChannelSources::reconcileMerged(
     return changes;
 }
 
-SidebarTreeNode* SidebarChannelSources::insertChannel(
-    const QString& accountId, const QString& teamId, SidebarTreeNode& parent, BackendChannel& channel)
-{
-    auto* owner = account(accountId);
-    if (!owner || owner->storage() != &channel.storage)
-        return nullptr;
-    if (teamId.isEmpty() && channel.type != BackendChannel::directChannel
-        && channel.type != BackendChannel::groupChannel)
-        return nullptr;
-    auto* row = insertSidebarChannel(parent, accountId, teamId, channel.id,
-                                     channelData(channel, owner->conversations()));
-    observeChannel(accountId, channel);
-    return row;
-}
-
 } // namespace Mattermost
