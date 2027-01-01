@@ -28,9 +28,9 @@ jobs:
           path: android-static-sdk.tar.gz
           retention-days: 7
           if-no-files-found: error
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: objects
         with:
-          save-always: true
           path: ~/.cache/ccache
           key: static-objects-${{ steps.kit.outputs.key }}-${{ github.sha }}
           restore-keys: static-objects-${{ steps.kit.outputs.key }}-
@@ -86,6 +86,11 @@ jobs:
             needed.txt
             exports.txt
           retention-days: 7
+      - uses: actions/cache/save@v4
+        if: steps.objects.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cache/ccache
+          key: ${{ steps.objects.outputs.cache-primary-key }}
       - name: Package the single native library with the Qt Java bindings
         env:
           ANDROID_NDK_ROOT: ${{ steps.kit.outputs.ndk }}
@@ -96,6 +101,8 @@ jobs:
           if [[ ! -e "$ndk" ]]; then ln -s "$ANDROID_NDK_ROOT" "$ndk"; fi
           tools=$(find "$ANDROID_SDK_ROOT/build-tools" -name aapt | sort -V | tail -1)
           python3 "$RUNNER_TEMP/sdk/package.py" "$RUNNER_TEMP/sdk" static-build android-build "$(basename "$(dirname "$tools")")" sources/mobile
+          # Hosted runners share Maven Central rate limits. Keep Central as fallback.
+          sed -i '/mavenCentral()/i\        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }' android-build/build.gradle
           (cd android-build && bash gradlew assembleRelease)
           apk=android-build/build/outputs/apk/release/android-build-release-unsigned.apk
           test "$(unzip -Z1 "$apk" | grep -E '\.so$')" = lib/arm64-v8a/libmatterleast-mobile_arm64-v8a.so
