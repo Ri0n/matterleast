@@ -30,6 +30,13 @@ controls and filter, ending above the persistent footer. Conversation headers
 reserve space even without a topic. Their lower edges and Vim outlines align
 with the sidebar in top-right mode.
 
+In Vim mode, left-clicking a sidebar or conversation tab focuses its pane,
+even when the tab is already active. Resolve the visible list or timeline
+after Qt handles a matching left press and release on the same tab. Ignore
+drags and abandon the deferred focus change if focus has since moved elsewhere.
+Left-clicking a channel or thread header focuses the timeline or visible
+pinned list in that pane. Header controls still receive the click.
+
 ## Ownership
 
 A tab stores a semantic destination:

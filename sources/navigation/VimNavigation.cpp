@@ -1,4 +1,5 @@
 #include "NavigationUiController.h"
+#include "NavigationTabBar.h"
 #include "VimOptions.h"
 #include "ui/ShortcutBindings.h"
 #include "ui/ThemeIconWidgets.h"
@@ -19,6 +20,7 @@
 #include <QLineEdit>
 #include <QLabel>
 #include <QLayout>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QScrollBar>
 #include <QStackedWidget>
@@ -242,6 +244,9 @@ class VimNavigation final : public QObject {
     QPointer<ZoneFrame> frame;
     QPointer<SidebarHints> sidebarHints;
     unsigned focusRevision = 0;
+    QPointer<QTabBar> pressedBar;
+    QPoint tabPressPosition;
+    int pressedIndex = -1;
     int insertKey = 0;
     MLOptionObject* distance = VimOptions::scrollDistance();
     QKeySequence bindings[VimOptions::Count];
@@ -440,11 +445,10 @@ class VimNavigation final : public QObject {
         if (type == QEvent::ShortcutOverride || (key->isAutoRepeat() && (!movement || pending))) return true;
         if (cancelKey) {
             if (sidebarHints || pending) cancel();
-            else if (closePins) {
-                area->showPinnedPosts(false);
+            else {
+                if (closePins) area->showPinnedPosts(false);
                 timeline(area);
-            } else if (frame->typing) focus(input);
-            else timeline(area);
+            }
             return true;
         }
         if (sidebarHints) {
@@ -592,6 +596,11 @@ class VimNavigation final : public QObject {
         }
         for (auto* area : {main, right}) {
             if (!area || !contains(area, w)) continue;
+            if (click && static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton
+                && area->isHeaderWidget(w)) {
+                timeline(area);
+                return;
+            }
             auto* input = area->composer();
             if (contains(input, w)) {
                 if (click || input->requestingTypingFocus()
@@ -614,10 +623,50 @@ class VimNavigation final : public QObject {
         }
     }
 
+    void trackTabClick(QObject* object, QMouseEvent* mouse)
+    {
+        if (mouse->type() == QEvent::MouseButtonPress) {
+            pressedBar.clear();
+            if (mouse->button() == Qt::LeftButton
+                && (object == nav.navigationTabs || (win.channelTabs && object == win.channelTabs->tabBar()))) {
+                auto* bar = static_cast<QTabBar*>(object);
+                tabPressPosition = mouse->pos();
+                pressedIndex = bar->tabAt(tabPressPosition);
+                if (pressedIndex >= 0 && bar->isTabEnabled(pressedIndex)) pressedBar = bar;
+            }
+            return;
+        }
+        // A drag can return to its starting point before release.
+        if (object != pressedBar || (mouse->pos() - tabPressPosition).manhattanLength() >= QApplication::startDragDistance()) {
+            pressedBar.clear();
+            return;
+        }
+        if (mouse->type() != QEvent::MouseButtonRelease) return;
+        const auto bar = pressedBar;
+        pressedBar.clear();
+        const int index = pressedIndex;
+        if (mouse->button() != Qt::LeftButton || bar->tabAt(mouse->pos()) != index) return;
+
+        // Styles can select on release. Re-clicking the active tab emits no currentChanged.
+        QTimer::singleShot(0, this, [this, bar, index, revision = focusRevision] {
+            if (nav.shuttingDown || revision != focusRevision || !bar || !bar->isVisible()
+                || bar->currentIndex() != index || !bar->isTabEnabled(index)
+                || QApplication::activePopupWidget() || QApplication::activeModalWidget()) return;
+            if (bar == nav.navigationTabs) timeline(nav.centralTabArea());
+            else if (auto* view = sidebar()) focus(view);
+            else focus(win.channelTabs);
+        });
+    }
+
     bool eventFilter(QObject* object, QEvent* event) override
     {
         if (nav.shuttingDown) return false;
         const auto type = event->type();
+        if (type == QEvent::MouseButtonPress || (pressedBar && (type == QEvent::MouseButtonRelease
+            || (type == QEvent::MouseMove && object == pressedBar))))
+            trackTabClick(object, static_cast<QMouseEvent*>(event));
+        if (pressedBar && (type == QEvent::WindowDeactivate || (type == QEvent::Hide && object == pressedBar)))
+            pressedBar.clear();
         if (frame && frame->formattingPanel == object) {
             // Keep the outline over the sliding panel and the mode badge above it.
             // After unpinning the reparented panel can already be the last
