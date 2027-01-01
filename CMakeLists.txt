@@ -746,6 +746,11 @@ if(NOT ANDROID)
     set(_mac_icon "${CMAKE_CURRENT_SOURCE_DIR}/resources/matterleast.icns")
     set_source_files_properties("${_mac_icon}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     target_sources(${APPID} PRIVATE "${_mac_icon}")
+    # Strip local symbols while linking, before bundle relocation and signing.
+    target_link_options(${APPID} PRIVATE "$<$<CONFIG:Release>:LINKER:-dead_strip,-x>")
+    if(CMAKE_CROSSCOMPILING)
+      target_link_options(${APPID} PRIVATE "LINKER:-map,${CMAKE_BINARY_DIR}/matterleast.map")
+    endif()
     set_target_properties(${APPID} PROPERTIES
       MACOSX_BUNDLE TRUE
       OUTPUT_NAME "${PRODUCT_NAME}"
