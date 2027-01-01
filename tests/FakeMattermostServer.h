@@ -305,14 +305,14 @@ public:
                         const auto end = raw ? incoming.size() : incoming.lastIndexOf("\r\n--");
                         const auto bytes = incoming.mid(part, end - part);
                         uploadParts.append(int(bytes.size()));
-                        if (rejectAfterPrefix && uploadParts.size() == 1) {
+                        if (rejectAfterPrefix && uploadParts.size() == 3) {
                             uploadedBytes += bytes.left(5 * 1024 * 1024 + 17);
                             status = "413 Payload Too Large";
                             body = "request rejected";
                         } else if (uploadRequestLimit && incoming.size() - start > uploadRequestLimit) {
                             status = "413 Payload Too Large";
                             body = "proxy rejected upload";
-                        } else if (uploadParts.size() == 1) {
+                        } else if (!rejectAfterPrefix && uploadParts.size() == 1) {
                             // Commit a non-aligned prefix and lose the response.
                             uploadedBytes += bytes.left(5 * 1024 * 1024 + 17);
                             if (holdFirstUploadResponse)

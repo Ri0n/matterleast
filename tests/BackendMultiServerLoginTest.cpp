@@ -832,7 +832,11 @@ private slots:
         QTemporaryDir dir;
         QFile file(dir.filePath(QStringLiteral("attachment.bin")));
         QVERIFY(file.open(QIODevice::WriteOnly));
-        const auto content = QByteArray(5 * mb, 'a') + QByteArray(8 * mb, 'b') + QByteArray(mb, 'c');
+        auto content = QByteArray(5 * mb, 'a') + QByteArray(8 * mb, 'b') + QByteArray(mb, 'c');
+        if (server.rejectAfterPrefix) {
+            // Two complete parts, then a rejected third part with a committed prefix.
+            content += QByteArray(7 * mb, 'd') + QByteArray(4 * mb, 'e') + QByteArray(7 * mb, 'f');
+        }
         QCOMPARE(file.write(content), qint64(content.size()));
         file.close();
         auto& uploads = backend.attachmentUploads();
@@ -849,8 +853,8 @@ private slots:
             }
             QCOMPARE(server.uploadCreates, 1);
             if (server.rejectAfterPrefix) {
-                QCOMPARE(server.uploadInspectionOffsets, QList<int>({5 * mb + 17}));
-                QCOMPARE(server.uploadParts, QList<int>({8 * mb, 5 * mb, 4 * mb - 17}));
+                QCOMPARE(server.uploadInspectionOffsets, QList<int>({21 * mb + 17}));
+                QCOMPARE(server.uploadParts, QList<int>({8 * mb, 8 * mb, 8 * mb, 5 * mb, 5 * mb, mb - 17}));
                 QVERIFY(server.uploadedBytes == content);
                 return;
             }
