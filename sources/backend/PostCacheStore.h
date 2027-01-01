@@ -6,7 +6,6 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QSqlDatabase>
-#include <QSqlQuery>
 #include <QString>
 #include <QStringList>
 #include <QTimer>
@@ -46,7 +45,6 @@ public:
     // A valid device key is required before opening the database.
     void setEncryptionKey(const QByteArray& key);
     bool open();
-    bool isOpen() const { return database.isOpen(); }
 
     /** Bind the verified remote identity to this installation's account. */
     bool setAccount(const QString& server, const QString& userId, const QString& localId = {});
@@ -65,21 +63,16 @@ public:
     bool updateAttachmentMetadata(const QString& fileId, const QJsonObject& changes);
     QJsonObject loadAttachmentMetadata(const QString& fileId);
 
-    /** Load one cached post and refresh its LRU access timestamp. */
+    /** Return the raw post on a cache hit and refresh its LRU timestamp if due. */
     QJsonObject loadPost(const QString& postId);
 
-    /** Load newest cached channel roots. Returned object is keyed by post id. */
-    QJsonObject loadLatestChannelRoots(const QString& channelId, int limit);
-
-    /** Load a thread root plus newest cached replies. */
-    QJsonObject loadThread(const QString& channelId, const QString& rootId, int limit);
+    void storeActivity(const QString& channelId, const QJsonObject& data);
+    QJsonObject loadActivity(const QString& channelId);
 
     /**
      * Persist one authoritative oldest->newest tail window. rootId is empty for
      * the main channel timeline and non-empty for thread replies.
      */
-    void storeActivity(const QString& channelId, const QJsonObject& data);
-    QJsonObject loadActivity(const QString& channelId);
     bool storeTailWindow(const QString& channelId,
                          const QString& rootId,
                          const QStringList& chronologicalPostIds, ChannelHistoryMode mode = ChannelHistoryMode::Collapsed);
@@ -97,7 +90,6 @@ public:
     bool removePost(const QString& postId);
 
     void setLimits(const Limits& newLimits);
-    Limits currentLimits() const { return limits; }
     Stats stats() const;
 
     /** Enforce channel/LRU limits and reclaim SQLite free pages incrementally. */
@@ -111,8 +103,6 @@ private:
     qint64 nowMs() const;
     QByteArray encodePost(const QJsonObject& post, const QString& postId) const;
     QJsonObject decodePost(const QByteArray& payload, const QString& postId) const;
-    QJsonObject readPostQuery(QSqlQuery& query, bool touchRows);
-    bool touchPosts(const QStringList& postIds, qint64 timestamp);
     bool isChannelEligible(const QString& channelId, qint64 timestamp) const;
     bool pruneInactiveChannels();
     bool pruneThreadLimits();

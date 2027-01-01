@@ -218,38 +218,7 @@ public:
             return {};
         }
 
-        // PostCacheStore uses one posts-object shape for all read queries,
-        // including a direct lookup: { postId: rawPost }. The service-level
-        // direct API intentionally unwraps that container so callers cannot
-        // accidentally treat the key wrapper as Mattermost post JSON.
-        const QJsonObject posts = store->loadPost(postId);
-        const auto post = posts.constFind(postId);
-        return post != posts.constEnd() && post->isObject() ? post->toObject()
-                                                            : QJsonObject {};
-    }
-
-    QJsonObject loadLatestChannelRoots(const QString& server,
-                                       const QString& userId,
-                                       const QString& channelId,
-                                       int limit)
-    {
-        if (channelId.isEmpty() || limit <= 0 || !selectAccount(server, userId)) {
-            return {};
-        }
-        return store->loadLatestChannelRoots(channelId, limit);
-    }
-
-    QJsonObject loadThread(const QString& server,
-                           const QString& userId,
-                           const QString& channelId,
-                           const QString& rootId,
-                           int limit)
-    {
-        if (channelId.isEmpty() || rootId.isEmpty() || limit <= 0
-            || !selectAccount(server, userId)) {
-            return {};
-        }
-        return store->loadThread(channelId, rootId, limit);
+        return store->loadPost(postId);
     }
 
     QJsonObject activityWindow(const QString& server, const QString& userId,
@@ -578,85 +547,6 @@ void PostCacheService::loadPost(const QString& server,
                                       Qt::QueuedConnection);
                               },
                               Qt::QueuedConnection);
-}
-
-void PostCacheService::loadLatestChannelRoots(const QString& server,
-                                              const QString& userId,
-                                              const QString& channelId,
-                                              int limit,
-                                              ReadCallback callback)
-{
-    QPointer<QObject> context(&callbackContext);
-    if (!worker || server.trimmed().isEmpty() || userId.trimmed().isEmpty()
-        || channelId.isEmpty() || limit <= 0) {
-        if (callback) {
-            QMetaObject::invokeMethod(&callbackContext,
-                                      [callback = std::move(callback)]() mutable {
-                                          callback({});
-                                      },
-                                      Qt::QueuedConnection);
-        }
-        return;
-    }
-
-    PostCacheWorker* const currentWorker = worker;
-    QMetaObject::invokeMethod(
-        currentWorker,
-        [currentWorker, server, userId, channelId, limit, context,
-         callback = std::move(callback)]() mutable {
-            QJsonObject result = currentWorker->loadLatestChannelRoots(
-                server, userId, channelId, limit);
-            if (!context || !callback) {
-                return;
-            }
-            QMetaObject::invokeMethod(
-                context.data(),
-                [callback = std::move(callback), result = std::move(result)]() mutable {
-                    callback(std::move(result));
-                },
-                Qt::QueuedConnection);
-        },
-        Qt::QueuedConnection);
-}
-
-void PostCacheService::loadThread(const QString& server,
-                                  const QString& userId,
-                                  const QString& channelId,
-                                  const QString& rootId,
-                                  int limit,
-                                  ReadCallback callback)
-{
-    QPointer<QObject> context(&callbackContext);
-    if (!worker || server.trimmed().isEmpty() || userId.trimmed().isEmpty()
-        || channelId.isEmpty() || rootId.isEmpty() || limit <= 0) {
-        if (callback) {
-            QMetaObject::invokeMethod(&callbackContext,
-                                      [callback = std::move(callback)]() mutable {
-                                          callback({});
-                                      },
-                                      Qt::QueuedConnection);
-        }
-        return;
-    }
-
-    PostCacheWorker* const currentWorker = worker;
-    QMetaObject::invokeMethod(
-        currentWorker,
-        [currentWorker, server, userId, channelId, rootId, limit, context,
-         callback = std::move(callback)]() mutable {
-            QJsonObject result = currentWorker->loadThread(
-                server, userId, channelId, rootId, limit);
-            if (!context || !callback) {
-                return;
-            }
-            QMetaObject::invokeMethod(
-                context.data(),
-                [callback = std::move(callback), result = std::move(result)]() mutable {
-                    callback(std::move(result));
-                },
-                Qt::QueuedConnection);
-        },
-        Qt::QueuedConnection);
 }
 
 void PostCacheService::activityWindow(const QString& server, const QString& userId,

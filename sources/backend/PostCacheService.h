@@ -70,24 +70,10 @@ public:
                   const QString& postId,
                   ReadCallback callback);
 
-    /** Read newest cached channel roots asynchronously. */
-    void loadLatestChannelRoots(const QString& server,
-                                const QString& userId,
-                                const QString& channelId,
-                                int limit,
-                                ReadCallback callback);
-
-    /** Read a cached thread root plus newest replies asynchronously. */
-    void loadThread(const QString& server,
-                    const QString& userId,
-                    const QString& channelId,
-                    const QString& rootId,
-                    int limit,
-                    ReadCallback callback);
-
-    /** Persist provenance for an authoritative newest main-channel window. */
     void activityWindow(const QString& server, const QString& userId, const QString& channelId,
                         QJsonObject write, ReadCallback read);
+
+    /** Persist provenance for an authoritative newest main-channel window. */
     void storeChannelTailWindow(const QString& server,
                                 const QString& userId,
                                 const QString& channelId,

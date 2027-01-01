@@ -41,7 +41,7 @@ class PostCacheStoreTest final : public QObject
     Q_OBJECT
 private slots:
     void roundTripAndAccountIsolation();
-    void selectsChannelRootsAndThreadReplies();
+    void directReadsRefreshOnlyStaleAccessTimes();
     void tailWindowRequiresProvenanceAndKeepsCompleteSuffix();
     void resetsPreUuidHistoryOnce_data();
     void resetsPreUuidHistoryOnce();
@@ -70,8 +70,7 @@ void PostCacheStoreTest::roundTripAndAccountIsolation()
     QCOMPARE(cache.storePosts(posts), 1);
 
     const QJsonObject loaded = cache.loadPost(QStringLiteral("p1"));
-    QCOMPARE(loaded.value(QStringLiteral("p1")).toObject()
-                 .value(QStringLiteral("message")).toString(), message);
+    QCOMPARE(loaded, posts.value(QStringLiteral("p1")).toObject());
 
     // Trailing slash normalization must resolve the same account.
     QVERIFY(cache.setAccount(QStringLiteral("https://chat.example"),
@@ -87,48 +86,46 @@ void PostCacheStoreTest::roundTripAndAccountIsolation()
     QVERIFY(!cache.loadPost(QStringLiteral("p1")).isEmpty());
 }
 
-void PostCacheStoreTest::selectsChannelRootsAndThreadReplies()
+void PostCacheStoreTest::directReadsRefreshOnlyStaleAccessTimes()
 {
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
-
-    PostCacheStore cache(directory.filePath(QStringLiteral("posts.sqlite3")));
+    const auto path = directory.filePath(QStringLiteral("cache.sqlite3"));
+    const auto channel = QStringLiteral("channel-a");
+    const auto id = QStringLiteral("post-a");
+    PostCacheStore cache(path);
     cache.setEncryptionKey(QByteArray(32, 'k'));
     QVERIFY(cache.open());
-    QVERIFY(cache.setAccount(QStringLiteral("https://chat.example"),
-                             QStringLiteral("alice-id")));
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    QVERIFY(cache.recordChannelOpened(QStringLiteral("c1"), now));
-    QVERIFY(cache.recordChannelOpened(QStringLiteral("c2"), now));
-
+    QVERIFY(cache.setAccount(QStringLiteral("https://example.invalid"), QStringLiteral("user-a")));
+    QVERIFY(cache.recordChannelOpened(channel, QDateTime::currentMSecsSinceEpoch()));
     QJsonObject posts;
-    insertPost(posts, makePost(QStringLiteral("r1"), QStringLiteral("c1"), QString(), 10));
-    insertPost(posts, makePost(QStringLiteral("r2"), QStringLiteral("c1"), QString(), 20));
-    auto rootWithoutId = makePost(QStringLiteral("r3"), QStringLiteral("c1"), QString(), 30);
-    rootWithoutId.remove(QStringLiteral("root_id"));
-    insertPost(posts, rootWithoutId);
-    insertPost(posts, makePost(QStringLiteral("t1"), QStringLiteral("c1"),
-                               QStringLiteral("r2"), 21));
-    insertPost(posts, makePost(QStringLiteral("t2"), QStringLiteral("c1"),
-                               QStringLiteral("r2"), 22));
-    insertPost(posts, makePost(QStringLiteral("t3"), QStringLiteral("c1"),
-                               QStringLiteral("r2"), 23));
-    insertPost(posts, makePost(QStringLiteral("other"), QStringLiteral("c2"), QString(), 40));
-    QCOMPARE(cache.storePosts(posts), posts.size());
+    insertPost(posts, makePost(id, channel, {}, 10));
+    QCOMPARE(cache.storePosts(posts), 1);
 
-    const QJsonObject roots = cache.loadLatestChannelRoots(QStringLiteral("c1"), 2);
-    QCOMPARE(roots.size(), 2);
-    QVERIFY(roots.contains(QStringLiteral("r2")));
-    QVERIFY(roots.contains(QStringLiteral("r3")));
-    QVERIFY(!roots.contains(QStringLiteral("t3")));
-
-    const QJsonObject thread = cache.loadThread(QStringLiteral("c1"),
-                                                QStringLiteral("r2"), 3);
-    QCOMPARE(thread.size(), 3);
-    QVERIFY(thread.contains(QStringLiteral("r2")));
-    QVERIFY(thread.contains(QStringLiteral("t2")));
-    QVERIFY(thread.contains(QStringLiteral("t3")));
-    QVERIFY(!thread.contains(QStringLiteral("t1")));
+    const auto connection = QStringLiteral("cache-access");
+    {
+        auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+        db.setDatabaseName(path);
+        QVERIFY(db.open());
+        QSqlQuery query(db);
+        QVERIFY(query.exec(QStringLiteral("UPDATE posts SET last_access=0")));
+        QCOMPARE(cache.loadPost(id), posts.value(id).toObject());
+        QVERIFY(query.exec(QStringLiteral("SELECT last_access FROM posts")));
+        QVERIFY(query.next());
+        const auto touched = query.value(0).toLongLong();
+        QVERIFY(touched > 0);
+        query.finish();
+        // A recent access should survive another read unchanged.
+        const auto recent = touched - 1000;
+        query.prepare(QStringLiteral("UPDATE posts SET last_access=?"));
+        query.addBindValue(recent);
+        QVERIFY(query.exec());
+        QCOMPARE(cache.loadPost(id), posts.value(id).toObject());
+        QVERIFY(query.exec(QStringLiteral("SELECT last_access FROM posts")));
+        QVERIFY(query.next());
+        QCOMPARE(query.value(0).toLongLong(), recent);
+    }
+    QSqlDatabase::removeDatabase(connection);
 }
 
 void PostCacheStoreTest::tailWindowRequiresProvenanceAndKeepsCompleteSuffix()
@@ -372,10 +369,9 @@ void PostCacheStoreTest::enforcesThreadAndGlobalLimits()
     }
     QCOMPARE(cache.storePosts(threadPosts), threadPosts.size());
 
-    const QJsonObject thread = cache.loadThread(QStringLiteral("c1"),
-                                                QStringLiteral("root"), 20);
-    QCOMPARE(thread.size(), 3); // root + two retained replies
-    QVERIFY(thread.contains(QStringLiteral("root")));
+    QCOMPARE(cache.stats().postCount, qint64(3));
+    for (const auto& id : {QStringLiteral("root"), QStringLiteral("reply-3"), QStringLiteral("reply-4")})
+        QCOMPARE(cache.loadPost(id), threadPosts.value(id).toObject());
 
     limits.maxPosts = 3;
     limits.maxPostsPerThread = 20;

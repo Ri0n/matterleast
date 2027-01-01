@@ -1,6 +1,8 @@
 #include <QDateTime>
 #include <QEventLoop>
 #include <QJsonObject>
+#include <QPointer>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -33,16 +35,18 @@ QJsonObject waitForRead(const std::function<void(PostCacheService::ReadCallback)
     QEventLoop loop;
     QJsonObject result;
     bool completed = false;
-    start([&](QJsonObject object) {
+    start([&, guard = QPointer<QEventLoop>(&loop)](QJsonObject object) {
+        if (!guard) return;
         result = std::move(object);
         completed = true;
         loop.quit();
     });
-    QTimer::singleShot(5000, &loop, &QEventLoop::quit);
-    loop.exec();
     if (!completed) {
-        return {};
+        QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+        loop.exec();
     }
+    if (!completed)
+        QTest::qFail("Cache read timed out", __FILE__, __LINE__);
     return result;
 }
 
@@ -86,18 +90,6 @@ void PostCacheServiceTest::asyncReadsFollowQueuedWrites()
     });
     QCOMPARE(direct.value(QStringLiteral("id")).toString(), root);
 
-    const QJsonObject roots = waitForRead([&](PostCacheService::ReadCallback callback) {
-        service.loadLatestChannelRoots(server, user, channel, 10, std::move(callback));
-    });
-    QVERIFY(roots.contains(root));
-    QVERIFY(!roots.contains(QStringLiteral("reply")));
-
-    const QJsonObject thread = waitForRead([&](PostCacheService::ReadCallback callback) {
-        service.loadThread(server, user, channel, root, 10, std::move(callback));
-    });
-    QVERIFY(thread.contains(root));
-    QVERIFY(thread.contains(QStringLiteral("reply")));
-
     const QJsonObject channelTail = waitForRead([&](PostCacheService::ReadCallback callback) {
         service.loadChannelTailWindow(server, user, channel, 10, std::move(callback));
     });
@@ -121,6 +113,7 @@ void PostCacheServiceTest::liveLimitChangesReachExistingWorker()
     auto* maxPosts = MLOptions::instance()->optionObject<int>(
         POST_CACHE_DISK_MAX_POSTS, POST_CACHE_DISK_MAX_POSTS_DEFAULT);
     const int previousMaxPosts = maxPosts->value().toInt();
+    const auto restore = qScopeGuard([&] { maxPosts->setValue(previousMaxPosts); });
     maxPosts->setValue(100);
 
     QTemporaryDir dir;
@@ -143,24 +136,31 @@ void PostCacheServiceTest::liveLimitChangesReachExistingWorker()
     posts.insert(QStringLiteral("three"),
                  makePost(QStringLiteral("three"), channel, QString(), 300));
     service.storePosts(server, user, posts, 1);
+    service.storeChannelTailWindow(server, user, channel,
+                                   {QStringLiteral("one"), QStringLiteral("two"), QStringLiteral("three")});
 
     const QJsonObject before = waitForRead([&](PostCacheService::ReadCallback callback) {
-        service.loadLatestChannelRoots(server, user, channel, 10, std::move(callback));
+        service.loadChannelTailWindow(server, user, channel, 10, std::move(callback));
     });
     QCOMPARE(before.size(), 3);
 
     maxPosts->setValue(2);
 
     const QJsonObject after = waitForRead([&](PostCacheService::ReadCallback callback) {
-        service.loadLatestChannelRoots(server, user, channel, 10, std::move(callback));
+        service.loadChannelTailWindow(server, user, channel, 10, std::move(callback));
     });
     // PostCacheStore deliberately trims to a 95% low-water mark once a
     // hard limit is crossed. With a tiny test-only maxPosts=2 that means one
     // newest row remains; the production UI minimum (100) trims to 95.
     QCOMPARE(after.size(), 1);
     QVERIFY(after.contains(QStringLiteral("three")));
-
-    maxPosts->setValue(previousMaxPosts);
+    // An incomplete tail alone cannot prove that the oldest row was evicted.
+    for (const auto& id : {QStringLiteral("one"), QStringLiteral("two")}) {
+        const auto evicted = waitForRead([&](PostCacheService::ReadCallback callback) {
+            service.loadPost(server, user, id, std::move(callback));
+        });
+        QVERIFY(evicted.isEmpty());
+    }
 }
 
 void PostCacheServiceTest::attachmentMetadataSurvivesRestart()
