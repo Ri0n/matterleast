@@ -66,7 +66,6 @@
 #include "PublicChannelPaging.h"
 #include "ChannelNamePolicy.h"
 #include "types/BackendPoll.h"
-#include "types/BackendNewPollData.h"
 #include "log.h"
 
 namespace Mattermost {
@@ -334,8 +333,6 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, Ident
 ,webSocketConnector (webSocketEventHandler)
 ,_preferences(std::make_unique<UserPreferencesSync>(_networkSession, httpConnector))
 ,isLoggedIn (false)
-,autoLoginEnabledFlag (true)
-,avatarsLoaded(0)
 {
     _savedLoginRetryTimer.setSingleShot(true);
     connect(&_savedLoginRetryTimer, &QTimer::timeout, this, &Backend::retrySavedLogin);
@@ -794,11 +791,6 @@ void Backend::reconcileAfterReliableReplay()
     emit onRealtimeRecovered();
 }
 
-bool Backend::autoLoginEnabled ()
-{
-	return autoLoginEnabledFlag;
-}
-
 void Backend::loginSuccess (const QJsonDocument& doc, const QNetworkReply& reply, std::function<void (const QString&)> callback)
 {
     const LoginResponseValidation validation = validateLoginResponse(
@@ -988,7 +980,6 @@ void Backend::prepareForLogout()
     isLoggedIn = false;
     _authVerificationInFlight = false;
     _authExpiryNotified = false;
-    autoLoginEnabledFlag = false;
 
     // First stop the reconnect loop, then cancel outstanding HTTP work while
     // the old MainWindow and its callback targets still exist. HTTPConnector
@@ -1009,7 +1000,6 @@ void Backend::logout(std::function<void()> callback)
     NetworkRequest request(_networkSession, QStringLiteral("users/logout"));
     notifySessionEnding();
     isLoggedIn = false;
-    autoLoginEnabledFlag = false;
 
     // Logout must not race the WebSocket reconnect loop: a late reconnect
     // previously restarted the HTTP transport during session teardown.
@@ -1696,25 +1686,6 @@ void Backend::markChannelAsViewed (BackendChannel& channel)
         }));
 }
 
-void Backend::addPost(BackendChannel& channel, const QString& message,
-                      const QList<QString>& attachments, const QString& rootId)
-{
-    postCreator().createPost(channel, message, attachments, rootId);
-}
-
-void Backend::addPost(BackendChannel& channel, const QString& message,
-                      const QList<QString>& attachments, const QString& rootId,
-                      const QJsonObject& props)
-{
-    postCreator().createPost(channel, message, attachments, rootId, props);
-}
-
-void Backend::editPost(const QString& postId, const QString& message,
-                       const QList<QString>& attachments)
-{
-    postCreator().editPost(postId, message, attachments);
-}
-
 static HttpResponseCallback postActionResponse(std::function<void(bool)> done)
 {
     return HttpResponseCallback([done](const QJsonDocument&, const QNetworkReply& reply) {
@@ -1733,16 +1704,6 @@ void Backend::deletePostChecked (const QString postID, std::function<void(bool)>
 	NetworkRequest request (_networkSession, "posts/" + postID);
 
 	httpConnector.del(request, QByteArrayCreator(QByteArray()), postActionResponse(done));
-}
-
-void Backend::pinPost(const QString& postId, const QString& channelId)
-{
-    setPostPinned(postId, channelId, true);
-}
-
-void Backend::unpinPost(const QString& postId, const QString& channelId)
-{
-    setPostPinned(postId, channelId, false);
 }
 
 void Backend::setPostPinned(const QString& postId, const QString& channelId, bool pinned)
@@ -1791,11 +1752,6 @@ void Backend::setPostPinnedChecked(const QString& postId, const QString& channel
         }));
 }
 
-void Backend::addPoll(BackendChannel& channel, const BackendNewPollData& pollData)
-{
-    postCreator().submitPoll(channel, pollData);
-}
-
 void Backend::reactToPost(const BackendPost& post, const QString& emojiName, ReactionAction action)
 {
     reactToPostChecked(post, emojiName, action, {});
@@ -1834,11 +1790,6 @@ void Backend::addPostReactionChecked(const QString& postID, const QString& emoji
 
 	NetworkRequest request(_networkSession, "reactions");
 	httpConnector.post(request, json, postActionResponse(done));
-}
-
-void Backend::removePostReaction(const QString& postID, const QString& emojiName)
-{
-    removePostReactionChecked(postID, emojiName, {});
 }
 
 void Backend::removePostReactionChecked(const QString& postID, const QString& emojiName, std::function<void(bool)> done)
@@ -2407,12 +2358,6 @@ void Backend::removeUserFromChannel(const BackendChannel& channel, const QString
             const auto error = doc.object().value(QStringLiteral("message")).toString();
             completed(success, success ? QString() : error.isEmpty() ? reply.errorString() : error);
         }));
-}
-
-void Backend::joinChannel (const BackendChannel& channel,
-                           std::function<void()> callback)
-{
-	return addUserToChannel(channel, getLoginUser().id, std::move(callback));
 }
 
 void Backend::leaveChannel(const BackendChannel& channel, StatusUpdateResult completed)

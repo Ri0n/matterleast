@@ -99,7 +99,6 @@ public:
     using Cursor = std::shared_ptr<FollowingCursor>;
     void queryFollowingThreads(ThreadListCallback callback, Cursor cursor = {});
     void queryOlderThreads(Cursor cursor, ThreadListCallback callback);
-    void queryUnreadThreads(ThreadListCallback callback);
     void querySubscriptionHistory(ThreadListCallback callback);
     // nullopt means the history could not be verified. Zero means no own reply in range.
     using OwnReplyCallback = std::function<void(std::optional<uint64_t>)>;

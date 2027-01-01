@@ -75,14 +75,6 @@ public:
 
     static PostCreateService& instance(Backend& backend);
 
-    void createPost(BackendChannel& channel,
-                    const QString& message,
-                    const QList<QString>& attachments,
-                    const QString& rootId = QString(),
-                    const QJsonObject& props = QJsonObject(),
-                    const QString& pendingPostId = QString(),
-                    PostCallback callback = {});
-
     void createPostDetailed(BackendChannel& channel,
                             const QString& message,
                             const QList<QString>& attachments,
@@ -91,11 +83,6 @@ public:
                             const QString& pendingPostId,
                             CreatePostCallback callback,
                             const QJsonObject& metadata = {});
-
-    void editPost(const QString& postId,
-                  const QString& message,
-                  const QList<QString>& attachments,
-                  PostCallback callback = {});
 
     // Freeze the edit body and original attachment IDs before asynchronous
     // uploads or retries. New editor attachments are appended after resolving
@@ -106,13 +93,9 @@ public:
         QList<QString> fileIds;
         bool appendFiles(const QList<QString>& added, QString& error);
     };
+    // Preserve the quoted prefix omitted from the editor text.
     static EditRequest captureEdit(const BackendPost& post, const QString& editorText);
     void editPost(const EditRequest& request, PostCallback callback = {});
-
-    // Editor text excludes the interoperability fallback; preserve the
-    // existing quoted prefix when saving an edit.
-    void editPost(const BackendPost& post, const QString& message,
-                  const QList<QString>& attachments, PostCallback callback = {});
 
     struct ForwardSource {
         QString channelId;

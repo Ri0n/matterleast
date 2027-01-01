@@ -1157,7 +1157,7 @@ private slots:
         QVERIFY(locallyRejected);
         QVERIFY(server.postCreates.isEmpty());
         locallyRejected = false;
-        service.editPost(QStringLiteral("post-id"), oversized, {},
+        service.editPost({QStringLiteral("post-id"), oversized, {}},
             [&](BackendPost* result) { locallyRejected = result == nullptr; });
         QVERIFY(locallyRejected); // synchronous: no HTTP mutation
         auto longDraft = draft;
