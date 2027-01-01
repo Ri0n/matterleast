@@ -142,3 +142,8 @@ slot became empty even if no QWidget was ever materialized there, so `ChatLogWid
 only for concrete widgets.
 
 The core owns one row count and the three compact bit arrays previously in the adapter. Reservation (`takeMissingRange`) occurs immediately before each request signal, not eagerly for all gaps: synchronous availability can satisfy another run before it is dispatched. Completion clears pending bits and consumes the progress latch; unchanged missing rows never trigger polling on a failed completion alone. Structural insert/remove invalidates old request coordinates but carries measured heights and availability with surviving rows. A tail-only resize preserves outstanding coordinates. Eviction planning receives the adapter's existing resident indices, so no second resident map exists and no widget/delegate is created or destroyed by the core.
+
+New rows receive the viewport width before their first show event. The
+post row owns its selection state even before selection mode first creates
+the checkbox. The same checkbox is reused on subsequent toggles. Interactive
+widgets remain bound to their original post for their entire lifetime.

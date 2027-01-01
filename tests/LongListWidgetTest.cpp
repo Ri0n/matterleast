@@ -65,6 +65,14 @@ public:
     }
 
     std::function<void()> onNextResize;
+    int firstShowWidth = -1;
+
+    void showEvent(QShowEvent* event) override
+    {
+        if (firstShowWidth < 0)
+            firstShowWidth = width();
+        QWidget::showEvent(event);
+    }
 
 protected:
     void resizeEvent(QResizeEvent* event) override
@@ -156,6 +164,18 @@ class LongListWidgetTest : public QObject
     Q_OBJECT
 
 private slots:
+    void firstShowUsesViewportWidth()
+    {
+        TestLongListWidget list;
+        list.resize(520, 280);
+        list.show();
+        list.setItemCount(1);
+        list.setRangeAvailable(0, 0);
+        QTRY_VERIFY(list.itemWidget(0));
+        const auto* row = static_cast<VariableRow*>(list.itemWidget(0));
+        QCOMPARE(row->firstShowWidth, list.viewport()->width());
+    }
+
     void stepBetweenMessageBottoms()
     {
         TestLongListWidget list;

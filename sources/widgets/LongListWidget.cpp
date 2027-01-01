@@ -1578,10 +1578,12 @@ void LongListWidget::materializeAvailable(const Range& range)
         widget->installEventFilter(this);
         widgetIndexes.insert(widget, index);
         materialized.insert(index, widget);
-        widget->show();
 
+        // Deliver the first show at the viewport width so wrapping rows
+        // do not lay out once at the factory size and immediately reflow.
         const int width = std::max(1, viewport()->width());
         widget->resize(width, std::max(1, core.value(index)));
+        widget->show();
         if (QLayout* layout = widget->layout()) {
             layout->activate();
         }

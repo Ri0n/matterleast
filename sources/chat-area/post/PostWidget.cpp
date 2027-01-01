@@ -289,17 +289,6 @@ PostWidget::PostWidget(Account& account,
         }
     });
 
-    wholeMessageCheck_ = new QCheckBox(this);
-    wholeMessageCheck_->setToolTip(tr("Select message"));
-    wholeMessageCheck_->setAccessibleName(tr("Select message"));
-    wholeMessageCheck_->setVisible(false);
-    ui->horizontalLayout_2->insertWidget(0, wholeMessageCheck_, 0, Qt::AlignTop);
-    connect(wholeMessageCheck_, &QCheckBox::toggled, this, [this](bool checked) {
-        wholeMessageSelected_ = checked;
-        update();
-        emit wholeMessageSelectionToggled(this->post.id, checked);
-    });
-
     if (presentationMode_ == PresentationMode::Interactive) {
         if (!postListWidget()) {
         // Standalone post widgets retain their local action surface. Rows in
@@ -438,10 +427,8 @@ PostWidget::PostWidget(Account& account,
 	messageContent = new MessageContentWidget(this);
     bindMessageContent(messageContent);
     messageContent->setExternalImageService(&attachmentService());
-	const int messageIndex = ui->verticalLayout->indexOf(ui->message);
-	ui->verticalLayout->removeWidget(ui->message);
-	ui->message->hide();
-	ui->verticalLayout->insertWidget(messageIndex, messageContent);
+    const int messageIndex = ui->verticalLayout->count();
+    ui->verticalLayout->addWidget(messageContent);
 	messageContent->setMessage(displayMessage(post, post.message));
     if (presentationMode_ == PresentationMode::Interactive
         && post.type == QLatin1String("custom_calls")
@@ -1117,6 +1104,18 @@ void PostWidget::setWholeMessageSelectionMode(bool enabled)
     }
     wholeMessageSelectionMode_ = enabled;
     refreshInlineThreadButton();
+    if (enabled && !wholeMessageCheck_) {
+        wholeMessageCheck_ = new QCheckBox(this);
+        wholeMessageCheck_->setToolTip(tr("Select message"));
+        wholeMessageCheck_->setAccessibleName(tr("Select message"));
+        wholeMessageCheck_->setChecked(wholeMessageSelected_);
+        ui->horizontalLayout_2->insertWidget(0, wholeMessageCheck_, 0, Qt::AlignTop);
+        connect(wholeMessageCheck_, &QCheckBox::toggled, this, [this](bool checked) {
+            wholeMessageSelected_ = checked;
+            update();
+            emit wholeMessageSelectionToggled(this->post.id, checked);
+        });
+    }
     if (wholeMessageCheck_) {
         wholeMessageCheck_->setVisible(enabled);
     }
