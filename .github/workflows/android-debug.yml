@@ -66,35 +66,19 @@ jobs:
           fetch-depth: 2
           ref: ${{ inputs.source_ref || '' }}
           version: ${{ inputs.version }}
-      - name: Locate pinned NDK in runner image
-        id: preinstalled-ndk
-        run: |
-          ndk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/ndk/27.2.12479018"
-          if [[ -f "$ndk/source.properties" ]] && grep -Eq '^Pkg.Revision[[:space:]]*=[[:space:]]*27\.2\.12479018$' "$ndk/source.properties"; then
-            echo "ndk-path=$ndk" >> "$GITHUB_OUTPUT"
-          fi
-      - uses: nttld/setup-ndk@v1
-        id: ndk
-        if: steps.preinstalled-ndk.outputs.ndk-path == ''
-        with:
-          ndk-version: r27c
-      - name: Expose pinned NDK to Android Gradle plugin
+      # The official Qt 6.12 binaries require the matching libc++_shared.so.
+      - name: Install the Qt Android NDK
         id: sdk-ndk
-        env:
-          SELECTED_NDK: ${{ steps.preinstalled-ndk.outputs.ndk-path || steps.ndk.outputs.ndk-path }}
         run: |
           set -euo pipefail
-          sdk_ndk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/ndk/27.2.12479018"
-          # AGP resolves the side-by-side SDK NDK revision for library stripping.
-          test -x "$SELECTED_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
-          grep -Eq '^Pkg.Revision[[:space:]]*=[[:space:]]*27\.2\.12479018$' "$SELECTED_NDK/source.properties"
-          if [[ ! -e "$sdk_ndk" ]]; then
-            mkdir -p "$(dirname "$sdk_ndk")"
-            ln -s "$SELECTED_NDK" "$sdk_ndk"
+          revision=30.0.16248370
+          sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          ndk="$sdk/ndk/$revision"
+          if [[ ! -f "$ndk/source.properties" ]]; then
+            "$sdk/cmdline-tools/latest/bin/sdkmanager" "ndk;$revision"
           fi
-          grep -Eq '^Pkg.Revision[[:space:]]*=[[:space:]]*27\.2\.12479018$' "$sdk_ndk/source.properties"
-          test -x "$sdk_ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
-          echo "ndk-path=$sdk_ndk" >> "$GITHUB_OUTPUT"
+          test -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+          echo "ndk-path=$ndk" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -114,9 +98,9 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: android-ccache-v2-${{ runner.os }}-${{ runner.arch }}-qt6.12.1-r27c-${{ env.ANDROID_BUILD_TYPE }}-${{ hashFiles('dependencies.lock.json') }}-${{ github.sha }}
+          key: android-ccache-v2-${{ runner.os }}-${{ runner.arch }}-qt6.12.1-r30-${{ env.ANDROID_BUILD_TYPE }}-${{ hashFiles('dependencies.lock.json') }}-${{ github.sha }}
           restore-keys: |
-            android-ccache-v2-${{ runner.os }}-${{ runner.arch }}-qt6.12.1-r27c-${{ env.ANDROID_BUILD_TYPE }}-${{ hashFiles('dependencies.lock.json') }}-
+            android-ccache-v2-${{ runner.os }}-${{ runner.arch }}-qt6.12.1-r30-${{ env.ANDROID_BUILD_TYPE }}-${{ hashFiles('dependencies.lock.json') }}-
       - name: Identify Java for Gradle cache
         id: gradle-cache-jdk
         shell: bash
