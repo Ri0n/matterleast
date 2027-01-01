@@ -27,7 +27,7 @@ for trial in 1 2; do
     sleep 4
     adb exec-out screencap -p > "screen-$trial.png"
     # Wait for content below the system bars, not just a focused splash window.
-    if convert "screen-$trial.png" -gravity center -crop 90%x75%+0+0 +repage -colorspace Gray -format '%[fx:maxima-minima]' info: | awk '{exit !($1 > 0.35)}'; then break; fi
+    if convert "screen-$trial.png" -gravity center -crop 90%x75%+0+0 +repage -colorspace Gray -depth 8 gray:- | python3 -c 'import sys; data=sys.stdin.buffer.read(); sys.exit(max(data)-min(data) < 90)'; then break; fi
     test "$frame" -lt 12
   done
   adb shell pidof "$app"
