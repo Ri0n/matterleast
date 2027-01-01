@@ -178,9 +178,17 @@ private slots:
         DraftService drafts(storage, nullptr,
             [](QObject*, LocalContentKeyStore::Callback callback) { callback(QByteArray()); });
         drafts.setBackend(&backend);
-        const auto revision = drafts.localRevision();
+        QCoreApplication::sendPostedEvents(&drafts, QEvent::MetaCall);
+        QSignalSpy stateChanges(&drafts, &DraftService::localStateChanged);
+        drafts.updateDraft(QStringLiteral("room"), {}, QStringLiteral("first edit"), {});
         drafts.updateDraft(QStringLiteral("room"), {}, QStringLiteral("keep me"), {});
-        QVERIFY(drafts.localRevision() > revision);
+        // Consecutive local edits publish only the latest state after the transaction.
+        QCOMPARE(stateChanges.count(), 0);
+        QCoreApplication::sendPostedEvents(&drafts, QEvent::MetaCall);
+        QCOMPARE(stateChanges.count(), 1);
+        DraftEntry entry;
+        QVERIFY(drafts.findDraft(QStringLiteral("room"), {}, entry));
+        QCOMPARE(entry.message, QStringLiteral("keep me"));
         QCOMPARE(drafts.localState(), DraftService::LocalState::MemoryOnly);
         QCOMPARE(drafts.draftCount(), 1);
     }
