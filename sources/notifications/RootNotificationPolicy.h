@@ -122,9 +122,4 @@ inline NotificationDelivery threadReplyDelivery(bool mentioned, bool openThreadT
     return NotificationDelivery::Off;
 }
 
-inline bool shouldSuppressVisibleNotification(bool focused, bool visible)
-{
-    return focused && visible;
-}
-
 } // namespace Mattermost

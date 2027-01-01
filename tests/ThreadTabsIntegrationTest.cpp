@@ -9603,6 +9603,11 @@ private slots:
             && tree->getCurrentPage()->session() == &second);
         QPointer<ChatArea> secondPage(tree->getCurrentPage());
         QCOMPARE(window.backendOrNull(), &first);
+        // Only the displayed account's channel can suppress a notification.
+        auto& visibility = NavigationUiController::instance(window);
+        QVERIFY(!visibility.isConversationVisible(first, QStringLiteral("channel"), {}));
+        QCOMPARE(visibility.isConversationVisible(second, QStringLiteral("channel"), {}),
+                 window.isActiveWindow());
 
         window.setVisibleAccounts({"a"}, {}, "recent");
         window.bindViewNavigation(&onlyA);
@@ -9630,6 +9635,7 @@ private slots:
         QPointer<PostCollectionView> retainedDrafts(
             qobject_cast<PostCollectionView*>(stack->currentWidget()));
         QVERIFY(retainedDrafts);
+        QVERIFY(!visibility.isConversationVisible(second, QStringLiteral("channel"), {}));
         QCOMPARE(retainedDrafts->viewMode(), PostCollectionView::Mode::Drafts);
         window.releaseSessionViews(accountB, second, true);
         QVERIFY(retainedDrafts);
