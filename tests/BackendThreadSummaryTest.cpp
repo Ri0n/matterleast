@@ -38,6 +38,33 @@ class BackendThreadSummaryTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void contextAppendPreservesTimelinePredecessors()
+    {
+        Backend backend;
+        BackendChannel channel(backend.getStorage(), {{"id", "channel"}, {"type", "O"}});
+        const auto row = [](const QString& id, int timestamp) {
+            auto post = rootSnapshot(0, 0);
+            post.insert("id", id);
+            post.insert("create_at", replyTime(timestamp));
+            return post;
+        };
+        channel.addPost(row("a", 1));
+        QStringList previous;
+        connect(&channel, &BackendChannel::onNewPosts, this, [&](const ChannelNewPosts& batch) {
+            for (const auto& chunk : batch.postsToAdd)
+                previous.append(chunk.previousPostId);
+        });
+        // Append a run, then backtrack on a timestamp tie and on an older row.
+        channel.mergePostContext({"e", "b", "c", "d", "f"},
+            {{"f", row("f", 2)}, {"d", row("d", 4)}, {"c", row("c", 4)},
+             {"b", row("b", 3)}, {"e", row("e", 5)}});
+        QStringList ids;
+        for (const auto& post : channel.posts)
+            ids.append(post->id);
+        QCOMPARE(ids, QStringList({"a", "f", "b", "c", "d", "e"}));
+        QCOMPARE(previous, QStringList({"a", "f", "f", "f", "d"}));
+    }
+
     void delayedWebSocketReplyAlreadyCountedByRestSnapshot()
     {
         Backend backend;

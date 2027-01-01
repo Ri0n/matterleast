@@ -262,6 +262,7 @@ void BackendChannel::mergePostContext(const QJsonArray& orderArray, const QJsonO
 {
 	ChannelNewPosts allNewPosts;
 	QSet<QString> changedThreadRoots;
+	bool reachedTail = false;
 
 	// Mattermost PostList order is newest -> oldest. Process it in the opposite
 	// direction so every newly inserted row can reference the already-present
@@ -281,6 +282,7 @@ void BackendChannel::mergePostContext(const QJsonArray& orderArray, const QJsonO
 		const QJsonObject postObject = postIt->toObject();
 		const auto existing = postIdToPost.constFind(newPostId);
 		if (existing != postIdToPost.cend()) {
+			reachedTail = false;
 			BackendPost* const existingPost = existing.value();
 			if (existingPost && existingPost->refreshFromJson(postObject, storage)) {
 				emit onPostEdited(*existingPost);
@@ -291,13 +293,18 @@ void BackendChannel::mergePostContext(const QJsonArray& orderArray, const QJsonO
 			.toVariant().toULongLong();
 		const QString rootId = postObject.value(QStringLiteral("root_id")).toString();
 
-		auto position = posts.begin();
-		for (; position != posts.end(); ++position) {
-			if ((*position)->create_at > createAt
-				|| ((*position)->create_at == createAt && (*position)->id > newPostId)) {
-				break;
-			}
+		const auto later = [&](const auto& post) {
+			return post->create_at > createAt
+				|| (post->create_at == createAt && post->id > newPostId);
+		};
+		// A live append may have arrived out of order. Only skip the prefix
+		// after this batch has proved it precedes the tail. Keep no iterator
+		// across the synchronous body-availability signal.
+		auto position = posts.end();
+		if (!reachedTail || (!posts.empty() && later(posts.back()))) {
+			position = std::find_if(posts.begin(), posts.end(), later);
 		}
+		reachedTail = position == posts.end();
 
 		QString previousPostId;
 		auto previous = position;
