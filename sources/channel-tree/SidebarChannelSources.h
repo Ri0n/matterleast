@@ -79,8 +79,6 @@ public:
         SidebarTreeNode& root, const QStringList& accountIds, bool alphabetical,
         const BackendChannel* current,
         const std::function<bool(const QString&, const QString&)>& alreadyShown = {});
-    SidebarTreeNode* insertChannel(const QString& accountId, const QString& teamId,
-                                   SidebarTreeNode& parent, BackendChannel& channel);
 
     QHash<QString, QSet<QString>> threadParents;
 signals:

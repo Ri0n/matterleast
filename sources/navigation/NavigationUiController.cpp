@@ -1015,17 +1015,6 @@ void NavigationUiController::saveActiveTabLocation()
     }
 }
 
-int NavigationUiController::firstChannelTab() const
-{
-    for (int i = 0; i < tabModel.count(); ++i) {
-        const auto* entry = tabModel.at(i);
-        if (entry && entry->rootId.isEmpty()) {
-            return i;
-        }
-    }
-    return -1;
-}
-
 int NavigationUiController::tabIndexForThread(ChatArea* area) const
 {
     if (!area || !area->isThread) {

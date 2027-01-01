@@ -900,19 +900,6 @@ void ChannelTree::populateSidebars(Backend& backend)
     }
 }
 
-void ChannelTree::refreshServerSnapshot()
-{
-    if (_visibleAccountRootIds.size() > 1)
-        return;
-    refreshServerSnapshotForAccount(boundAccountId());
-}
-
-void ChannelTree::refreshServerSnapshotForAccount(const QString& accountId)
-{
-    if (auto* model = sidebarContext(accountId).model)
-        model->refreshAccountSnapshot();
-}
-
 void ChannelTree::refreshSidebarTeam(const ScopedId& teamKey)
 {
     const auto context = sidebarContext(teamKey.first);
@@ -1010,17 +997,6 @@ void ChannelTree::refreshPersonalItems(const QString& accountId)
         if (!pixmap.isNull() || self.avatar.isNull())
             row->setData(Qt::DecorationRole, QIcon(pixmap));
     }
-}
-
-SidebarTreeNode* ChannelTree::createChannelItem(const QString& accountId, SidebarTreeNode* teamItem,
-                                            SidebarTreeNode& categoryItem, BackendChannel& channel)
-{
-    auto* item = _sources.insertChannel(accountId,
-        teamItem ? teamItem->data(ItemTeamIdRole).toString() : QString(),
-        categoryItem, channel);
-    if (item)
-        decorateChannelItem(*item, channel);
-    return item;
 }
 
 void ChannelTree::refreshVisiblePresence()
