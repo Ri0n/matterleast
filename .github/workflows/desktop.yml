@@ -24,7 +24,7 @@ permissions:
 
 env:
   MODE: ${{ inputs.package && 'package' || 'ci' }}
-  QT_WINDOWS_VERSION: "6.12.0"
+  QT_WINDOWS_VERSION: "6.12.1"
 
 jobs:
   linux:
@@ -310,7 +310,7 @@ jobs:
 
   windows:
     if: ${{ !inputs.package || github.event_name != 'pull_request' }}
-    name: Windows 2025 — Qt 6.12.0
+    name: Windows 2025 — Qt 6.12.1
     runs-on: windows-2025
     timeout-minutes: ${{ inputs.package && 90 || 360 }}
     defaults:
