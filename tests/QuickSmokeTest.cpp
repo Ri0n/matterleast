@@ -2378,7 +2378,7 @@ ListModel {
             // Sidebar actions resolve the row's account/channel without selecting it.
             auto* sidebarTeam = storage.addTeam(QJsonObject{{"id", "sidebar-smoke-team"},
                 {"name", "sidebar-smoke"}, {"display_name", "Sidebar smoke"}});
-            auto* sidebarChannel = sidebarTeam ? storage.addChannel(*sidebarTeam,
+            auto* sidebarChannel = sidebarTeam ? storage.addTeamChannel(*sidebarTeam,
                 QJsonObject{{"id", "sidebar-smoke-channel"}, {"type", "O"}, {"team_id", "sidebar-smoke-team"},
                     {"name", "sidebar-channel"}, {"display_name", "Sidebar channel"},
                     {"header", "Sidebar topic"}, {"purpose", "Sidebar purpose"}}) : nullptr;
@@ -2928,9 +2928,9 @@ ListModel {
             const auto firstId = QStringLiteral("live-filter-first");
             const auto secondId = QStringLiteral("live-filter-second");
             const auto firstLabel = fire + QStringLiteral(" First project");
-            if (!storage.addChannel(*searchTeam, QJsonObject{{"id", firstId}, {"type", "O"},
+            if (!storage.addTeamChannel(*searchTeam, QJsonObject{{"id", firstId}, {"type", "O"},
                     {"team_id", searchTeamId}, {"name", "first"}, {"display_name", firstLabel}})
-                || !storage.addChannel(*searchTeam, QJsonObject{{"id", secondId}, {"type", "P"},
+                || !storage.addTeamChannel(*searchTeam, QJsonObject{{"id", secondId}, {"type", "P"},
                     {"team_id", searchTeamId}, {"name", "second"}, {"display_name", "Second project"}})) {
                 app.exit(1);
                 return;

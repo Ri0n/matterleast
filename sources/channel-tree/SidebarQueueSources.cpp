@@ -145,11 +145,9 @@ QString SidebarQueueSources::entryKey(const FollowingModel::Entry& entry)
         : QStringLiteral("c:") + entry.channelId;
 }
 
-SidebarQueueSources::Projection SidebarQueueSources::projectAttention(
-    const QString& retainedAccountId, const FollowingModel::Entry* retainedEntry, bool includeRows) const
+QVector<SidebarQueueSources::Row> SidebarQueueSources::attentionRows() const
 {
     QVector<Row> displayEntries;
-    uint32_t count = 0;
     const auto accounts = this->accounts();
     for (auto it = accounts.cbegin(); it != accounts.cend(); ++it) {
         for (const auto& entry : it.value()->following().entries()) {
@@ -157,55 +155,7 @@ SidebarQueueSources::Projection SidebarQueueSources::projectAttention(
             if (!entry.requiresAttention()
                 || !attentionMuteAllowsEntry(entry.muted, explicitlyFollowedThread))
                 continue;
-            ++count;
-            if (includeRows)
-                displayEntries.push_back(Row {it.key(), entry, true});
-        }
-    }
-
-    if (!includeRows)
-        return {{}, count, true};
-
-    auto* retainedAccount = account(retainedAccountId);
-    if (retainedAccount && retainedEntry) {
-        const QString retainedKey = SidebarQueueSources::key(retainedAccountId, entryKey(*retainedEntry));
-        bool alreadyPresent = false;
-        for (const Row& display : std::as_const(displayEntries)) {
-            if (display.key() == retainedKey) {
-                alreadyPresent = true;
-                break;
-            }
-        }
-
-        if (!alreadyPresent) {
-            // Retention preserves the destination and label, not the old
-            // attention state. A consumed synthetic mention no longer has a
-            // live entry from which to obtain updated unread/mention flags.
-            const auto retainRead = [&](FollowingModel::Entry entry) {
-                entry.unread = false;
-                entry.mentioned = false;
-                entry.unreadReplies = 0;
-                entry.unreadMentions = 0;
-                entry.attentionSince = 0;
-                displayEntries.push_back(Row {retainedAccountId, std::move(entry), false});
-            };
-            const FollowingModel::Entry* current = retainedAccount->following().findEntry(
-                retainedEntry->channelId, retainedEntry->threadId);
-            if (current
-                && attentionMuteAllowsEntry(
-                    current->muted, current->isThread() && !current->synthetic)) {
-                retainRead(*current);
-            } else if (!retainedEntry->isThread()) {
-                BackendChannel* channel = retainedAccount->storage()->getChannelById(
-                    retainedEntry->channelId);
-                const bool muted = channel
-                    ? retainedAccount->conversations().isChannelMuted(*channel)
-                    : true;
-                if (channel && !muted)
-                    retainRead(*retainedEntry);
-            } else if (retainedEntry->synthetic) {
-                retainRead(*retainedEntry);
-            }
+            displayEntries.push_back(Row {it.key(), entry, true});
         }
     }
 
@@ -224,7 +174,7 @@ SidebarQueueSources::Projection SidebarQueueSources::projectAttention(
         return lhs.key() < rhs.key();
     });
 
-    return {std::move(displayEntries), count, true};
+    return displayEntries;
 }
 
 SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
@@ -585,7 +535,7 @@ void SidebarQueueSources::reconcile(const Projection& projection)
         if (!owner || (!row.entry.isThread() && !owner->storage()->getChannelById(row.entry.channelId)))
             continue;
         desired.insert(row.key());
-        if (previous && !projection.attentionMode && previous->section != row.section) {
+        if (previous && previous->section != row.section) {
             const auto key = QStringLiteral("queue:divider:%1").arg(row.section);
             boundaries.insert(&row, key);
             desired.insert(key);
@@ -630,7 +580,7 @@ void SidebarQueueSources::reconcile(const Projection& projection)
                           channel ? channel->type : BackendChannel::publicChannel);
             if (entry.isThread()) {
                 QString title = channel ? channel->localDisplayName() : entry.channelId;
-                if (!projection.attentionMode && (entry.synthetic || entry.unreadMentions > 0))
+                if (entry.synthetic || entry.unreadMentions > 0)
                     title.prepend(QStringLiteral("@ "));
                 item.setText(followingThreadLabel(title, entry.message));
                 item.setData(SidebarItem::ThreadTitleRole, title);

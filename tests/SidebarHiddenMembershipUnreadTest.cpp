@@ -22,7 +22,6 @@
 #include "backend/events/PostEvent.h"
 #include "backend/WebSocketEventHandler.h"
 #include "backend/FollowingModel.h"
-#include "channel-tree/AttentionList.h"
 #include "channel-tree/ChannelQuickList.h"
 #include "channel-tree/SidebarItem.h"
 #include "channel-tree/SidebarChannelSources.h"
@@ -192,7 +191,7 @@ private slots:
         emit backend.serverChannelActivitySnapshot(QJsonArray{member});
         ChannelQuickList activity;
         activity.setUnreadFilters({false, true, false});
-        activity.initialize(fixture.account);
+        activity.setAccounts({{fixture.account.id(), &fixture.account}});
         QCOMPARE(activity.topLevelItemCount(), 0);
         const auto live = [&](const QString& id, int at) {
             channel->last_root_post_at = channel->last_post_at = at;
@@ -610,10 +609,11 @@ private slots:
         QVERIFY(sidebar.isChannelUnread(*channel));
         QVERIFY(sidebar.hasUnreadMention(channel->id));
 
-        AttentionList attention;
-        attention.initialize(account);
         ChannelQuickList unread;
-        unread.initialize(account);
+        uint32_t attentionCount = 0;
+        connect(&unread, &ChannelQuickList::attentionCountChanged, &unread,
+                [&](uint32_t count) { attentionCount = count; });
+        unread.setAccounts({{account.id(), &account}});
 
         auto countRows = [channel](const SidebarTreeView& list, int kind) {
             int count = 0;
@@ -630,14 +630,14 @@ private slots:
         // A mention counter alone has no concrete target post. Attention
         // must not pretend that the first unread channel message is the
         // mention; the channel still belongs in Unread.
-        QCOMPARE(countRows(attention, SidebarItem::Channel), 0);
+        QCOMPARE(attentionCount, 0u);
+        QCOMPARE(countRows(unread, SidebarItem::Thread), 0);
         QCOMPARE(countRows(unread, SidebarItem::Channel), 1);
 
         // When the exact mentioned root post becomes known, Attention
         // acquires one per-post entry with a real post ID.
         publish(backend, *channel, QString(), QStringLiteral("other"), 2000, true);
-        QCOMPARE(countRows(attention, SidebarItem::Channel), 0);
-        QCOMPARE(countRows(attention, SidebarItem::Thread), 1);
+        QCOMPARE(attentionCount, 1u);
         QCOMPARE(countRows(unread, SidebarItem::Channel), 1);
         QCOMPARE(countRows(unread, SidebarItem::Thread), 1);
         QCOMPARE(unread.topLevelItem(0)->data(SidebarItem::KindRole).toInt(),
@@ -653,11 +653,11 @@ private slots:
         sidebar.setChannelMentioned(channel->id, false);
         account.following().acknowledgeVisibleSyntheticMention(
             channel->id, QStringLiteral("post-2000"));
-        QCOMPARE(countRows(attention, SidebarItem::Channel), 0);
+        QCOMPARE(attentionCount, 0u);
         QVERIFY(!account.following().findEntry(channel->id, QStringLiteral("post-2000")));
         QCOMPARE(countRows(unread, SidebarItem::Thread), 1);
         QVERIFY(unread.openItemInTab(unread.topLevelItem(0)));
-        QCOMPARE(countRows(attention, SidebarItem::Thread), 0);
+        QCOMPARE(attentionCount, 0u);
         QCOMPARE(countRows(unread, SidebarItem::Channel), 1);
     }
 
@@ -680,7 +680,7 @@ private slots:
         sidebar.applyLocalTeamState(category.teamId, state);
 
         ChannelQuickList unread;
-        unread.initialize(account);
+        unread.setAccounts({{account.id(), &account}});
         auto countRows = [&unread, channel](bool thread) {
             int count = 0;
             for (int i = 0; i < unread.topLevelItemCount(); ++i) {
@@ -820,7 +820,7 @@ private slots:
         sidebar.markChannelViewedLocally(*newer);
 
         ChannelQuickList unread;
-        unread.initialize(account);
+        unread.setAccounts({{account.id(), &account}});
         auto rowFor = [&unread](const QString& id) {
             for (int i = 0; i < unread.topLevelItemCount(); ++i) {
                 if (unread.topLevelItem(i)->data(SidebarItem::ChannelIdRole).toString() == id)
@@ -864,7 +864,7 @@ private slots:
         QVERIFY(initial.size() < 70);
         ChannelQuickList activity;
         activity.setUnreadFilters({false, false, false, true});
-        activity.initialize(account);
+        activity.setAccounts({{account.id(), &account}});
         activity.resize(300, 200);
         activity.show();
         QTRY_COMPARE(activity.topLevelItemCount(), int(initial.size()));

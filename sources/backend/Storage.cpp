@@ -484,20 +484,6 @@ BackendChannel* Storage::applyConvertedGroupChannel(const QJsonObject& json)
     return channel;
 }
 
-BackendChannel* Storage::addChannel (BackendTeam& team, const QJsonObject& json)
-{
-	uint32_t channelType = BackendChannel::getChannelType (json);
-
-	switch (channelType) {
-	case BackendChannel::directChannel:
-		return addDirectChannel (json);
-	case BackendChannel::groupChannel:
-		return addGroupChannel (json);
-	default:
-		return addTeamChannel (team, json);
-	}
-}
-
 BackendChannel* Storage::addTeamChannel (BackendTeam& team, const QJsonObject& json,
                                          bool membershipKnown)
 {
@@ -721,18 +707,6 @@ void Storage::eraseChannel (BackendChannel& channel)
 
 			teamChannels.erase (it);
 			return;
-		}
-	}
-}
-
-void Storage::printTeams ()
-{
-	qDebug() << teams.size() << " teams";
-	for (auto& teamIt: teams) {
-		auto& team = teamIt.second;
-		qDebug() << "Team " << team.id << " " << team.display_name << ":";
-		for (auto& channel: team.channels) {
-			qDebug() << "\tChannel: " << channel->id << channel.get();
 		}
 	}
 }

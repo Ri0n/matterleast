@@ -144,9 +144,6 @@ public:
 	//get own teams (/users/me/teams)
 	void retrieveOwnTeams (std::function<void(BackendTeam&)> callback);
 
-	//get all public teams on the server (/teams)
-	void retrieveAllPublicTeams ();
-
     // Retrieve public teams suitable for the sidebar's "Add team" action.
     void retrieveJoinableTeams(std::function<void(QJsonArray)> callback,
                                std::function<void()> failed = {});

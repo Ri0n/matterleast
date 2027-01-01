@@ -548,7 +548,6 @@ void WebSocketEventHandler::handleEvent (const UserLeaveTeamEvent& event)
 		team->members.remove (user->id);
 		emit (team->onUserRemoved (*user));
 	}
-	//printTeams ();
 }
 
 void WebSocketEventHandler::handleEvent (const UserRemovedFromChannelEvent& event)

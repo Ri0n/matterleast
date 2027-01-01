@@ -62,7 +62,9 @@ private slots:
         });
         QVERIFY(team);
         QVERIFY(!storage.addTeamChannel(*team, serverError));
-        QVERIFY(!storage.addChannel(*team, serverError));
+        QVERIFY(!storage.addTeamChannel(*team, QJsonObject{
+            {"id", "channel-1"}, {"type", "D"}, {"name", "user-1__user-2"}
+        }));
         QVERIFY(storage.channels.isEmpty());
         QVERIFY(team->channels.empty());
     }

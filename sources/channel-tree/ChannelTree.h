@@ -155,10 +155,6 @@ public:
     QString selectChannelForAccount(const QString& channelId, const QString& accountId);
     // Stored conversations can be opened without a corresponding sidebar row.
     void openStoredChannelForAccount(QString channelID, const QString& accountId);
-    // A realtime direct/group channel can reach Storage before the server-backed
-    // sidebar category is refreshed. Admit it into every loaded Direct Messages
-    // category without opening the conversation or issuing a category reload.
-    void admitStoredConversation(BackendChannel& channel);
 
     bool threadTreesEnabled() const { return threadMode_ != 0; }
     void setThreadFilter(int mode, bool unreadOnly);

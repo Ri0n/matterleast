@@ -15,7 +15,6 @@ endif()
 
 if(TARGET matterleast-widgets)
     target_sources(matterleast-widgets PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/AttentionList.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/ChannelItemDelegate.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/ChannelQuickList.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/ChannelTree.cpp"
@@ -26,7 +25,6 @@ if(TARGET matterleast-widgets)
         "${CMAKE_CURRENT_SOURCE_DIR}/ChannelTreeNavigation.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/ChannelTreeThreads.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/ChannelTreeReadState.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/ChannelTreeRealtime.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/ChannelTreeReconcile.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/ChannelTreeTheme.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/SidebarTreeView.cpp")

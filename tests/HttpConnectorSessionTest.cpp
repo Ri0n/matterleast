@@ -10,6 +10,7 @@
 #include "backend/LocalPostDeleteTracker.h"
 #include "backend/NetworkRequest.h"
 #include "backend/NetworkSessionContext.h"
+#include "backend/QByteArrayCreator.h"
 
 using namespace Mattermost;
 
@@ -241,9 +242,12 @@ private slots:
         const QString id = QStringLiteral("shared-post-id");
         NetworkRequest firstDelete(firstContext, QStringLiteral("posts/") + id);
         NetworkRequest secondDelete(secondContext, QStringLiteral("posts/") + id);
-        first.del(firstDelete);
-        second.del(secondDelete);
-        QTRY_COMPARE(server.received.size(), 2);
+        int completed = 0;
+        const auto deleted = [&](QByteArray) { ++completed; };
+        first.del(firstDelete, QByteArrayCreator(QByteArray()), HttpResponseCallback(deleted));
+        second.del(secondDelete, QByteArrayCreator(QByteArray()), HttpResponseCallback(deleted));
+        QTRY_COMPARE(completed, 2);
+        QCOMPARE(server.received.size(), 2);
 
         // Reset one transport before consuming its websocket delete event.
         first.reset();

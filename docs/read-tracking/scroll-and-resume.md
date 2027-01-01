@@ -4,10 +4,10 @@
 
 ## Components and ownership
 
-`FollowingModel` is the single semantic model behind both sidebar projections.
-`ChannelQuickList` renders the Following view and `AttentionList` renders the
-subset that currently requires attention. The views own only presentation state
-such as selection retention and sorting.
+`FollowingModel` owns the shared read state. Desktop `ChannelQuickList`
+renders Activity and keeps the selected row stable while its unread state
+changes. The terminal reads the current Attention subset from
+`SidebarQueueSources::attentionRows()` without retaining consumed rows.
 
 Read progress belongs to the timeline and shared model:
 
@@ -18,15 +18,15 @@ Read progress belongs to the timeline and shared model:
 - `ConversationsManager` owns channel unread/mention state.
 - `ThreadFollowService` owns the server operation that acknowledges a collapsed
   reply thread (CRT) as read.
-- `ChannelQuickList` and `AttentionList` navigate to model state; they must not
-  mutate read state merely because an item was clicked.
+- `ChannelQuickList` navigates to the model's target. Clicking a row alone
+  leaves read state unchanged.
 
 The relevant implementation files are:
 
 - `sources/chat-area/ChatLogWidget.cpp`
 - `sources/backend/FollowingModel.{h,cpp}`
 - `sources/channel-tree/ChannelQuickList.cpp`
-- `sources/channel-tree/AttentionList.cpp`
+- `sources/channel-tree/SidebarQueueSources.cpp`
 - `sources/chat-area/ThreadPostSource.{h,cpp}`
 - `sources/backend/ConversationsManager.{h,cpp}`
 - `sources/backend/ThreadFollowService.{h,cpp}`
