@@ -26,6 +26,7 @@
 
 #include <functional>
 #include <memory>
+#include <variant>
 
 #include <QHash>
 #include <QNetworkReply>
@@ -77,7 +78,8 @@ public:
 	void post (QNetworkRequest &request, const QByteArrayCreator &data, HttpResponseCallback responseHandler);
 	using UploadProgressHandler = std::function<void(qint64, qint64)>;
 
-	void post(QNetworkRequest& request, QSharedPointer<QHttpMultiPart> data,
+	using UploadBody = std::variant<std::monostate, QSharedPointer<QHttpMultiPart>, QSharedPointer<QIODevice>>;
+	void post(QNetworkRequest& request, UploadBody data,
 	          HttpResponseCallback responseHandler,
 	          UploadProgressHandler uploadProgressHandler = {});
     void patch(QNetworkRequest& request, const QJsonObject& data, HttpResponseCallback handler);
@@ -106,7 +108,7 @@ private:
 		QByteArray data;
 		bool jsonData = false;
 		HttpResponseCallback responseHandler;
-		QSharedPointer<QHttpMultiPart> multipartData;
+		UploadBody uploadBody;
 		UploadProgressHandler uploadProgressHandler;
 	};
 
@@ -128,7 +130,7 @@ private:
 	QQueue<PendingRequest> lowPriorityRequests;
 	QHash<QNetworkReply*, QPointer<QNetworkReply>> activeReplies;
 	QHash<QNetworkReply*, PendingRequest> activeGetRequests;
-	QHash<QNetworkReply*, QSharedPointer<QHttpMultiPart>> activeMultipartRequests;
+	QHash<QNetworkReply*, UploadBody> activeUploads;
 	QSet<QNetworkReply*> replayedReplies;
 	int activeRequests = 0;
 	quint64 generation = 0;

@@ -21,6 +21,7 @@
 namespace Mattermost {
 namespace {
 constexpr qint64 ChunkSize = 8 * 1024 * 1024;
+constexpr qint64 MinimumFirstPart = 5 * 1024 * 1024;
 
 // Keep queued multipart requests cheap, even for many simultaneous videos.
 class FileSlice final : public QIODevice {
@@ -168,22 +169,33 @@ private:
         }
     }
 
+    qint64 chunkSize() const { return rawParts ? MinimumFirstPart : ChunkSize; }
+
     void append()
     {
         if (!checkSource()) return;
-        const qint64 count = qMin(ChunkSize, size - offset);
-        auto body = QSharedPointer<QHttpMultiPart>::create(QHttpMultiPart::FormDataType);
-        auto* slice = new FileSlice(path, offset, count, body.data());
+        const qint64 count = qMin(chunkSize(), size - offset);
+        auto request = makeRequest();
+        auto multipart = rawParts ? QSharedPointer<QHttpMultiPart>()
+                                  : QSharedPointer<QHttpMultiPart>::create(QHttpMultiPart::FormDataType);
+        auto* slice = new FileSlice(path, offset, count, multipart.data());
+        HTTPConnector::UploadBody body = multipart;
+        if (rawParts) {
+            // Even a 5 MiB first part exceeds a 5 MiB request cap with multipart framing.
+            body = QSharedPointer<QIODevice>(slice);
+            request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/octet-stream"));
+            request.setHeader(QNetworkRequest::ContentLengthHeader, count);
+        } else {
+            QHttpPart part;
+            part.setHeader(QNetworkRequest::ContentDispositionHeader, QStringLiteral("form-data; name=\"data\""));
+            part.setBodyDevice(slice);
+            multipart->append(part);
+            request.setFormDataBoundary(*multipart);
+        }
         if (!slice->isOpen()) {
             complete({});
             return;
         }
-        QHttpPart part;
-        part.setHeader(QNetworkRequest::ContentDispositionHeader, QStringLiteral("form-data; name=\"data\""));
-        part.setBodyDevice(slice);
-        body->append(part);
-        auto request = makeRequest();
-        request.setFormDataBoundary(*body);
         backend.httpTransport().post(request, body, response(Step::Append),
             [self = QPointer<ResumableUpload>(this), count, base = offset](qint64 sent, qint64 total) {
                 if (self && total > 0 && sent >= 0)
@@ -195,6 +207,16 @@ private:
     {
         if (!checkSource()) return;
         const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (status == 413) {
+            if (step == Step::Append && !rawParts) {
+                // Never guess how many bytes made it through the proxy.
+                rawParts = true;
+                synchronize();
+                return;
+            }
+            complete({}, QObject::tr("Attachment rejected: server or proxy upload size limit exceeded."));
+            return;
+        }
         if (step == Step::Create && (status == 404 || status == 405 || status == 501)) {
             // Older servers only support the original single-request endpoint.
             backend.uploadFile(*backend.getStorage().getChannelById(channel), path, finish, progress);
@@ -228,11 +250,11 @@ private:
 
         const auto id = data.value("id").toString();
         if (step == Step::Append) {
-            if (status == 204 && size - offset > ChunkSize) {
-                offset += ChunkSize;
+            if (status == 204 && size - offset > chunkSize()) {
+                offset += chunkSize();
                 failures = 0;
                 append();
-            } else if (status == 200 && size - offset <= ChunkSize && validId(id)) {
+            } else if (status == 200 && size - offset <= chunkSize() && validId(id)) {
                 complete(id);
             } else {
                 complete({});
@@ -270,6 +292,7 @@ private:
     QTimer retry;
     qint64 offset = 0;
     int failures = 0;
+    bool rawParts = false;
     bool recreated = false;
 };
 

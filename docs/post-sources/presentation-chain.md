@@ -496,7 +496,11 @@ attachment ID, and `PendingPostService` takes over that same ID when Send is
 pressed.
 
 For files larger than 5 MiB, the backend streams sequential 8 MiB parts via
-Mattermost attachment upload sessions. Smaller files and servers without
+Mattermost attachment upload sessions. The configured file limit applies
+before session creation. A proxy can separately reject an individual request.
+On the first HTTP 413 during append, read the server offset and switch this
+transfer to raw parts of at most 5 MiB (the minimum non-final first part,
+without multipart overhead). A second rejection is terminal. Smaller files and servers without
 the create endpoint use the existing single multipart upload. After a lost
 response the next operation reads the server offset. Slices refuse rewind
 so Qt cannot transparently replay an append after the peer closes the
