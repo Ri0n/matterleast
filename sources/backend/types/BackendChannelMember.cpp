@@ -25,21 +25,15 @@
 #include "BackendChannelMember.h"
 
 #include "backend/Storage.h"
-#include "log.h"
 
 namespace Mattermost {
 
 BackendChannelMember::BackendChannelMember (const Storage& storage, const QJsonObject& jsonObject)
-:last_viewed_at (jsonObject.value("last_viewed_at").toVariant().toULongLong())
-,msg_count (jsonObject.value("msg_count").toVariant().toULongLong())
-,mention_count (jsonObject.value("mention_count").toVariant().toULongLong())
-,userId (jsonObject.value("user_id").toString())
+:userId (jsonObject.value("user_id").toString())
 ,roles (jsonObject.value("roles").toString())
 ,user (storage.getUserById (userId))
 ,isAdmin (jsonObject.value("scheme_admin").toBool())
 {
 }
-
-BackendChannelMember::~BackendChannelMember () = default;
 
 } /* namespace Mattermost */

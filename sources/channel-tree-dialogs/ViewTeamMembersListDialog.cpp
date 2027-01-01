@@ -74,7 +74,7 @@ void ViewTeamMembersListDialog::refreshMembers()
 		}
 	}
 
-	create (dialogCfg, entrySet, {"Full Name", "Status"});
+	create(dialogCfg, entrySet);
     for (auto* item : dataToItemMap) item->setData(DirectoryRemoveRole, tr("Remove"));
 }
 

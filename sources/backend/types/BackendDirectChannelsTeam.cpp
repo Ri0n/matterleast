@@ -23,7 +23,6 @@
  */
 
 #include "BackendDirectChannelsTeam.h"
-#include <QSet>
 
 namespace Mattermost {
 
@@ -32,16 +31,5 @@ BackendDirectChannelsTeam::BackendDirectChannelsTeam ()
 }
 
 BackendDirectChannelsTeam::~BackendDirectChannelsTeam () = default;
-
-QSet<const BackendUser*> BackendDirectChannelsTeam::getAllMembers () const
-{
-	QSet<const BackendUser*> ret;
-
-	for (auto& member: members) {
-		ret.insert (member);
-	}
-
-	return ret;
-}
 
 } /* namespace Mattermost */

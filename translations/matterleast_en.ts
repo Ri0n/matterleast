@@ -9130,21 +9130,6 @@ Retry download</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="280"/>
-        <source>Full Name</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="280"/>
-        <source>Status</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="281"/>
-        <source>Channel membership</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="297"/>
         <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="300"/>
         <source>Already in channel</source>

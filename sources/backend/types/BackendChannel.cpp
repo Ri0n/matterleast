@@ -409,19 +409,6 @@ void BackendChannel::removePostReaction(QString postId, QString userId, QString 
 	emit onPostReactionUpdated(*existingPost);
 }
 
-QSet<const BackendUser*> BackendChannel::getAllMembers () const
-{
-	QSet<const BackendUser*> ret;
-
-	for (auto& member: members) {
-		if (member.user) {
-			ret.insert (member.user);
-		}
-	}
-
-	return ret;
-}
-
 void BackendChannel::addMember (const Storage& channelStorage, const QJsonObject& jsonObject)
 {
 	BackendChannelMember member (channelStorage, jsonObject);

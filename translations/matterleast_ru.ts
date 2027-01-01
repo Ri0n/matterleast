@@ -9438,21 +9438,6 @@ Retry download</source>
         <translation>Новый разговор</translation>
     </message>
     <message>
-        <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="280"/>
-        <source>Full Name</source>
-        <translation>Полное имя</translation>
-    </message>
-    <message>
-        <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="280"/>
-        <source>Status</source>
-        <translation>Статус</translation>
-    </message>
-    <message>
-        <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="281"/>
-        <source>Channel membership</source>
-        <translation>Участие в канале</translation>
-    </message>
-    <message>
         <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="297"/>
         <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="300"/>
         <source>Already in channel</source>

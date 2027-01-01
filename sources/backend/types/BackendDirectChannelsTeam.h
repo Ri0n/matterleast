@@ -26,7 +26,6 @@
 
 #include <vector>
 #include <memory>
-#include <QList>
 
 #include "BackendChannel.h"
 
@@ -37,13 +36,9 @@ class BackendDirectChannelsTeam: public QObject {
 public:
 	BackendDirectChannelsTeam ();
 	virtual ~BackendDirectChannelsTeam ();
-public:
-	QSet<const BackendUser*> getAllMembers () const;
 signals:
 	void onNewChannel (BackendChannel& channel);
 public:
-	QList<BackendUser*>		 							members;
-	std::list<BackendChannel>							allPublicChannels;
 	std::vector<std::unique_ptr<BackendChannel>>		channels;
 };
 

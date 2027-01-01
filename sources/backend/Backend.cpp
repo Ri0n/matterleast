@@ -1365,27 +1365,6 @@ void Backend::retrieveOwnChannelMemberships()
         }));
 }
 
-void Backend::retrieveTeamMembers (BackendTeam& team, int page)
-{
-	static constexpr int itemsPerPage = 60;
-	NetworkRequest request (_networkSession, "teams/" + team.id + "/members?page=" + QString::number(page) + "&per_page=" + QString::number (itemsPerPage));
-
-	//LOG_DEBUG ("retrieveTeamMembers " << team.display_name << " page " << page);
-
-	httpConnector.get(request, HttpResponseCallback ([this, &team, page] (const QJsonDocument& doc) {
-
-		auto root = doc.array();
-		for (const auto &itemRef: std::as_const(root)) {
-			team.addMember (storage, itemRef.toObject());
-		}
-
-		//there may be more pages
-		if (root.size() == itemsPerPage) {
-			retrieveTeamMembers (team, page + 1);
-		}
-	}));
-}
-
 void Backend::retrieveTeamMember (BackendTeam& team, const BackendUser& user)
 {
 	NetworkRequest request (_networkSession, "teams/" + team.id + "/members/" + user.id);
