@@ -80,7 +80,6 @@ public:
     QList<QVariantHash> pluginSettings(const QString& pluginId) const;
     bool setPluginSetting(const QString& pluginId,
                           const QString& key, const QVariant& value);
-    QStringList loadedPluginIds() const;
     QStringList pluginSearchPaths() const;
 
     /** Calls capability is absent when no enabled Calls provider is loaded. */
