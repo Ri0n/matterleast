@@ -167,14 +167,10 @@ private slots:
         QVERIFY(firstChannel);
         QVERIFY(secondChannel);
 
-        const QString firstLink =
-            ConversationActionsMenu::channelWebUrl(first, *firstChannel);
-        const QString secondLink =
-            ConversationActionsMenu::channelWebUrl(second, *secondChannel);
-        QVERIFY(firstLink.startsWith(QStringLiteral("https://first.example.test/")));
-        QVERIFY(secondLink.startsWith(QStringLiteral("https://second.example.test/")));
-        QCOMPARE(firstLink.mid(QStringLiteral("https://first.example.test").size()),
-                 secondLink.mid(QStringLiteral("https://second.example.test").size()));
+        QCOMPARE(ConversationReference::destinationWebUrl(first, *firstChannel, {}, {}),
+                 QStringLiteral("https://first.example.test/team/channels/general"));
+        QCOMPARE(ConversationReference::destinationWebUrl(second, *secondChannel, {}, {}),
+                 QStringLiteral("https://second.example.test/team/channels/general"));
     }
 
     void threadCopyLinkTargetsRootWithoutLoadingIt()
