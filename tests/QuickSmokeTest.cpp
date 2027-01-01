@@ -2683,6 +2683,7 @@ ListModel {
                     Mattermost::Backend session(nullptr, std::shared_ptr<Mattermost::Storage>(
                         &storage, [](Mattermost::Storage*) {}), {});
                     session.networkSession().setHost(QStringLiteral("https://outbox.invalid"));
+                    storage.attachSession(&session.networkSession());
                     auto& outbox = account->outbox();
                     outbox.setBackend(&session);
                     QTemporaryDir missing;
@@ -2697,8 +2698,7 @@ ListModel {
                         || !controller.performPostAction(id, context, "discard", {})
                         || outbox.pendingPost(id)
                         || controller.performPostAction(id, context, "discard", {})) {
-                        qWarning() << "Failed attachment smoke: offline discard failed" << id.isEmpty()
-                                   << details.value("discard").toBool() << bool(outbox.pendingPost(id));
+                        qWarning("Failed attachment smoke: offline discard failed");
                         app.exit(1);
                         return;
                     }
