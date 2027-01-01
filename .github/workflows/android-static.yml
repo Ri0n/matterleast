@@ -1,9 +1,15 @@
 name: Android static SDK
 on:
   workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/android-static.yml'
   pull_request:
     paths:
       - '.github/workflows/android-static.yml'
+      - '.github/workflows/android-launch.yml'
+      - '.github/scripts/smoke-android-launch.sh'
       - 'sources/mobile/CMakeLists.txt'
 permissions:
   contents: read
@@ -123,3 +129,10 @@ jobs:
           name: matterleast-static-arm64
           path: dist/matterleast-static-arm64.apk
           if-no-files-found: error
+
+  launch:
+    needs: sdk
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    uses: ./.github/workflows/android-launch.yml
+    with:
+      artifact: matterleast-static-arm64
