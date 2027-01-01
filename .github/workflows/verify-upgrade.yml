@@ -1,4 +1,4 @@
-name: Verify static Android launch and upgrade
+name: Static QtKeychain startup check
 on:
   push:
     branches: [ops/verify-static-860]
@@ -6,45 +6,111 @@ permissions:
   contents: read
   actions: read
 jobs:
-  verify:
+  sdk:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+          fetch-depth: 0
+      - uses: nttld/setup-ndk@v1
+        id: ndk
         with:
-          github-token: ${{ github.token }}
-          run-id: 53138564657
-          name: matterleast-static-arm64
-          path: candidate
+          ndk-version: r27c
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.12.1'
+          modules: qtshadertools qtwebsockets qtmultimedia
+          cache: true
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v3.7 -p 'matterleast-3.7-android-arm64.apk' -O previous.apk
-          sha256sum candidate/*.apk
-          for apk in previous.apk candidate/*.apk; do
-            "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/aapt" dump badging "$apk" | grep '^package:'
-          done
-      - run: python3 -m pip install Pillow==11.3.0
-      - name: Enable KVM
+          gh api repos/Ri0n/matterleast/actions/artifacts/18402545759/zip > kit.zip
+          echo '1aa90e745b449f30ef185f8612b3c10ffbcbb75567fadf139f4e77b3c7d35f2a  kit.zip' | sha256sum -c
+          mkdir "$RUNNER_TEMP/sdk"
+          unzip -p kit.zip android-static-sdk.tar.gz | tar -C "$RUNNER_TEMP/sdk" -xz
+          sudo apt-get update -qq
+          sudo apt-get install -y ninja-build extra-cmake-modules ccache
+      - name: Link the application and check the native boundary
+        env:
+          ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          disable-animations: true
-          script: |
-            adb install previous.apk
-            bash .github/scripts/smoke-android-launch.sh candidate/*.apk
+          set -euo pipefail
+          sdk="$RUNNER_TEMP/sdk"
+          export PATH="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+          ccache --set-config=max_size=1G
+          ccache --set-config=compiler_check=content
+          # QtQuick.Dialogs imports generic Controls. Limit its optional styles
+          # only in this build's scanner metadata, after archiving the shared kit.
+          sed -i '/^optional import QtQuick\.Controls\.Material auto$/d' "$sdk/qml/QtQuick/Controls/qmldir"
+          sed -i '\|qml/+Material/|d' "$sdk/qml/QtQuick/Dialogs/quickimpl/qmldir"
+          "$sdk/bin/qt-cmake" -S . -B static-build -G Ninja \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DQT_HOST_PATH="$QT_ROOT_DIR" -DANDROID_STL=c++_static -DANDROID_PLATFORM=android-28 \
+            -DOPENSSL_ROOT_DIR="$sdk" -DFFMPEG_DIR="$sdk" -DOPENSSL_USE_STATIC_LIBS=ON \
+            -DMATTERLEAST_ENABLE_UPDATE_CHECKS=OFF -DBUILD_TESTING=OFF \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS_RELEASE="-DNDEBUG -Os -ffunction-sections -fdata-sections"
+          cmake --build static-build --target matterleast-mobile --parallel 4
+          ccache --show-stats
+          app=$(find static-build -name 'libmatterleast-mobile*.so' -print -quit)
+          test -s "$app"
+          if grep -m1 -E '/qmltooling/|libQt6(Widgets|Test|QuickControls2(FluentWinUI3|Material|Imagine|Fusion|Universal))|libq(offscreen|minimal)_' static-build/app.map; then
+            echo "::error::Unexpected Qt code in the static application"
+            exit 1
+          fi
+          for plugin in QAndroidIntegrationPlugin QTlsBackendOpenSSL QSQLiteDriverPlugin QGifPlugin QFFmpegMediaPlugin QAndroidMediaPlugin QtQuickControls2BasicStylePlugin qca_android; do
+            grep -Fq "qt_static_plugin_${plugin}()" static-build/app.map
+          done
+          llvm-readelf -d "$app" | tee dynamic.txt
+          sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p' dynamic.txt > needed.txt
+          grep -Fx libc.so needed.txt
+          if grep -Ev '^lib(android|log|c|dl|m|z|EGL|GLESv[23]|aaudio|jnigraphics|mediandk|OpenSLES)\.so$' needed.txt; then
+            echo "::error::Unexpected dynamic dependency"
+            exit 1
+          fi
+          llvm-nm -D --defined-only "$app" > exports.txt
+          grep -w JNI_OnLoad exports.txt
+          grep -w main exports.txt
+          if grep -Ev ' (JNI_OnLoad|Java_[[:alnum:]_]+|main)$' exports.txt; then exit 1; fi
+          llvm-strip --strip-unneeded "$app" -o static-build/application.so
+          stat --format='%s bytes stripped' static-build/application.so
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: launch-screens
-          path: screen-*.png
+          name: android-static-link
+          path: |
+            static-build/app.map
+            static-build/application.so
+            needed.txt
+            exports.txt
+          retention-days: 7
+      - name: Package the single native library with the Qt Java bindings
+        env:
+          ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+          ndk="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
+          if [[ ! -e "$ndk" ]]; then ln -s "$ANDROID_NDK_ROOT" "$ndk"; fi
+          tools=$(find "$ANDROID_SDK_ROOT/build-tools" -name aapt | sort -V | tail -1)
+          python3 "$RUNNER_TEMP/sdk/package.py" "$RUNNER_TEMP/sdk" static-build android-build "$(basename "$(dirname "$tools")")" sources/mobile
+          # Hosted runners share Maven Central rate limits. Keep Central as fallback.
+          sed -i '/mavenCentral()/i\        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }' android-build/build.gradle
+          (cd android-build && bash gradlew assembleRelease)
+          apk=android-build/build/outputs/apk/release/android-build-release-unsigned.apk
+          test "$(unzip -Z1 "$apk" | grep -E '\.so$')" = lib/arm64-v8a/libmatterleast-mobile_arm64-v8a.so
+          python3 .github/scripts/report-android-apk.py "$apk" --release \
+            --readelf "$(command -v llvm-readelf)" --aapt "$tools"
+      - run: |
+          keytool -genkeypair -keystore test.jks -storepass android -keypass android -alias test -keyalg RSA -dname "CN=Test"
+          signer=$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner | sort -V | tail -1)
+          "$signer" sign --ks test.jks --ks-pass pass:android --out test.apk android-build/build/outputs/apk/release/android-build-release-unsigned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: matterleast-static-arm64
+          path: test.apk
+  launch:
+    needs: sdk
+    uses: ./.github/workflows/android-launch.yml
+    with:
+      artifact: matterleast-static-arm64

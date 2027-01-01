@@ -1,0 +1,17 @@
+--- a/qtkeychain/androidkeystore.cpp
++++ b/qtkeychain/androidkeystore.cpp
+@@ -20,10 +20,10 @@
+ 
+ using namespace android::security::keystore;
+ 
+-const int Cipher::DECRYPT_MODE =
+-        Cipher::getStaticField<jint>("javax/crypto/Cipher", "DECRYPT_MODE");
+-const int Cipher::ENCRYPT_MODE =
+-        Cipher::getStaticField<jint>("javax/crypto/Cipher", "ENCRYPT_MODE");
++// Android API 1 constants. Static initializers run before Qt's JNI_OnLoad.
++// https://developer.android.com/reference/javax/crypto/Cipher#DECRYPT_MODE
++const int Cipher::DECRYPT_MODE = 2;
++const int Cipher::ENCRYPT_MODE = 1;
+ 
+ namespace {
+ 
