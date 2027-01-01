@@ -685,7 +685,8 @@ private slots:
         auto* channel = storage.addGroupChannel(QJsonObject{{"id", "typing-channel"}, {"type", "G"}, {"name", "group"}});
         QVERIFY(channel);
         ChannelPostSource source(fixture.account.posts(), *channel);
-        ThreadPostSource thread(fixture.account.posts(), *channel, QStringLiteral("unrelated-thread"));
+        const QString root = QStringLiteral("thread-a");
+        ThreadPostSource thread(fixture.account.posts(), *channel, root);
         source.setTypingRequested(true);
         thread.setTypingRequested(true);
         QSignalSpy updates(&source, &AbstractPostSource::typingChanged);
@@ -715,6 +716,24 @@ private slots:
         QCOMPARE(updates.count(), before);
         QVERIFY(source.typingUsers().isEmpty());
         QVERIFY(thread.typingUsers().isEmpty());
+
+        // The same user may type in both contexts. Releasing one subscription
+        // must leave the other live and reject late events for the first.
+        fixture.backend.noteUserTyping(channel->id, {}, first);
+        fixture.backend.noteUserTyping(channel->id, root, first);
+        QCOMPARE(source.typingUsers(), QStringList{first});
+        QCOMPARE(thread.typingUsers(), QStringList{first});
+        source.setTypingRequested(false);
+        const int afterRelease = updates.count();
+        fixture.backend.noteUserTyping(channel->id, {}, first);
+        fixture.backend.noteUserPosted(channel->id, {}, first);
+        source.setTypingRequested(true);
+        QVERIFY(source.typingUsers().isEmpty());
+        QCOMPARE(updates.count(), afterRelease);
+        QCOMPARE(thread.typingUsers(), QStringList{first});
+        fixture.backend.noteUserPosted(channel->id, root, first);
+        QVERIFY(thread.typingUsers().isEmpty());
+        QCOMPARE(threadUpdates.count(), 2);
     }
 
     void nativeReadReceipts()

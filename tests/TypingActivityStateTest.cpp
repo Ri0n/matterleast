@@ -9,78 +9,64 @@ class TypingActivityStateTest : public QObject
     Q_OBJECT
 
 private slots:
-    void tracksUsersAndContextsIndependently()
+    void usersAreSortedAndExpireIndependently()
     {
         TypingActivityState state;
-        const QString channel = QStringLiteral("channel");
-        const QString thread = QStringLiteral("thread");
-        const QString alice = QStringLiteral("alice");
-        const QString bob = QStringLiteral("bob");
+        const QString a = QStringLiteral("user-a");
+        const QString b = QStringLiteral("user-b");
 
-        QVERIFY(state.observe(channel, QString(), alice, 100, 7000));
-        QVERIFY(!state.observe(channel, QString(), alice, 500, 7000));
-        QVERIFY(state.observe(channel, QString(), bob, 800, 7000));
-        QVERIFY(state.observe(channel, thread, alice, 1000, 7000));
-        QCOMPARE(state.users(channel, QString()), (QStringList {alice, bob}));
-        QCOMPARE(state.users(channel, thread), (QStringList {alice}));
+        QVERIFY(!state.observe({}, 0, 7000));
+        QVERIFY(state.observe(b, 100, 7000));
+        QVERIFY(!state.observe(b, 500, 7000));
+        QVERIFY(state.observe(a, 800, 7000));
+        QCOMPARE(state.users(), (QStringList {a, b}));
         QCOMPARE(state.nextExpiryMs(), qint64(7500));
-
-        QCOMPARE(state.expire(7100), QStringList {});
-        QCOMPARE(state.users(channel, QString()), (QStringList {alice, bob}));
-        QCOMPARE(state.expire(7500),
-                 (QStringList {TypingActivityState::contextKey(channel, QString())}));
-        QCOMPARE(state.users(channel, QString()), (QStringList {bob}));
-        QCOMPARE(state.users(channel, thread), (QStringList {alice}));
+        QVERIFY(!state.expire(7100));
+        QVERIFY(state.contains(b));
+        QVERIFY(state.expire(7500));
+        QVERIFY(!state.contains(b));
+        QCOMPARE(state.users(), QStringList {a});
         QCOMPARE(state.nextExpiryMs(), qint64(7800));
     }
 
-    void postingOnlyRemovesMatchingUserAndThread()
+    void postingOnlyRemovesMatchingUser()
     {
         TypingActivityState state;
-        QVERIFY(state.observe(QStringLiteral("c"), QString(),
-                              QStringLiteral("a"), 0, 7000));
-        QVERIFY(state.observe(QStringLiteral("c"), QStringLiteral("t"),
-                              QStringLiteral("a"), 0, 7000));
-        QVERIFY(state.observe(QStringLiteral("c"), QString(),
-                              QStringLiteral("b"), 0, 7000));
-
-        QVERIFY(!state.remove(QStringLiteral("c"), QString(),
-                              QStringLiteral("missing")));
-        QVERIFY(state.remove(QStringLiteral("c"), QString(),
-                             QStringLiteral("a")));
-        QCOMPARE(state.users(QStringLiteral("c"), QString()),
-                 (QStringList {QStringLiteral("b")}));
-        QCOMPARE(state.users(QStringLiteral("c"), QStringLiteral("t")),
-                 (QStringList {QStringLiteral("a")}));
+        const QString a = QStringLiteral("user-a");
+        const QString b = QStringLiteral("user-b");
+        QVERIFY(state.observe(a, 0, 7000));
+        QVERIFY(state.observe(b, 0, 7000));
+        QVERIFY(!state.remove(QStringLiteral("missing")));
+        QVERIFY(state.remove(a));
+        QVERIFY(!state.remove(a));
+        QCOMPARE(state.users(), QStringList {b});
     }
 
     void expiredEventDoesNotRemoveRefreshedUser()
     {
         TypingActivityState state;
-        QVERIFY(state.observe(QStringLiteral("c"), QString(),
-                              QStringLiteral("a"), 100, 7000));
-        QVERIFY(!state.observe(QStringLiteral("c"), QString(),
-                               QStringLiteral("a"), 6000, 7000));
-        QCOMPARE(state.expire(7100), QStringList {});
+        const QString user = QStringLiteral("user-a");
+        QVERIFY(state.observe(user, 100, 7000));
+        QVERIFY(!state.observe(user, 6000, 7000));
+        QVERIFY(!state.expire(7100));
         QCOMPARE(state.nextExpiryMs(), qint64(13000));
-        QCOMPARE(state.expire(13000),
-                 (QStringList {TypingActivityState::contextKey(
-                     QStringLiteral("c"), QString())}));
+        QVERIFY(state.expire(13000));
+        QVERIFY(!state.expire(13000));
+        QVERIFY(state.users().isEmpty());
     }
 
-    void inactiveContextIsRemovedCompletely()
+    void simultaneousExpiryAndClearReportOnlyChanges()
     {
         TypingActivityState state;
-        QVERIFY(state.observe(QStringLiteral("c"), QString(),
-                              QStringLiteral("a"), 100, 7000));
-        QVERIFY(state.observe(QStringLiteral("c"), QStringLiteral("t"),
-                              QStringLiteral("b"), 100, 7000));
-        QVERIFY(state.clearContext(QStringLiteral("c"), QString()));
-        QVERIFY(!state.clearContext(QStringLiteral("c"), QString()));
-        QCOMPARE(state.users(QStringLiteral("c"), QString()), QStringList {});
-        QCOMPARE(state.users(QStringLiteral("c"), QStringLiteral("t")),
-                 (QStringList {QStringLiteral("b")}));
-        QCOMPARE(state.clear().size(), 1);
+        QVERIFY(state.observe(QStringLiteral("user-a"), 100, 1));
+        QVERIFY(state.observe(QStringLiteral("user-b"), 100, 1000));
+        QCOMPARE(state.nextExpiryMs(), qint64(1100));
+        QVERIFY(state.expire(1100));
+        QVERIFY(!state.clear());
+        QVERIFY(state.observe(QStringLiteral("user-c"), 1200, 7000));
+        QVERIFY(state.clear());
+        QVERIFY(!state.clear());
+        QVERIFY(state.users().isEmpty());
         QCOMPARE(state.nextExpiryMs(), std::numeric_limits<qint64>::max());
     }
 };

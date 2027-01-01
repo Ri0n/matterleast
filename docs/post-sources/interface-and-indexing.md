@@ -145,6 +145,11 @@ seek.
 
 ## `IndexedPostSource`: shared logical identity space
 
+Each source binds to one channel and one thread root (empty for a channel).
+Filter typing events by root before updating the source's user expiry times.
+A late profile update can refresh an active typist without extending the deadline.
+Releasing a typing subscription clears only that source's state.
+
 Both current Mattermost sources maintain the same fundamental structures:
 
 ```cpp
