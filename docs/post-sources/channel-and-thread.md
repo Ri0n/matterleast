@@ -278,3 +278,8 @@ Automatic post links in inline channels resolve to the channel even if the reply
 resident. An explicit thread action retains its thread destination. When switching back to
 collapsed history, restoration checks the replacement source and viewport navigation generation
 before applying an asynchronous starter lookup.
+
+When merging a context page, the channel can append a chronological run
+after the first full scan reaches the tail. Existing rows and backwards
+keys fall back to the normal lookup. Each insertion still computes its
+own channel or thread predecessor and publishes the same availability events.
