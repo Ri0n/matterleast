@@ -1134,17 +1134,6 @@ void Backend::retrieveOwnTeams (std::function<void(BackendTeam&)> callback)
     }));
 }
 
-void Backend::retrieveAllPublicTeams ()
-{
-    NetworkRequest request (_networkSession, "teams");
-
-    LOG_DEBUG ("retrieveOwnTeams request");
-
-    httpConnector.get (request, HttpResponseCallback ([] (const QJsonDocument& doc) {
-        LOG_DEBUG ("retrieveAllPublicTeams reply: " << doc.array().size() << " teams");
-    }));
-}
-
 void Backend::retrieveTeam (QString teamID)
 {
 	NetworkRequest request (_networkSession, "teams/" + teamID);

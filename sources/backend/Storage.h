@@ -93,7 +93,6 @@ public:
     BackendChannel* addOwnChannel(const QJsonObject& json);
     // Move a converted GM to its destination team without replacing the QObject.
     BackendChannel* applyConvertedGroupChannel(const QJsonObject& json);
-	BackendChannel* addChannel (BackendTeam& team, const QJsonObject& json);
 	BackendChannel* addTeamChannel (BackendTeam& team, const QJsonObject& json,
                                     bool membershipKnown = true);
     // Neither a permalink nor a disk snapshot proves current membership.
@@ -112,7 +111,6 @@ public:
 
 	void eraseChannel (BackendChannel& channel);
 
-	void printTeams ();
 public:
     // Per-session transient bookkeeping, not logical Storage contents.
     // BackendChannel intentionally keeps a const Storage reference; consuming
