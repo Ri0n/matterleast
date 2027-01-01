@@ -29,6 +29,7 @@
 #include <variant>
 
 #include <QHash>
+#include <QList>
 #include <QNetworkReply>
 #include <QQueue>
 #include <QSet>
@@ -65,7 +66,6 @@ public:
     bool hasCompleteCachedResponse(const QUrl& url) const;
 	void reset ();
 	void restartTransport ();
-	static void restartAllTransports ();
     // A single server's WebSocket reconnect must not abort uploads, downloads
     // or active requests belonging to other authenticated accounts.
     static void restartSessionTransports(const NetworkSessionContext* session);
@@ -84,7 +84,6 @@ public:
 	          UploadProgressHandler uploadProgressHandler = {});
     void patch(QNetworkRequest& request, const QJsonObject& data, HttpResponseCallback handler);
 	void put (QNetworkRequest &request, const QByteArrayCreator &data, HttpResponseCallback responseHandler);
-	void del (QNetworkRequest &request);
     void del(QNetworkRequest& request,
              const QByteArrayCreator& data,
              HttpResponseCallback responseHandler);
@@ -120,6 +119,7 @@ private:
 		std::function<void(QVariant,QByteArray,const QNetworkReply&)> responseHandler,
 		quint64 requestGeneration);
 
+    static QList<QPointer<HTTPConnector>> sessionConnectors(const NetworkSessionContext* session);
 	static QSet<HTTPConnector*> connectors;
     NetworkSessionContext* sessionContext = nullptr; // externally owned
     LocalPostDeleteTracker* postDeleteTracker = nullptr; // Storage-owned
