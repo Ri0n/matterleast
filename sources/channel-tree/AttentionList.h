@@ -44,18 +44,6 @@ public:
     void refreshThreads();
     void releaseSelectionRetention();
 
-    Backend* backendAt(const QPoint& pos) const
-    {
-        const auto* item = itemAt(pos);
-        return item ? sources_.backend(item->data(SidebarItem::AccountIdRole).toString()) : nullptr;
-    }
-
-    QString channelIdAt(const QPoint& pos) const
-    {
-        SidebarTreeNode* item = itemAt(pos);
-        return item ? item->data(SidebarItem::ChannelIdRole).toString() : QString();
-    }
-
 signals:
     void channelSelected(const QString& channelId, Backend* source);
     /** Repeated selection should flash visible unread posts without scrolling. */

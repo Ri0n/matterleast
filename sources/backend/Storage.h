@@ -125,13 +125,8 @@ public:
 	QMap<QString, BackendChannel*> 					channels;
 	QMap<QString, BackendChannel*> 					directChannelsByUser;
 	std::map<QString, BackendUser>					users;
-	QJsonArray							knownUsers;
-	QSet<QString>							knownActiveUsers;
-	QSet<QString>							knownDeletedUsers;
 	BackendUser*							loginUser;
 	BackendUser*							matterpollUser;
-	uint32_t							totalUsersCount;
-	uint32_t							knownActiveUsersCount;
 private:
     friend class ActiveDirectory;
     QPointer<ActiveDirectory> directory_;

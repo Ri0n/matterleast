@@ -2753,59 +2753,6 @@ private slots:
         QCOMPARE(cachedChannel->postIdToPost.value(post->id), post);
     }
 
-    void userPageCompletionIsIndependentAcrossTwoServers()
-    {
-        FakeMattermostServer firstServer(QByteArrayLiteral("paged-one"));
-        FakeMattermostServer secondServer(QByteArrayLiteral("paged-two"));
-        firstServer.holdSecondUserPage = true;
-        secondServer.holdSecondUserPage = true;
-        QVERIFY(firstServer.listen(QHostAddress::LocalHost));
-        QVERIFY(secondServer.listen(QHostAddress::LocalHost));
-
-        Backend first;
-        Backend second;
-        bool firstReady = false;
-        bool secondReady = false;
-        first.login(credentials(firstServer, QStringLiteral("first-token")),
-                    [&](const QString& token) { firstReady = !token.isEmpty(); });
-        second.login(credentials(secondServer, QStringLiteral("second-token")),
-                     [&](const QString& token) { secondReady = !token.isEmpty(); });
-        QTRY_VERIFY(firstReady && secondReady);
-        first.getStorage().totalUsersCount = 200;
-        second.getStorage().totalUsersCount = 200;
-        QSignalSpy firstDone(&first, &Backend::onAllUsers);
-        QSignalSpy secondDone(&second, &Backend::onAllUsers);
-        QVERIFY(firstDone.isValid());
-        QVERIFY(secondDone.isValid());
-
-        first.retrieveAllUsers();
-        second.retrieveAllUsers();
-        // Wait for both first-page callbacks to execute before allowing
-        // either server's second page. The old static counter would report
-        // completion after the two first pages, regardless of account.
-        QTRY_VERIFY(first.getStorage().getUserById(
-            QStringLiteral("paged-one-page-zero")) != nullptr);
-        QTRY_VERIFY(second.getStorage().getUserById(
-            QStringLiteral("paged-two-page-zero")) != nullptr);
-        QTRY_COMPARE(firstServer.heldSecondPages.size(), 1);
-        QTRY_COMPARE(secondServer.heldSecondPages.size(), 1);
-        QCOMPARE(firstDone.count(), 0);
-        QCOMPARE(secondDone.count(), 0);
-
-        firstServer.releaseSecondUserPages();
-        secondServer.releaseSecondUserPages();
-        QTRY_COMPARE(firstDone.count(), 1);
-        QTRY_COMPARE(secondDone.count(), 1);
-        QVERIFY(first.getStorage().getUserById(
-            QStringLiteral("paged-one-page-one")) != nullptr);
-        QVERIFY(second.getStorage().getUserById(
-            QStringLiteral("paged-two-page-one")) != nullptr);
-        QVERIFY(!first.getStorage().getUserById(
-            QStringLiteral("paged-two-page-one")));
-        QVERIFY(!second.getStorage().getUserById(
-            QStringLiteral("paged-one-page-one")));
-    }
-
     void avatarsUseAccountDiskCacheWithoutCrossSessionReuse()
     {
         FakeMattermostServer server(QByteArrayLiteral("avatar-cache"));
@@ -2900,10 +2847,6 @@ private slots:
 
         QPointer<AvatarService> firstService(AvatarService::forAccount(*firstAccount));
         QPointer<AvatarService> secondService(AvatarService::forAccount(*secondAccount));
-        firstAccount->storage()->knownUsers.append(QStringLiteral("known-user"));
-        firstAccount->storage()->knownActiveUsers.insert(QStringLiteral("known-user"));
-        firstAccount->storage()->knownDeletedUsers.insert(QStringLiteral("deleted-user"));
-        firstAccount->storage()->knownActiveUsersCount = 1;
         QVERIFY(sessions.requestLogout(*first, true));
         QVERIFY(firstService); // Still alive until the presentation acknowledges.
         sessions.finishSessionRetirement(firstAccount, first);
@@ -2915,10 +2858,6 @@ private slots:
         QVERIFY(firstAccount->storage());
         QVERIFY(!firstAccount->storage()->loginUser);
         QVERIFY(firstAccount->storage()->users.empty());
-        QVERIFY(firstAccount->storage()->knownUsers.isEmpty());
-        QVERIFY(firstAccount->storage()->knownActiveUsers.isEmpty());
-        QVERIFY(firstAccount->storage()->knownDeletedUsers.isEmpty());
-        QCOMPARE(firstAccount->storage()->knownActiveUsersCount, uint32_t(0));
     }
 
     void twoUsersOnSameServerHaveSeparateBackendIdentities()

@@ -21,7 +21,6 @@
 #include <QTextFrame>
 #include <QXmlStreamReader>
 #include <QXmlStreamWriter>
-#include <QCoreApplication>
 #include <QEvent>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -42,7 +41,6 @@
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QResizeEvent>
-#include <QRunnable>
 #include <QScrollBar>
 #include <QSet>
 #include <QTextBlock>
@@ -54,7 +52,6 @@
 #include <QTextFragment>
 #include <QTextImageFormat>
 #include <QTextOption>
-#include <QThreadPool>
 #include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -62,6 +59,7 @@
 #include <QVector>
 
 #include "MessageFormatter.h"
+#include "PreviewImage_p.h"
 #include "backend/AttachmentService.h"
 #include "backend/ExternalImagePolicy.h"
 #include "graphics/ExternalImageDecode.h"
@@ -87,56 +85,8 @@
 namespace Mattermost {
 namespace {
 
-class InlineImageDecodeTask final : public QRunnable
+QSize inlineImageBounds(const QTextBrowser& browser)
 {
-public:
-    using Callback = std::function<void(QImage)>;
-
-    InlineImageDecodeTask(QByteArray data, Callback callback, bool external)
-        : data(std::move(data))
-        , callback(std::move(callback))
-        , external(external)
-    {
-        setAutoDelete(true);
-    }
-
-    void run() override
-    {
-        QImage image = external ? ExternalImageDecode::raster(data, 4096) : QImage::fromData(data);
-        QObject* dispatcher = QCoreApplication::instance();
-        if (!dispatcher) {
-            return;
-        }
-
-        QMetaObject::invokeMethod(
-            dispatcher,
-            [callback = std::move(callback), image = std::move(image)]() mutable {
-                if (callback) {
-                    callback(std::move(image));
-                }
-            },
-            Qt::QueuedConnection);
-    }
-
-private:
-    QByteArray data;
-    Callback callback;
-    bool external;
-};
-
-void decodeInlineImageAsync(const QByteArray& data,
-                            InlineImageDecodeTask::Callback callback, bool external = false)
-{
-    QThreadPool::globalInstance()->start(
-        new InlineImageDecodeTask(data, std::move(callback), external));
-}
-
-QImage fittedInlineImage(QImage image, const QTextBrowser& browser)
-{
-    if (image.isNull()) {
-        return image;
-    }
-
     int maxWidth = std::max(
         1,
         MLOptions::instance()
@@ -155,13 +105,7 @@ QImage fittedInlineImage(QImage image, const QTextBrowser& browser)
         maxWidth = std::min(maxWidth, viewportWidth);
     }
 
-    if (image.width() > maxWidth || image.height() > maxHeight) {
-        image = image.scaled(
-            QSize(maxWidth, maxHeight),
-            Qt::KeepAspectRatio,
-            Qt::SmoothTransformation);
-    }
-    return image;
+    return QSize(maxWidth, maxHeight);
 }
 
 class AnimatedEmojiFrame final : public QWidget
@@ -287,8 +231,6 @@ public:
             }
         }
     }
-
-    bool empty() const { return entries_.empty(); }
 
     QSizeF intrinsicSize(QTextDocument*, int, const QTextFormat& format) override
     {
@@ -555,15 +497,6 @@ public:
         QTextCursor cursor(target);
         cursor.movePosition(QTextCursor::Start);
         cursor.insertFragment(fragment);
-        finishContent(jumboEmoji);
-    }
-
-    void setContentMarkdown(const QString& markdown, bool jumboEmoji = false)
-    {
-        QTextDocument* target = document();
-        target->setDefaultFont(font());
-        MessageFormatter::buildMarkdownDocument(
-            *target, markdown, _emojiRegistry, palette().color(QPalette::Text));
         finishContent(jumboEmoji);
     }
 #endif
@@ -1923,9 +1856,9 @@ void MessageContentWidget::requestInlineImage(QTextBrowser* browser,
             return;
         }
 
-        decodeInlineImageAsync(
-            payload,
-            [self, target, resourceUrl, fileId, thumbnailFallback](QImage image) mutable {
+        PreviewImage::decodeAsync(
+            [payload] { return QImage::fromData(payload); }, inlineImageBounds(*target),
+            [self, target, resourceUrl, fileId, thumbnailFallback](QImage image, QSize) {
                 if (!self || !target) {
                     return;
                 }
@@ -1948,7 +1881,8 @@ void MessageContentWidget::requestInlineImage(QTextBrowser* browser,
 
 void MessageContentWidget::publishInlineImage(QTextBrowser* browser, const QUrl& source, QImage image)
 {
-    image = fittedInlineImage(std::move(image), *browser);
+    // The viewport or configured limit may have shrunk while decoding.
+    image = PreviewImage::inlineRaster(std::move(image), inlineImageBounds(*browser));
     if (auto* quote = qobject_cast<QuotedPostPreview*>(browser->parentWidget())) {
         QTextDocument* document = browser->document();
         document->addResource(QTextDocument::ImageResource, source, image);
@@ -1969,15 +1903,16 @@ void MessageContentWidget::requestExternalImage(QTextBrowser* browser, const QUr
         if (!self || !target || !self->_externalImageService) return;
         self->_externalImageService->retrieveExternalImage(source, [self, target, source](const QByteArray& bytes) {
             if (!self || !target) return;
-            decodeInlineImageAsync(bytes, [self, target, source](QImage image) {
-                if (!self || !target) return;
-                if (image.isNull()) {
-                    replaceExternalImageWithLink(target, source);
-                    self->scheduleDimensionsChanged();
-                    return;
-                }
-                self->publishInlineImage(target, source, std::move(image));
-            }, true);
+            PreviewImage::decodeAsync([bytes] { return ExternalImageDecode::raster(bytes, 4096); },
+                inlineImageBounds(*target), [self, target, source](QImage image, QSize) {
+                    if (!self || !target) return;
+                    if (image.isNull()) {
+                        replaceExternalImageWithLink(target, source);
+                        self->scheduleDimensionsChanged();
+                        return;
+                    }
+                    self->publishInlineImage(target, source, std::move(image));
+                });
         });
     });
 }

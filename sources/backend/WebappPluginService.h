@@ -14,13 +14,8 @@
 
 #pragma once
 
-#include <functional>
-
-#include <QByteArray>
-#include <QJsonObject>
 #include <QObject>
 #include <QString>
-#include <QUrl>
 #include <QVector>
 
 #include "HTTPConnector.h"
@@ -34,9 +29,7 @@ struct WebappPluginManifest {
     QString id;
     QString name;
     QString description;
-    QString version;
     QString bundlePath;
-    QJsonObject raw;
 };
 
 /**
@@ -50,26 +43,16 @@ class WebappPluginService final : public QObject
 {
     Q_OBJECT
 public:
-    using LoadCallback = std::function<void(bool)>;
-    using BundleCallback = std::function<void(bool, QByteArray)>;
-
     static WebappPluginService& instance(Backend& backend);
 
     const QVector<WebappPluginManifest>& plugins() const { return plugins_; }
-    const WebappPluginManifest* plugin(const QString& pluginId) const;
-    bool hasPlugin(const QString& pluginId) const;
 
     /** Load manifests once, coalescing concurrent callers. */
-    void ensureLoaded(LoadCallback callback = {});
+    void ensureLoaded();
     /** Force a fresh manifest snapshot, coalescing with an in-flight load. */
-    void refresh(LoadCallback callback = {});
+    void refresh();
     /** Cancel requests and forget all state from the current login session. */
     void clear();
-
-    /** Absolute URL of the advertised webapp bundle, or an empty URL. */
-    QUrl bundleUrl(const QString& pluginId) const;
-    /** Fetch an advertised bundle without executing it. */
-    void fetchBundle(const QString& pluginId, BundleCallback callback);
 
 signals:
     void pluginsChanged();
@@ -77,14 +60,9 @@ signals:
 private:
     explicit WebappPluginService(Backend& backend);
 
-    void startLoad();
-    void finishLoad(bool success);
-    void fetchLoadedBundle(const QString& pluginId, BundleCallback callback);
-
     Backend& _backend;
     HTTPConnector httpConnector_;
     QVector<WebappPluginManifest> plugins_;
-    QVector<LoadCallback> loadWaiters_;
     bool loaded_ = false;
     bool loading_ = false;
 };

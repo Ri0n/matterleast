@@ -85,7 +85,6 @@
 #include "graphics/BubbleSurface.h"
 #include "options/AppearanceScheme.h"
 #include "ui/ApplicationAppearance.h"
-#include "MessageFormatter.h"
 #include "PostPermalinkService.h"
 #include "PostForwardPolicy.h"
 #include "PostTimestampPresentation.h"
@@ -113,7 +112,6 @@
 #include "backend/types/BackendPost.h"
 #include "backend/types/BackendTeam.h"
 #include "chat-area/ChatArea.h"
-#include "chat-area/ChatLogWidget.h"
 #include "chat-area/PostListWidget.h"
 #include "chat-area/QuotedPostPreview.h"
 #include "chat-area/QuotedReplyController.h"
@@ -1087,11 +1085,6 @@ void PostWidget::paintEvent(QPaintEvent* event)
     // Separators are not part of the selected message chrome.
     selectedArea.setTop(presentationHeaderHeight());
     painter.fillRect(selectedArea, selected);
-}
-
-ChatLogWidget* PostWidget::chatLog() const
-{
-    return qobject_cast<ChatLogWidget*>(parentWidget() ? parentWidget()->parentWidget() : nullptr);
 }
 
 PostListWidget* PostWidget::postListWidget() const
@@ -3906,11 +3899,6 @@ void PostWidget::markAsDeleted()
 QString PostWidget::getSelectedText()
 {
 	return messageContent->selectedText();
-}
-
-QString PostWidget::formatMessageText(const QString& str) const
-{
-	return MessageFormatter::formatMessageText(str, &emojiRegistry());
 }
 
 QString PostWidget::getMessageTimeString(uint64_t timestamp) const

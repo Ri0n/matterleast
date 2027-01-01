@@ -48,13 +48,5 @@ void resolveChannelDisplayNames(QTextDocument& document, Backend& backend,
                                 const QString& teamName, QObject* owner,
                                 std::function<void()> changed = {});
 
-QString linkifyHtmlTextSegment(
-    const QString& text,
-    const QHash<QString, QString>& groupMentionIds = {});
-
-QString linkifyHtml(
-    const QString& html,
-    const QHash<QString, QString>& groupMentionIds = {});
-
 } // namespace UserMentionLinkifier
 } // namespace Mattermost

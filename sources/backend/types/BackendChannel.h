@@ -51,9 +51,6 @@ struct ChannelNewPostsChunk {
  * Missing posts can happen if a webSocket disconnect occurs and new posts arrive before reconnect
  */
 struct ChannelNewPosts {
-
-	void addChunk (ChannelNewPostsChunk&& chunk);
-
 	std::vector<ChannelNewPostsChunk>		postsToAdd;
 };
 
@@ -98,12 +95,7 @@ public:
 	/** Re-announce an insertion hidden by a selective quiet-ingest signal blocker. */
 	void notifyPostBodyAvailable(const QString& postId);
 
-	void prependPosts (const QJsonArray& orderArray, const QJsonObject& postsObject);
-	void addPosts (const QJsonArray& orderArray, const QJsonObject& postsObject);
-	// Merge an arbitrary server context window by identity/timestamp. Unlike
-	// addPosts(), this does not assume that the response is the newest channel
-	// edge and therefore does not infer deletions from gaps. It is used by
-	// pinned/Attention navigation around a specific post.
+	// Merge any server window by identity and timestamp without inferring deletions from gaps.
 	// Historical hydration may suppress new-row announcements, but must
 	// still notify existing observers about edits and newly available bodies.
 	void mergePostContext (const QJsonArray& orderArray, const QJsonObject& postsObject,

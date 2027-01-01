@@ -34,26 +34,7 @@
 #include <QPalette>
 #include <QPixmap>
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
-#include <QStyleHints>
-#endif
-
 namespace Mattermost {
-
-bool IconUtils::isDarkColorScheme()
-{
-#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
-    const auto scheme = QGuiApplication::styleHints()->colorScheme();
-    if (scheme == Qt::ColorScheme::Dark) {
-        return true;
-    }
-    if (scheme == Qt::ColorScheme::Light) {
-        return false;
-    }
-#endif
-
-    return QGuiApplication::palette().color(QPalette::Window).lightness() < 128;
-}
 
 QIcon IconUtils::mutedIcon(const QStyle& style)
 {

@@ -1113,125 +1113,6 @@ void Backend::deleteUserPreferences(const BackendUserPreferences& preferences, P
         emit onFlaggedPostChanged(preferences.name, false);
 }
 
-void Backend::retrieveMultipleUsersStatus (const QVector<QString> & userIDs, std::function<void()> callback)
-{
-	if (userIDs.isEmpty()) {
-		return; //nothing to do
-	}
-
-	QJsonArray userIDsJson;
-
-	for (auto& id: userIDs) {
-		userIDsJson.push_back (id);
-	}
-
-	NetworkRequest request (_networkSession, "users/status/ids");
-
-	httpConnector.post (request, userIDsJson, HttpResponseCallback ([this, callback] (const QJsonDocument& doc) {
-
-		LOG_DEBUG ("retrieveMultipleUsersStatus reply");
-
-		for (const auto& element: doc.array()) {
-
-			const QJsonObject& jsonObject = element.toObject();
-
-			QString userId = jsonObject.value("user_id").toString();;
-
-			BackendUser* user = storage.getUserById (userId);
-
-			if (!user) {
-				LOG_DEBUG ("retrieveMultipleUsersStatus: used with id '" << userId << "not found");
-				continue;
-			}
-
-			user->status = jsonObject.value("status").toString();
-			user->lastActivity = jsonObject.value("last_activity_at").toVariant().toULongLong();
-			++user->statusRevision;
-		}
-
-#if 0
-		QString jsonString = doc.toJson(QJsonDocument::Indented);
-		qDebug() << "get user status reply: " << jsonString;
-#endif
-		callback ();
-	}));
-}
-
-void Backend::retrieveTotalUsersCount (std::function<void(uint32_t)> callback)
-{
-	NetworkRequest request (_networkSession, "users/stats");
-
-	httpConnector.get (request, HttpResponseCallback ([this, callback] (const QJsonDocument& doc) {
-
-		LOG_DEBUG ("getTotalUsersCount reply");
-
-		storage.totalUsersCount = doc.object().value("total_users_count").toInt();
-		callback (storage.totalUsersCount);
-	}));
-}
-
-void Backend::retrieveKnownUsers (std::function<void()> callback){
- 	NetworkRequest requestKnown (_networkSession, "users/known");
- 	httpConnector.get (requestKnown, HttpResponseCallback ([this, callback] (const QJsonDocument& doc) {
-		storage.knownUsers = doc.array();
-		callback();
-	}));
-}
-
-void Backend::retrieveAllUsers ()
-{
-	constexpr uint32_t usersPerPage = 200;
-
-	const uint32_t totalPages = storage.totalUsersCount / usersPerPage + 1;
-    // A request's completion count must never be shared with another Backend
-    // (or an overlapping retrieval on the same Backend).
-    const auto obtainedPages = QSharedPointer<uint32_t>::create(0u);
-
-	for (uint32_t page = 0; page < totalPages; ++page) {
-		NetworkRequest request (_networkSession, "users?per_page=" + QString::number(usersPerPage) + "&active=true&page=" + QString::number(page));
-
-		httpConnector.get (request, HttpResponseCallback ([this, page, totalPages, obtainedPages] (const QJsonDocument& doc) {
-
-			LOG_DEBUG ("retrieveAllUsers reply");
-
-
-			QVector<QString> userIds;
-			userIds.reserve (usersPerPage);
-
-			for (const auto &itemRef: doc.array()) {
-				BackendUser *user = storage.addUser (itemRef.toObject());
-				userIds.push_back (user->id);
-			}
-
-			// retrieveMultipleUsersStatus (userIds, [] {
-			// });
-
-			LOG_DEBUG ("Page " << page << " (" << *obtainedPages << " of " << totalPages
-			           << "): users count: " << doc.array().size()
-			           << " (total: " << storage.users.size() << ")");
-
-			++*obtainedPages;
-			if (*obtainedPages == totalPages) {
-				emit onAllUsers ();
-				LOG_DEBUG ("Get Users: Done ");
-				auto it = storage.users.begin(), end = storage.users.end();
-				//intersect active and known user sets, just to show correct total number,
-				//save deleted known users, to load their info and avatars later
-				for (; it != end; ++it){
-					if (storage.knownUsers.contains(it->first))
-						storage.knownActiveUsers.insert(it->first);
-					else
-						storage.knownDeletedUsers.insert(it->first);
-				}
-				storage.knownActiveUsersCount = storage.knownActiveUsers.size();
-				storage.knownUsers = QJsonArray();
-
-			}
-		}));
-
-	}
-}
-
 /**
  * Get a list of teams that a user is on.
  */
@@ -1697,22 +1578,6 @@ void Backend::retrieveDirectChannel (QString channelID)
     }));
 }
 
-void Backend::retrieveChannelPosts (BackendChannel& channel, int page, int perPage)
-{
-    NetworkRequest request (_networkSession, "channels/" + channel.id + "/posts?page=" + QString::number(page) + "&per_page=" + QString::number(perPage));
-    //LOG_DEBUG ("retrieveChannelPosts request for " << channel.display_name << " (" << channel.id << ")");
-
-    httpConnector.get (request, HttpResponseCallback ([this, &channel](const QJsonDocument& doc) {
-
-		//LOG_DEBUG ("retrieveChannelPosts reply for " << channel.display_name << " (" << channel.id << ")");
-
-
-		QJsonObject root = doc.object();
-		channel.addPosts (root.value("order").toArray(), root.value("posts").toObject());
-		retrieveChannelPinnedPosts (channel);
-    }));
-}
-
 void Backend::retrieveChannelPinnedPosts(BackendChannel& channel, std::function<void(bool)> completed)
 {
     if (_sessionEndingNotified || _networkSession.retired()) {
@@ -1736,25 +1601,6 @@ void Backend::retrieveChannelPinnedPosts(BackendChannel& channel, std::function<
                                        root.value(QStringLiteral("posts")).toObject());
             if (completed) completed(success);
         }));
-}
-
-void Backend::retrieveChannelOlderPosts (BackendChannel& channel, int perPage)
-{
-	if (channel.posts.empty()) {
-		LOG_DEBUG ("retrieveChannelOlderPosts skipped for empty channel " << channel.display_name << " (" << channel.id << ")");
-		return;
-	}
-
-    NetworkRequest request (_networkSession, "channels/" + channel.id + "/posts?page=" + QString::number(0) + "&per_page=" + QString::number(perPage) + "&before=" + channel.posts.front()->id);
-
-    httpConnector.get (request, HttpResponseCallback ([&channel](const QJsonDocument& doc) {
-
-		LOG_DEBUG ("retrieveChannelOlderPosts reply for " << channel.display_name << " (" << channel.id << ") - since " << channel.posts.front()->id);
-
-
-		QJsonObject root = doc.object();
-		channel.prependPosts (root.value("order").toArray(), root.value("posts").toObject());
-    }));
 }
 
 void Backend::retrieveChannelUnreadPost(

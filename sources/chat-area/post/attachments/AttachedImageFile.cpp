@@ -18,6 +18,7 @@
  */
 
 #include "AttachedImageFile.h"
+#include "chat-area/post/PreviewImage_p.h"
 #include "ui_AttachedImageFile.h"
 
 #include <algorithm>
@@ -63,45 +64,9 @@
 
 namespace {
 
-QSize fitImage(QSize size, QSize bounds)
-{
-    if (size.width() <= bounds.width() && size.height() <= bounds.height())
-        return size;
-    return size.scaled(bounds, Qt::KeepAspectRatio).expandedTo(QSize(1, 1));
-}
-
-QImage inlineRaster(QImage image, QSize bounds)
-{
-    if (image.isNull() || bounds.isEmpty())
-        return image;
-    const auto target = fitImage(image.size(), bounds);
-    if (target != image.size()) {
-        auto scaled = image.scaled(target, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-        if (!scaled.isNull())
-            return scaled;
-    }
-    return image;
-}
-
-template<typename Load, typename Callback>
-void decodeAsync(Load load, QSize bounds, Callback callback)
-{
-    QThreadPool::globalInstance()->start(QRunnable::create(
-        [load = std::move(load), bounds, callback = std::move(callback)]() mutable {
-            auto image = load();
-            const auto intrinsic = image.size();
-            image = inlineRaster(std::move(image), bounds);
-            if (auto* app = QCoreApplication::instance())
-                QMetaObject::invokeMethod(app,
-                    [callback = std::move(callback), image = std::move(image), intrinsic]() mutable {
-                        callback(std::move(image), intrinsic);
-                    }, Qt::QueuedConnection);
-        }));
-}
-
 void decodeImageAsync(const QByteArray& data, std::function<void(QImage)> callback)
 {
-    decodeAsync([data] { return QImage::fromData(data); }, {},
+    Mattermost::PreviewImage::decodeAsync([data] { return QImage::fromData(data); }, {},
         [callback = std::move(callback)](QImage image, QSize) {
             if (callback) callback(std::move(image));
         });
@@ -195,7 +160,7 @@ AttachedImageFile::AttachedImageFile(AttachmentService& attachments,
                         return;
                     }
 
-                    decodeAsync(
+                    Mattermost::PreviewImage::decodeAsync(
                         [thumbnailContents] { return QImage::fromData(thumbnailContents); },
                         self->rasterBounds(),
                         [self](QImage image, QSize intrinsic) {
@@ -228,7 +193,7 @@ AttachedImageFile::AttachedImageFile(AttachmentService& attachments,
         // Keep disk I/O and image decoding off the GUI thread; ask the decoder
         // for a bounded inline raster rather than allocating the full image.
         showPreviewFallback(false);
-        decodeAsync([localPath] {
+        Mattermost::PreviewImage::decodeAsync([localPath] {
             QImageReader reader(localPath);
             reader.setDecideFormatFromContent(true);
             if (reader.format().toLower().startsWith("svg"))
@@ -236,7 +201,7 @@ AttachedImageFile::AttachedImageFile(AttachmentService& attachments,
             reader.setAutoTransform(true);
             const QSize size = reader.size();
             if (!size.isEmpty() && (size.width() > 1920 || size.height() > 1920))
-                reader.setScaledSize(fitImage(size, QSize(1920, 1920)));
+                reader.setScaledSize(PreviewImage::fitImage(size, QSize(1920, 1920)));
             return reader.read();
         }, rasterBounds(), [self](QImage image, QSize intrinsic) {
             if (self && !image.isNull())
@@ -269,7 +234,7 @@ AttachedImageFile::AttachedImageFile(AttachmentService& attachments,
                         return;
                     }
 
-                    decodeAsync(
+                    Mattermost::PreviewImage::decodeAsync(
                         [previewContents] { return QImage::fromData(previewContents); },
                         self->rasterBounds(),
                         [self, requestThumbnailFallback](QImage image, QSize intrinsic) {
@@ -457,7 +422,7 @@ int AttachedImageFile::previewWidthHint(int width) const
         const int maxWidth = std::max(120, previewFitSize(QWIDGETSIZE_MAX).width());
         return std::min({std::max(1, width), maxWidth, 360});
     }
-    return fitImage(intrinsicSize, previewFitSize(width)).width();
+    return PreviewImage::fitImage(intrinsicSize, previewFitSize(width)).width();
 }
 
 void AttachedImageFile::updatePreviewPixmap(bool notify)
@@ -470,7 +435,7 @@ void AttachedImageFile::updatePreviewPixmap(bool notify)
         return;
     }
 
-    const auto size = fitImage(intrinsicSize, previewFitSize(availableWidth));
+    const auto size = PreviewImage::fitImage(intrinsicSize, previewFitSize(availableWidth));
     ui->imagePreview->setPixmap(displayPixmap(sourcePixmap, size, devicePixelRatioF()));
     ui->imagePreview->setFixedSize(size);
     ui->imagePreview->show();

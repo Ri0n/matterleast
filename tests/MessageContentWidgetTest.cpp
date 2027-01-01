@@ -5,6 +5,7 @@
 #include <QAbstractButton>
 #include <QApplication>
 #include <QAction>
+#include <QBuffer>
 #include <QClipboard>
 #include <QEnterEvent>
 #include <QMenu>
@@ -394,6 +395,43 @@ private slots:
         QVERIFY(widget.inlineAttachmentFileIds().contains(fileId));
         showAndSettle(widget);
         QTRY_COMPARE(requests, 1);
+#else
+        QSKIP("Requires Qt Markdown");
+#endif
+    }
+
+    void largeInlineImageFitsWithoutRefetching()
+    {
+#if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
+        QImage image(1920, 1080, QImage::Format_RGB32);
+        image.fill(Qt::blue);
+        QBuffer png;
+        QVERIFY(png.open(QIODevice::WriteOnly));
+        QVERIFY(image.save(&png, "PNG"));
+
+        int requests = 0;
+        MessageContentWidget widget;
+        widget.setInlineAttachmentContext({QStringLiteral("large-image")},
+            [&](const QString&, bool thumbnail, MessageContentWidget::InlineImageDataCallback done) {
+                ++requests;
+                QVERIFY(!thumbnail);
+                done(png.data());
+            });
+        widget.setMessage(QStringLiteral("![Image](/api/v4/files/large-image)"));
+        showAndSettle(widget, QSize(420, 350));
+        auto* browser = widget.findChild<QTextBrowser*>();
+        QVERIFY(browser);
+        const QUrl url(firstImageFormat(*browser).name());
+        QVERIFY(!url.isEmpty());
+        const auto preview = [&] {
+            return browser->document()->resource(QTextDocument::ImageResource, url).value<QImage>();
+        };
+        QTRY_VERIFY(!preview().isNull());
+        QVERIFY(preview().width() <= browser->viewport()->width());
+        QCOMPARE(preview().pixelColor(0, 0), QColor(Qt::blue));
+        widget.resize(600, 380);
+        QCoreApplication::processEvents();
+        QCOMPARE(requests, 1);
 #else
         QSKIP("Requires Qt Markdown");
 #endif
