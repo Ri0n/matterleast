@@ -25,6 +25,9 @@
 
 
 #include <QAction>
+#include <QApplication>
+#include <QIconEngine>
+#include <QStyleOption>
 #include <QColor>
 #include <QCommonStyle>
 #include <QGuiApplication>
@@ -83,22 +86,75 @@ QPixmap IconUtils::tintedSymbolicPixmap(const QString& path, const QColor& color
     return pixmap;
 }
 
-QIcon IconUtils::tintedSymbolicIcon(const QString& path, const QColor& color)
+namespace {
+
+// A retained channel page owns many menu actions. Keep only the palette
+// snapshot on each action and share the bounded SVG mask cache.
+class SymbolicIconEngine final : public QIconEngine
 {
-    if (path.isEmpty() || !color.isValid()) {
-        return {};
+public:
+    SymbolicIconEngine(const QString& path, const QColor& normal, const QColor& highlight)
+        : path_(path), normal_(normal), highlight_(highlight) {}
+
+    QIconEngine* clone() const override
+    {
+        return new SymbolicIconEngine(path_, normal_, highlight_);
     }
 
-    // QIcon(":/icons/name") depends on the optional Qt SVG imageformat
-    // plugin even when the SVG is embedded in qrc. Render through QtSvg
-    // directly so icon-only controls never disappear on minimal systems.
-    QIcon result;
-    for (int size : {16, 20, 22, 24, 32, 48, 64, 96}) {
-        const auto pixmap = tintedSymbolicPixmap(path, color, QSize(size, size), 1.0);
-        if (!pixmap.isNull())
-            result.addPixmap(pixmap);
+    QSize actualSize(const QSize& size, QIcon::Mode, QIcon::State) override
+    {
+        const int side = qMin(size.width(), size.height());
+        return QSize(side, side);
     }
-    return result;
+
+    QPixmap pixmap(const QSize& size, QIcon::Mode mode, QIcon::State state) override
+    {
+        const bool highlighted = highlight_.isValid()
+            && (mode == QIcon::Active || mode == QIcon::Selected);
+        auto glyph = IconUtils::tintedSymbolicPixmap(path_, highlighted ? highlight_ : normal_,
+                                                     actualSize(size, mode, state), 1.0);
+        if (!highlighted && mode != QIcon::Normal && !glyph.isNull()) {
+            QStyleOption option;
+            option.palette = QGuiApplication::palette();
+            return QApplication::style()->generatedIconPixmap(mode, glyph, &option);
+        }
+        return glyph;
+    }
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    QPixmap scaledPixmap(const QSize& size, QIcon::Mode mode, QIcon::State state, qreal scale) override
+    {
+        auto glyph = pixmap(size * scale, mode, state);
+        glyph.setDevicePixelRatio(scale);
+        return glyph;
+    }
+#endif
+
+    void paint(QPainter* painter, const QRect& rect, QIcon::Mode mode, QIcon::State state) override
+    {
+        const auto pixels = rect.size() * painter->device()->devicePixelRatioF();
+        painter->drawPixmap(rect, pixmap(pixels, mode, state));
+    }
+
+private:
+    QString path_;
+    QColor normal_;
+    QColor highlight_;
+};
+
+QIcon makeSymbolicIcon(const QString& path, const QColor& normal, const QColor& highlight = {})
+{
+    // Validate through QtSvg so callers can still fall back for non-SVG paths.
+    if (!normal.isValid() || SvgRasterCache::instance().raster(path, QSize(16, 16), 1.0).isNull())
+        return {};
+    return QIcon(new SymbolicIconEngine(path, normal, highlight));
+}
+
+} // namespace
+
+QIcon IconUtils::tintedSymbolicIcon(const QString& path, const QColor& color)
+{
+    return makeSymbolicIcon(path, color);
 }
 
 QIcon IconUtils::symbolicIcon(const QString& path)
@@ -111,14 +167,9 @@ QIcon IconUtils::symbolicIcon(const QString& path)
 QIcon IconUtils::menuIcon(const QString& path)
 {
     const auto palette = QGuiApplication::palette();
-    QIcon icon = symbolicIcon(path);
-    // Desktop styles request Active or Selected for the highlighted action.
-    for (const QSize& size : icon.availableSizes()) {
-        const auto glyph = tintedSymbolicPixmap(path, palette.color(QPalette::HighlightedText), size, 1.0);
-        icon.addPixmap(glyph, QIcon::Active);
-        icon.addPixmap(glyph, QIcon::Selected);
-    }
-    return icon;
+    const auto icon = makeSymbolicIcon(path, palette.color(QPalette::WindowText),
+                                       palette.color(QPalette::HighlightedText));
+    return icon.isNull() ? QIcon(path) : icon;
 }
 
 void IconUtils::setMenuActionIcon(QAction& action, const QString& path)

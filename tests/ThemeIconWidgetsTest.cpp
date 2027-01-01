@@ -100,6 +100,25 @@ class ThemeIconWidgetsTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void symbolicIconsRenderOnDemand()
+    {
+        const auto path = QStringLiteral(":/icons/edit");
+        const auto icon = IconUtils::tintedSymbolicIcon(path, Qt::red);
+        QVERIFY(!icon.isNull());
+        QVERIFY(icon.availableSizes().isEmpty());
+        QVERIFY(IconUtils::menuIcon(path).availableSizes(QIcon::Selected).isEmpty());
+        QCOMPARE(icon.actualSize(QSize(120, 113)), QSize(113, 113));
+
+        QImage image(74, 74, QImage::Format_ARGB32_Premultiplied);
+        image.setDevicePixelRatio(2);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        icon.paint(&painter, QRect(0, 0, 37, 37));
+        painter.end();
+        QCOMPARE(image, IconUtils::tintedSymbolicPixmap(path, Qt::red, QSize(37, 37), 2.0).toImage());
+        QVERIFY(IconUtils::tintedSymbolicIcon(QString(), Qt::red).isNull());
+    }
+
     void highlightedMenuIconsFollowPalette()
     {
         const auto saved = qApp->palette();
