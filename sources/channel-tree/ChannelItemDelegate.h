@@ -2,6 +2,8 @@
 #include <functional>
 #include <memory>
 
+#include <QCache>
+#include <QPixmap>
 #include <QHash>
 #include <QPersistentModelIndex>
 #include <QStyledItemDelegate>
@@ -65,6 +67,8 @@ protected:
                          const QModelIndex& index) const override;
 
 private:
+    // Separate from QPixmapCache so scrolling cannot evict avatar images.
+    mutable QCache<QString, QPixmap> previewLines_{2 * 1024 * 1024};
     bool showAliases_ = false;
     void updateDragGeometry(const QModelIndex& index, const DragGeometry& geometry);
     void resetEmojiHover();
