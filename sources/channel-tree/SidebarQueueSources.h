@@ -29,7 +29,6 @@ public:
     struct Projection {
         QVector<Row> rows;
         uint32_t count = 0;
-        bool attentionMode = false;
         uint32_t attentionCount = 0;
         bool moreDirect = false;
     };
@@ -43,9 +42,7 @@ public:
 
     static QString key(const QString& accountId, const QString& destination);
     static QString entryKey(const FollowingModel::Entry& entry);
-    Projection projectAttention(const QString& retainedAccountId,
-                                const FollowingModel::Entry* retainedEntry,
-                                bool includeRows = true) const;
+    QVector<Row> attentionRows() const;
     Projection projectUnread(const UnreadViewFilters& filters, const QString& retainedAccountId,
                               const FollowingModel::Entry* retainedEntry,
                               bool includeRows = true, int extraDirect = 0) const;

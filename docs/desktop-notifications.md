@@ -163,8 +163,9 @@ notification trigger and not a second unread counter.
 
 A **single bottom-right badge** is shown, by priority:
 
-1. **Red numeric badge** — `AttentionList` has one or more items requiring
-   personal attention. The existing count and its `99+` cap remain intact.
+1. **Red numeric badge** — `AccountTrayBadgeMonitor` counts entries requiring
+   attention across all monitored accounts, including those outside the
+   current Activity view. The displayed count is capped at `99+`.
 2. **Blue dot** — there is no personal attention, but at least one tracked,
    non-muted public/private channel has unread messages, according to
    `ConversationsManager::isChannelUnread()`. DMs/GMs, untracked and muted

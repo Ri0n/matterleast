@@ -16,7 +16,6 @@
 #include "AccountTestSession.h"
 #include "SidebarThreadFixture.h"
 #include "backend/FollowingModel.h"
-#include "channel-tree/AttentionList.h"
 #include "channel-tree/ChannelQuickList.h"
 #include "channel-tree/ChannelTree.h"
 #include "channel-tree/ChannelItemDelegate.h"
@@ -200,7 +199,6 @@ private slots:
     {
         ChannelTree channels;
         ChannelQuickList unread;
-        AttentionList attention;
         const auto check = [](SidebarTreeView* view) {
             // Exercise mouse routing without opening a modal context menu.
             view->setContextMenuPolicy(Qt::NoContextMenu);
@@ -255,7 +253,6 @@ private slots:
         };
         check(&channels);
         check(&unread);
-        check(&attention);
     }
 
     void threadTitleTracksLateProfile()

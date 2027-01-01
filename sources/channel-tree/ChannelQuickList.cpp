@@ -113,11 +113,6 @@ void ChannelQuickList::setPageHost(ChannelPageHost& host)
     pageHost_ = &host;
 }
 
-void ChannelQuickList::initialize(Account& account, Mode)
-{
-    setAccounts({{account.id(), &account}});
-}
-
 void ChannelQuickList::setAccounts(const SidebarQueueSources::Accounts& accounts)
 {
     if (sources_.accounts() != accounts) {
