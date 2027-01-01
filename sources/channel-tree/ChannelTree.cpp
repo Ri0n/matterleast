@@ -470,15 +470,6 @@ bool ChannelTree::setSelectedTeamForAccount(const QString& accountId, const QStr
     return true;
 }
 
-void ChannelTree::attachTeamToAccountRoot(SidebarTreeNode* team)
-{
-    if (!team || team->data(ItemKindRole).toInt() != TeamItemKind)
-        return;
-    attachSidebarTeamToAccountRoot(*sidebarModel(), *team);
-    setNodeHidden(team, !teamRootVisible(team->data(ItemAccountIdRole).toString(),
-        team->data(ItemTeamIdRole).toString()));
-}
-
 bool ChannelTree::registerAccount(Account& account)
 {
     if (_accountManager)
@@ -878,20 +869,6 @@ void ChannelTree::onSidebarCategoriesChanged(const QString& accountId, const QSt
         }
         reconcileTeamSidebar(context.accountId, *context.model, *team, *state);
         emit teamSidebarPopulated(teamId);
-    }
-}
-
-void ChannelTree::populateSidebars(Backend& backend)
-{
-    const QString accountId = accountIdForBackend(&backend);
-    if (accountId.isEmpty())
-        return;
-
-    // Multiple servers can legitimately use the same remote team ID.
-    const auto keys = sidebarModel()->teamRows().keys();
-    for (const auto& key : keys) {
-        if (key.first == accountId)
-            _sources.refreshTeam(accountId, key.second);
     }
 }
 

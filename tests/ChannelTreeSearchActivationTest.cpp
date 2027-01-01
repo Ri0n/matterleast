@@ -255,10 +255,6 @@ private slots:
         QVERIFY(tree.setVisibleAccountRoots({account.id()}));
         QVERIFY(tree.registerAccount(account));
         tree.addTeam(backend, *team);
-        // In the real window this is part of startup: it subscribes to
-        // ConversationsManager::categoriesChanged. Without it the test's local
-        // category updates never reach the tree.
-        tree.populateSidebars(backend);
         sidebar.applyLocalTeamState(team->id, state);
 
         const auto rowFor = [&tree](const QString& id) -> SidebarTreeNode* {

@@ -223,7 +223,6 @@ private slots:
         layout->addWidget(tree);
         QVERIFY(tree->setVisibleAccountRoots({account.id()}));
         QVERIFY(tree->registerAccount(account));
-        tree->populateSidebars(backend);
 
         auto addRoot = [&](const QString& id, const QString& display) {
             BackendTeam* team = backend.getStorage().addTeam(QJsonObject {
