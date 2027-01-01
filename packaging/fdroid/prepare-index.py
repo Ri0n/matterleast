@@ -78,9 +78,13 @@ def prepare(apk, repo_url, output):
         release = next(iter(packages[APP_ID]["versions"].values()))
         file = release["file"]
         manifest = release["manifest"]
+        # Both the original and the replacement can be live during the 3.7 rollout.
+        codes = {major * 1000000 + minor * 1000}
+        if version == "3.7":
+            codes.add(3007001)
         if (file["name"] != "/" + apk.name or file["sha256"] != sha256(apk)
                 or file["size"] != apk.stat().st_size or manifest["versionName"] != version
-                or manifest["versionCode"] != major * 1000000 + minor * 1000):
+                or manifest["versionCode"] not in codes):
             raise ValueError("Indexed APK does not match the versioned GitHub release")
         (repo / apk.name).unlink()
         if list(repo.rglob("*.apk")):

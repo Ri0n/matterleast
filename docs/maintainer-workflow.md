@@ -204,7 +204,9 @@ after verifying the uploaded assets. Publication can also be retried with
 successful run summary contains the repository URL, fingerprint and QR-code
 page. F-Droid publication is independent of stable update-pointer promotion
 and release-branch cleanup. Nightly builds are excluded because their Android
-versionCode is shared within a release series. Official Android APKs disable
+versionCode is shared within a release series. The Android-only 3.7 bookmark
+hotfix uses 3007001 so the existing 3007000 installation can update. The public
+version and asset name remain unchanged. Official Android APKs disable
 the optional self-installer at compile time. GitHub update pointers remain
 available to older or explicitly enabled clients, and desktop self-update
 is unchanged.

@@ -3368,6 +3368,24 @@ ListModel {
                 app.exit(1);
                 return;
             }
+            // The offline fixture has no bookmarks. Exercise the real row in both layouts.
+            auto* bookmarkBar = findVisual(chatItem, QStringLiteral("channelBookmarkBar"));
+            if (!bookmarkBar || bookmarkBar->isVisible() || !waitFor([&] { return timelineViewport->height() > 44; })) {
+                qWarning("Bookmark smoke: expected a hidden channel bar");
+                app.exit(1);
+                return;
+            }
+            const auto heightWithoutBookmarks = timelineViewport->height();
+            bookmarkBar->setVisible(true);
+            const bool oneRow = waitFor([&] {
+                return bookmarkBar->height() == 44 && qAbs(timelineViewport->height() + 44 - heightWithoutBookmarks) <= 1;
+            });
+            bookmarkBar->setVisible(false);
+            if (!oneRow || !waitFor([&] { return qAbs(timelineViewport->height() - heightWithoutBookmarks) <= 1; })) {
+                qWarning("Bookmark smoke: bar must consume exactly one row of chat history");
+                app.exit(1);
+                return;
+            }
             composer->forceActiveFocus();
             if (formattingToolbar->isVisible()
                 || !formattingToolbar->setProperty("keyboardVisible", true)
