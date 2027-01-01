@@ -19,6 +19,9 @@ class TestSource final : public MediaNavigationSource
 {
 public:
     void start() override { publish(); }
+    void setFilter(MediaFilter value) override { filter = value; ++filterChanges; }
+    MediaFilter filter;
+    int filterChanges = 0;
     bool saveAs(QWidget*) override { ++saves; return true; }
     void complete()
     {
@@ -65,16 +68,26 @@ class FilePreviewTest : public QObject
 private slots:
     void openingImageGrowsWithoutChangingAspectRatio()
     {
-        struct Restore {
-            ~Restore() { MediaViewer::setSizePersistence({}, {}); }
-        } restore;
-        const QSize base(240, 180);
-        MediaViewer::setSizePersistence([base] { return base; }, {});
-        QImage small(80, 50, QImage::Format_RGB32);
-        MediaViewer smallViewer(small);
-        QCOMPARE(smallViewer.size(), base);
-        QImage large(1600, 1200, QImage::Format_RGB32);
-        MediaViewer largeViewer(large);
+        MediaViewer viewer({}, QString());
+        const QSize base(720, 400);
+        viewer.resize(base);
+        auto* small = new TestSource;
+        small->varyingSizes = true;
+        small->index = 0;
+        viewer.setNavigationSource(small);
+        QCOMPARE(viewer.size(), base);
+        auto* remote = viewer.findChild<QToolButton*>("mediaFilter1_1");
+        QVERIFY(remote && remote->isChecked());
+        remote->click();
+        QCOMPARE(small->filter.availability, int(MediaFilter::Complete));
+
+        auto* large = new TestSource;
+        large->varyingSizes = true;
+        large->index = 2;
+        viewer.setNavigationSource(large);
+        QCOMPARE(large->filterChanges, 1);
+        QCOMPARE(large->filter.availability, int(MediaFilter::Remote | MediaFilter::Complete));
+        QCOMPARE(large->filter.types, int(MediaFilter::Images | MediaFilter::Videos));
         const QScreen* screen = QGuiApplication::screenAt(QCursor::pos());
         if (!screen)
             screen = QGuiApplication::primaryScreen();
@@ -82,11 +95,11 @@ private slots:
         const QSize work = screen->availableGeometry().size();
         const QSize cap(int(work.width() * 0.75), int(work.height() * 0.75));
         if (cap.width() > base.width() && cap.height() > base.height()) {
-            QVERIFY(largeViewer.width() > base.width());
-            QVERIFY(largeViewer.height() > base.height());
-            QVERIFY(largeViewer.width() <= cap.width());
-            QVERIFY(largeViewer.height() <= cap.height());
-            QVERIFY(qAbs(qreal(largeViewer.width()) / largeViewer.height()
+            QVERIFY(viewer.width() > base.width());
+            QVERIFY(viewer.height() > base.height());
+            QVERIFY(viewer.width() <= cap.width());
+            QVERIFY(viewer.height() <= cap.height());
+            QVERIFY(qAbs(qreal(viewer.width()) / viewer.height()
                          - qreal(base.width()) / base.height()) < 0.02);
         }
     }

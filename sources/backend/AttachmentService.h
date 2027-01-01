@@ -29,7 +29,6 @@ class AttachmentService : public QObject
     Q_OBJECT
 public:
     using Callback = std::function<void(const QByteArray&)>;
-    using DownloadCallback = std::function<void(const QByteArray&, const QString&)>;
 
     explicit AttachmentService(QObject* parent = nullptr);
     ~AttachmentService() override;
@@ -44,7 +43,6 @@ public:
     // Full original in the account's HTTP cache; previews/thumbnails do not qualify.
     QUrl originalFileUrl(const QString& fileId) const;
     bool hasCachedOriginal(const QString& fileId) const;
-    void downloadFile(const QString& fileId, DownloadCallback callback);
     using ProgressCallback = std::function<void(qint64, qint64)>;
     using CompletionCallback = std::function<void(const QString&)>;
     // Streams successful responses to an atomic destination file. The reply
@@ -96,7 +94,6 @@ private:
     void cancelExternalImages();
     void refreshExternalImagePolicy();
     void retrieve(const QString& requestPath, Callback callback);
-    void retrieveChecked(const QString& requestPath, DownloadCallback callback);
 
     QPointer<Backend> backend;
     QMetaObject::Connection sessionEndingConnection;

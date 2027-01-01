@@ -296,15 +296,6 @@ void AttachmentService::retrieveFile(const QString& fileId, Callback callback)
     retrieve(QStringLiteral("files/") + fileId, std::move(callback));
 }
 
-void AttachmentService::downloadFile(const QString& fileId, DownloadCallback callback)
-{
-    if (fileId.isEmpty() || isLocalOnlyFileId(fileId)) {
-        if (callback) callback({}, tr("Missing file ID"));
-        return;
-    }
-    retrieveChecked(QStringLiteral("files/") + fileId, std::move(callback));
-}
-
 void AttachmentService::retrievePreview(const QString& fileId, Callback callback)
 {
     if (fileId.isEmpty() || isLocalOnlyFileId(fileId)) {
@@ -455,43 +446,6 @@ void AttachmentService::retrieve(const QString& requestPath, Callback callback)
             }
         }));
 }
-
-void AttachmentService::retrieveChecked(const QString& requestPath, DownloadCallback callback)
-{
-    if (!backend) {
-        if (callback) callback({}, tr("Account is offline"));
-        return;
-    }
-    NetworkRequest request(backend->networkSession(), requestPath, false);
-    request.setPriority(QNetworkRequest::LowPriority);
-    request.setAttribute(QNetworkRequest::CacheLoadControlAttribute,
-                         QNetworkRequest::AlwaysNetwork);
-    const QPointer<AttachmentService> guard(this);
-    const auto generation = sessionGeneration;
-    backend->httpTransport().get(request, HttpResponseCallback(
-        [guard, generation, callback = std::move(callback), requestPath](QVariant, QByteArray data,
-                                                       const QNetworkReply& reply) {
-            if (!guard || guard->sessionGeneration != generation) return;
-            const int httpStatus = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            if (reply.error() != QNetworkReply::NoError || httpStatus < 200 || httpStatus >= 300) {
-                QString message = reply.errorString();
-                const QJsonDocument json = QJsonDocument::fromJson(data);
-                if (json.isObject()) {
-                    const QJsonObject error = json.object();
-                    const QString serverMessage = error.value(QStringLiteral("message")).toString();
-                    const QString errorId = error.value(QStringLiteral("id")).toString();
-                    if (!serverMessage.isEmpty()) message = serverMessage;
-                    if (!errorId.isEmpty()) message += QStringLiteral(" (%1)").arg(errorId);
-                }
-                qWarning().noquote() << "ATTACHMENT_DOWNLOAD_FAILED"
-                                     << requestPath << "HTTP" << httpStatus << message;
-                if (callback) callback({}, QStringLiteral("HTTP %1: %2").arg(httpStatus).arg(message));
-                return;
-            }
-            if (callback) callback(data, {});
-        }));
-}
-
 
 struct AttachmentService::ManagedTransfer {
     QSharedPointer<AttachmentDownloadIndex::Reservation> reservation;

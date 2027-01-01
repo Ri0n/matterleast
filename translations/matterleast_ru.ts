@@ -4403,11 +4403,6 @@
 <context>
     <name>Mattermost::AttachmentService</name>
     <message>
-        <location filename="../sources/backend/AttachmentService.cpp" line="297"/>
-        <source>Missing file ID</source>
-        <translation>Отсутствует идентификатор файла</translation>
-    </message>
-    <message>
         <location filename="../sources/backend/AttachmentService.cpp" line="457"/>
         <location filename="../sources/backend/AttachmentService.cpp" line="578"/>
         <source>Account is offline</source>

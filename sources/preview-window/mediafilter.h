@@ -3,10 +3,10 @@
 
 // Shared gallery selection policy; no database, protocol or widget dependency.
 struct MediaFilter {
-    enum Type { Images = 1, Videos = 2, Files = 4 };
-    enum Availability { Remote = 1, Partial = 2, Complete = 4 };
-    int  types        = Images | Videos | Files;
-    int  availability = Remote | Partial | Complete;
+    enum Type { Images = 1, Videos = 2 };
+    enum Availability { Remote = 1, Complete = 4 };
+    int  types        = Images | Videos;
+    int  availability = Remote | Complete;
     bool operator==(const MediaFilter &other) const
     {
         return types == other.types && availability == other.availability;
