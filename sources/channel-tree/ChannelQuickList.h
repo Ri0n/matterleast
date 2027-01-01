@@ -42,6 +42,7 @@ public:
     void initialize(Account& account, Mode mode = Following);
     void setAccounts(const SidebarQueueSources::Accounts& accounts);
     void setPageHost(ChannelPageHost& host);
+    void setRowsActive(bool active);
     void refresh();
     void refreshThreads();
     void resetHistory();
@@ -73,6 +74,8 @@ private:
     bool moreDirect_ = false;
     bool pageQueued_ = false;
     bool historyExpanded_ = false;
+    bool rowsActive_ = true;
+    bool rowsDirty_ = false;
     bool refreshing_ = false;
     bool refreshDeferred_ = false;
     uint32_t lastUnreadCount_ = 0;

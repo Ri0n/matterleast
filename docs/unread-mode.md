@@ -18,6 +18,12 @@ mentions. Zero has no badge, and counts above 99 display as 99+.
 
 ## Activity tab (issue #277)
 
+While another desktop sidebar tab is selected, Activity projects counts
+only. The first activation after a change reconciles the latest rows before
+filtering. A clean tab switch reuses the model. Changing account scope
+discards stale rows even while inactive. The tab switch does not request
+extra history or refresh avatars for every intermediate update.
+
 The second left-sidebar tab is **Activity** (formerly **Unread**). It has
 five independent source filters above the desktop list.
 On desktop they are checkable icon-only toolbar buttons in one row, using the
