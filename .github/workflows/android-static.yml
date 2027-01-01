@@ -4,7 +4,8 @@ on:
   pull_request:
     paths:
       - '.github/workflows/android-static.yml'
-      - '.github/scripts/android-static-*'
+      - 'sources/mobile/CMakeLists.txt'
+      - 'sources/mobile/android.map'
 permissions:
   contents: read
 concurrency:
@@ -19,47 +20,9 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: nttld/setup-ndk@v1
-        id: ndk
-        with:
-          ndk-version: r27c
-      - uses: jurplel/install-qt-action@v4
-        with:
-          version: '6.12.0'
-          modules: qtshadertools qtwebsockets qtmultimedia
-          cache: true
-      - name: Restore unmodified target archives
-        uses: actions/cache/restore@v4
-        id: sdk-cache
-        with:
-          key: android-arm64-r27c-v1-${{ hashFiles('.github/scripts/android-static-sdk.sh') }}
-          path: ${{ runner.temp }}/sdk
-      - name: Prepare the Android build environment
-        env:
-          ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y ninja-build extra-cmake-modules ccache
-      - name: Build static Android ARM64 SDK
-        if: steps.sdk-cache.outputs.cache-hit != 'true'
-        env:
-          ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
-        run: bash .github/scripts/android-static-sdk.sh "$RUNNER_TEMP/sdk"
-      - uses: actions/cache/save@v4
-        if: steps.sdk-cache.outputs.cache-hit != 'true'
-        with:
-          key: ${{ steps.sdk-cache.outputs.cache-primary-key }}
-          path: ${{ runner.temp }}/sdk
-      - name: Generate JNI dispatch
-        env:
-          ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
-        run: |
-          export PATH="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
-          # The stock deployment-settings generator checks the platform plugin suffix.
-          macros="$RUNNER_TEMP/sdk/lib/cmake/Qt6Core/Qt6AndroidMacros.cmake"
-          sed -i '/set(glob_expression .*qtforandroid/s/\.so"/.a"/' "$macros"
-          python3 .github/scripts/android-static-jni.py "$RUNNER_TEMP/sdk"
-          tar -C "$RUNNER_TEMP/sdk" -czf android-static-sdk.tar.gz .
+      - uses: Ri0n/ci-toolkit/actions/setup-android-static@f0c95b7390d404ab06078dda43836432f51ce97c
+        id: kit
+      - run: tar -C "$RUNNER_TEMP/sdk" -czf android-static-sdk.tar.gz .
       - uses: actions/upload-artifact@v4
         with:
           name: android-static-sdk
@@ -69,11 +32,11 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.cache/ccache
-          key: static-objects-${{ steps.sdk-cache.outputs.cache-primary-key }}-${{ github.sha }}
-          restore-keys: static-objects-${{ steps.sdk-cache.outputs.cache-primary-key }}-
+          key: static-objects-${{ steps.kit.outputs.key }}-${{ github.sha }}
+          restore-keys: static-objects-${{ steps.kit.outputs.key }}-
       - name: Link the application and check the native boundary
         env:
-          ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
+          ANDROID_NDK_ROOT: ${{ steps.kit.outputs.ndk }}
         run: |
           set -euo pipefail
           sdk="$RUNNER_TEMP/sdk"
@@ -121,21 +84,31 @@ jobs:
           retention-days: 7
       - name: Package the single native library with the Qt Java bindings
         env:
-          ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
+          ANDROID_NDK_ROOT: ${{ steps.kit.outputs.ndk }}
         run: |
           set -euo pipefail
           export PATH="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
           ndk="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
           if [[ ! -e "$ndk" ]]; then ln -s "$ANDROID_NDK_ROOT" "$ndk"; fi
           tools=$(find "$ANDROID_SDK_ROOT/build-tools" -name aapt | sort -V | tail -1)
-          python3 .github/scripts/android-static-package.py "$RUNNER_TEMP/sdk" static-build android-build "$(basename "$(dirname "$tools")")"
+          python3 "$RUNNER_TEMP/sdk/package.py" "$RUNNER_TEMP/sdk" static-build android-build "$(basename "$(dirname "$tools")")" sources/mobile
           (cd android-build && bash gradlew assembleRelease)
           apk=android-build/build/outputs/apk/release/android-build-release-unsigned.apk
           test "$(unzip -Z1 "$apk" | grep -E '\.so$')" = lib/arm64-v8a/libmatterleast-mobile_arm64-v8a.so
           python3 .github/scripts/report-android-apk.py "$apk" --release \
             --readelf "$(command -v llvm-readelf)" --aapt "$tools"
+      - name: Sign test APK
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          ANDROID_SIGNING_KEYSTORE_BASE64: ${{ secrets.ANDROID_SIGNING_KEYSTORE_BASE64 }}
+          ANDROID_SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}
+          ANDROID_SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_STORE_PASSWORD }}
+          ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
+        run: |
+          bash .github/scripts/sign-android-apk.sh android-build/build/outputs/apk/release/android-build-release-unsigned.apk dist/matterleast-static-arm64.apk
       - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         with:
-          name: android-static-unsigned
-          path: android-build/build/outputs/apk/release/android-build-release-unsigned.apk
+          name: matterleast-static-arm64
+          path: dist/matterleast-static-arm64.apk
           if-no-files-found: error

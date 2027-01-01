@@ -104,7 +104,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends extra-cmake-modules ninja-build ccache libgl1 libegl1 libxkbcommon0 libfontconfig1 libdbus-1-3
       - uses: jurplel/install-qt-action@v4
         with:
-          version: '6.12.0'
+          version: '6.12.1'
           target: android
           arch: android_arm64_v8a
           modules: qtwebsockets qtmultimedia
@@ -114,9 +114,9 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: android-ccache-v2-${{ runner.os }}-${{ runner.arch }}-qt6.12.0-r27c-${{ env.ANDROID_BUILD_TYPE }}-${{ hashFiles('dependencies.lock.json') }}-${{ github.sha }}
+          key: android-ccache-v2-${{ runner.os }}-${{ runner.arch }}-qt6.12.1-r27c-${{ env.ANDROID_BUILD_TYPE }}-${{ hashFiles('dependencies.lock.json') }}-${{ github.sha }}
           restore-keys: |
-            android-ccache-v2-${{ runner.os }}-${{ runner.arch }}-qt6.12.0-r27c-${{ env.ANDROID_BUILD_TYPE }}-${{ hashFiles('dependencies.lock.json') }}-
+            android-ccache-v2-${{ runner.os }}-${{ runner.arch }}-qt6.12.1-r27c-${{ env.ANDROID_BUILD_TYPE }}-${{ hashFiles('dependencies.lock.json') }}-
       - name: Identify Java for Gradle cache
         id: gradle-cache-jdk
         shell: bash
@@ -135,9 +135,9 @@ jobs:
             !~/.gradle/caches/modules-2/**/gc.properties
             !~/.gradle/wrapper/dists/**/*.lck
             !~/.gradle/wrapper/dists/**/*.part
-          key: gradle-deps-v3-${{ runner.os }}-${{ runner.arch }}-jdk${{ steps.gradle-cache-jdk.outputs.version }}-qt6.12.0-${{ env.ANDROID_BUILD_TYPE }}-fcm${{ inputs.firebase_apk == true }}-${{ hashFiles('sources/mobile/android/**/build.gradle*', 'sources/mobile/android/**/settings.gradle*', 'sources/mobile/android/**/gradle-wrapper.properties', 'sources/mobile/android/**/gradle.properties', 'sources/mobile/android/**/libs.versions.toml', 'sources/mobile/CMakeLists.txt') }}
+          key: gradle-deps-v3-${{ runner.os }}-${{ runner.arch }}-jdk${{ steps.gradle-cache-jdk.outputs.version }}-qt6.12.1-${{ env.ANDROID_BUILD_TYPE }}-fcm${{ inputs.firebase_apk == true }}-${{ hashFiles('sources/mobile/android/**/build.gradle*', 'sources/mobile/android/**/settings.gradle*', 'sources/mobile/android/**/gradle-wrapper.properties', 'sources/mobile/android/**/gradle.properties', 'sources/mobile/android/**/libs.versions.toml', 'sources/mobile/CMakeLists.txt') }}
           restore-keys: |
-            gradle-deps-v3-${{ runner.os }}-${{ runner.arch }}-jdk${{ steps.gradle-cache-jdk.outputs.version }}-qt6.12.0-${{ env.ANDROID_BUILD_TYPE }}-fcm${{ inputs.firebase_apk == true }}-
+            gradle-deps-v3-${{ runner.os }}-${{ runner.arch }}-jdk${{ steps.gradle-cache-jdk.outputs.version }}-qt6.12.1-${{ env.ANDROID_BUILD_TYPE }}-fcm${{ inputs.firebase_apk == true }}-
       - name: Fetch locked Android TLS libraries
         run: |
           set -euo pipefail
@@ -344,15 +344,15 @@ jobs:
       - uses: Ri0n/ci-toolkit/actions/checkout-source@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
       - uses: jurplel/install-qt-action@v4
         with:
-          version: '6.12.0'
+          version: '6.12.1'
           modules: qtwebsockets qtmultimedia
           cache: true
       - uses: actions/cache@v4
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: quick-ccache-v1-${{ runner.os }}-${{ runner.arch }}-qt6.12.0-${{ hashFiles('dependencies.lock.json') }}-${{ github.sha }}
+          key: quick-ccache-v1-${{ runner.os }}-${{ runner.arch }}-qt6.12.1-${{ hashFiles('dependencies.lock.json') }}-${{ github.sha }}
           restore-keys: |
-            quick-ccache-v1-${{ runner.os }}-${{ runner.arch }}-qt6.12.0-${{ hashFiles('dependencies.lock.json') }}-
+            quick-ccache-v1-${{ runner.os }}-${{ runner.arch }}-qt6.12.1-${{ hashFiles('dependencies.lock.json') }}-
       - name: Build the actual Quick frontend for host smoke testing
         run: |
           sudo apt-get install -y --no-install-recommends extra-cmake-modules ninja-build libssl-dev ccache
