@@ -2682,6 +2682,7 @@ ListModel {
                     // Borrow the retained storage only for this offline outbox test.
                     Mattermost::Backend session(nullptr, std::shared_ptr<Mattermost::Storage>(
                         &storage, [](Mattermost::Storage*) {}), {});
+                    session.networkSession().setHost(QStringLiteral("https://outbox.invalid"));
                     auto& outbox = account->outbox();
                     outbox.setBackend(&session);
                     QTemporaryDir missing;
@@ -2696,7 +2697,8 @@ ListModel {
                         || !controller.performPostAction(id, context, "discard", {})
                         || outbox.pendingPost(id)
                         || controller.performPostAction(id, context, "discard", {})) {
-                        qWarning("Failed attachment smoke: offline discard failed");
+                        qWarning() << "Failed attachment smoke: offline discard failed" << id.isEmpty()
+                                   << details.value("discard").toBool() << bool(outbox.pendingPost(id));
                         app.exit(1);
                         return;
                     }
