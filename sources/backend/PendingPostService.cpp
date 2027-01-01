@@ -255,6 +255,7 @@ QString PendingPostService::enqueue(BackendChannel& channel,
     posts.push_back(std::move(post));
     postsById.insert(id, posts.back().get());
     order.push_back(id);
+    qWarning() << "Outbox test reached persistence" << storePath.isEmpty() << order.size();
     if (!persist()) {
         PendingPost* failed = postsById.value(id, nullptr);
         if (failed) {
@@ -1275,6 +1276,7 @@ void PendingPostService::loadStore()
     if (!backend || !storePath.isEmpty())
         return;
     const auto fileName = DraftStore::accountFileName(storage);
+    qWarning() << "Outbox setup" << fileName.isEmpty() << storage.serverEndpoint().isEmpty() << bool(storage.loginUser);
     if (fileName.isEmpty())
         return;
     const QString base =
@@ -1401,6 +1403,7 @@ void PendingPostService::recoverBacklog()
 bool PendingPostService::persist() const
 {
     if (storePath.isEmpty()) {
+        qWarning("Outbox missing store");
         return false;
     }
 
@@ -1448,6 +1451,7 @@ bool PendingPostService::persist() const
 
     QSaveFile file(storePath);
     if (!file.open(QIODevice::WriteOnly)) {
+        qWarning() << "Failed open" << file.error();
         return false;
     }
     const QJsonDocument document(QJsonObject {
@@ -1463,7 +1467,9 @@ bool PendingPostService::persist() const
         file.cancelWriting();
         return false;
     }
-    return file.commit();
+    const bool committed = file.commit();
+    qWarning() << "Outbox test commit" << committed << file.error();
+    return committed;
 }
 
 } // namespace Mattermost
