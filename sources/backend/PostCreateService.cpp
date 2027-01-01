@@ -518,23 +518,6 @@ void PostCreateService::deleteScheduledPost(const QString& id, MutationCallback 
         }));
 }
 
-void PostCreateService::createPost(BackendChannel& channel,
-                                   const QString& message,
-                                   const QList<QString>& attachments,
-                                   const QString& rootId,
-                                   const QJsonObject& props,
-                                   const QString& pendingPostId,
-                                   PostCallback callback)
-{
-    createPostDetailed(
-        channel, message, attachments, rootId, props, pendingPostId,
-        [callback = std::move(callback)](CreatePostResult result) mutable {
-            if (callback) {
-                callback(result.post);
-            }
-        });
-}
-
 void PostCreateService::createPostDetailed(
     BackendChannel& channel,
     const QString& message,
@@ -621,15 +604,12 @@ void PostCreateService::createPostDetailed(
     }));
 }
 
-void PostCreateService::editPost(const QString& postId,
-                                 const QString& message,
-                                 const QList<QString>& attachments,
-                                 PostCallback callback)
+void PostCreateService::editPost(const EditRequest& edit, PostCallback callback)
 {
     QString wireMessage;
     QString localReferenceError;
     const bool resolved = LocalAttachmentMarkdown::resolveForDelivery(
-        message, attachments, wireMessage, localReferenceError);
+        edit.wireMessage, edit.fileIds, wireMessage, localReferenceError);
     if (resolved)
         localReferenceError = PostLengthPolicy::deliveryError(wireMessage, backend.getStorage().maxPostSize());
     if (!resolved || !localReferenceError.isEmpty()) {
@@ -641,7 +621,7 @@ void PostCreateService::editPost(const QString& postId,
     }
 
     QJsonArray files;
-    for (const QString& id : attachments) {
+    for (const QString& id : edit.fileIds) {
         if (!id.isEmpty()) {
             files.push_back(id);
         }
@@ -654,7 +634,7 @@ void PostCreateService::editPost(const QString& postId,
     }
 
     QPointer<PostCreateService> guard(this);
-    NetworkRequest request(backend.networkSession(), QStringLiteral("posts/") + postId + QStringLiteral("/patch"));
+    NetworkRequest request(backend.networkSession(), QStringLiteral("posts/") + edit.postId + QStringLiteral("/patch"));
     const QByteArrayCreator payload(json);
     httpConnector.put(request, payload, HttpResponseCallback(
         [guard, callback = std::move(callback)](QVariant status,
@@ -687,19 +667,6 @@ bool PostCreateService::EditRequest::appendFiles(const QList<QString>& added, QS
     wireMessage = std::move(resolved);
     fileIds.append(added);
     return true;
-}
-
-void PostCreateService::editPost(const EditRequest& request, PostCallback callback)
-{
-    editPost(request.postId, request.wireMessage, request.fileIds, std::move(callback));
-}
-
-void PostCreateService::editPost(const BackendPost& post, const QString& message,
-                                 const QList<QString>& attachments, PostCallback callback)
-{
-    auto request = captureEdit(post, message);
-    request.fileIds = attachments;
-    editPost(request, std::move(callback));
 }
 
 PostCreateService::ForwardSource PostCreateService::forwardSource(
