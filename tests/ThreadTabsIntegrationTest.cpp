@@ -2484,7 +2484,7 @@ private slots:
                     && account.conversations().teamState("team")->category("dm"));
         auto& controller = NavigationUiController::instance(window);
         controller.restoreSession();
-        tree->openChannel("channel");
+        QVERIFY(tree->openChannelForAccount("channel", account.id()));
         QTRY_VERIFY(tree->getCurrentPage());
         auto* previous = tree->getCurrentPage();
         QCOMPARE(previous->getChannel().id, QStringLiteral("channel"));
@@ -3014,10 +3014,10 @@ private slots:
         QTRY_VERIFY(log->isAtEnd());
         QVERIFY(firstArea->property("sessionBookmark").toString().isEmpty());
 
-        tree->openChannel(QStringLiteral("channel_other"));
+        QVERIFY(tree->openChannelForAccount(QStringLiteral("channel_other"), account.id()));
         QTRY_VERIFY(tree->getCurrentPage()
             && tree->getCurrentPage()->getChannel().id == "channel_other");
-        tree->openChannel(QStringLiteral("channel"));
+        QVERIFY(tree->openChannelForAccount(QStringLiteral("channel"), account.id()));
         QTRY_COMPARE(tree->getCurrentPage(), firstArea);
         QTRY_VERIFY(log->isAtEnd());
 
@@ -5741,7 +5741,7 @@ private slots:
         QVERIFY(storage.addUser({{"id", "peer"}, {"username", "peer"}}));
         auto* dm = storage.addDirectChannel({{"id", "dm-a"}, {"name", "peer__user"}, {"type", "D"}});
         QVERIFY(dm);
-        tree->openChannel(dm->id);
+        QVERIFY(tree->openChannelForAccount(dm->id, account.id()));
         QTRY_VERIFY(tree->getCurrentPage() && &tree->getCurrentPage()->getChannel() == dm);
         auto* area = tree->getCurrentPage();
         auto* composer = area->findChild<OutgoingPostCreator*>();
@@ -9443,7 +9443,7 @@ private slots:
         auto* oldRow = rowFor(old->id);
         QVERIFY(oldRow && rowFor(recent->id));
         QCOMPARE(oldRow->parentNode()->indexOfChild(oldRow), 1);
-        tree.openStoredChannel(hidden->id);
+        tree.openStoredChannelForAccount(hidden->id, account.id());
         QVERIFY(tree.getCurrentPage());
         QCOMPARE(&tree.getCurrentPage()->getChannel(), hidden);
         QVERIFY(!rowFor(hidden->id));

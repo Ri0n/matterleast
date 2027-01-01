@@ -1896,13 +1896,6 @@ void NavigationUiController::navigateTo(const Location& location)
 }
 
 bool NavigationUiController::isConversationVisible(
-    const QString& channelId, const QString& rootId) const
-{
-    const Backend* owner = backend();
-    return owner && isConversationVisible(*owner, channelId, rootId);
-}
-
-bool NavigationUiController::isConversationVisible(
     const Backend& source, const QString& channelId, const QString& rootId) const
 {
     ChatArea* area = nullptr;

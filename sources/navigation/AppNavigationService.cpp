@@ -858,7 +858,7 @@ void AppNavigationService::presentPost(
     if (inTab) {
         // Keep explicit target semantics separate from passive tab bookmarks.
         // The tab controller activates/creates the destination first and then
-        // runs MainWindow::openChannelPost() with this complete resolved context.
+        // runs MainWindow::openChannelPostForBackend() with this complete resolved context.
         emit tabRequested(channelId, rootId, postId, contextPostIds,
                           reachedOldest, reachedNewest);
         return;

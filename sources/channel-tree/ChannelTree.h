@@ -129,7 +129,6 @@ public:
     Backend* backendForAccount(const QString& accountId) const;
     Backend* backendForRow(const SidebarTreeNode* row) const;
     QString accountIdForBackend(const Backend* backend) const;
-	bool isChannelActive (const BackendChannel& channel);
 	Backend* backendInstance() const;
 
 	void addTeam (Backend& backend, BackendTeam& team);
@@ -146,7 +145,6 @@ public:
     const BackendChannel* currentChannelFor(const Storage& storage);
     QString teamContextFor(const BackendChannel& channel, const QString& preferred = {}) const;
 
-	void openChannel (QString channelID);
     bool openChannelForAccount(QString channelID, const QString& accountId);
     ChatArea* activateConversation(Account& account, BackendChannel& channel, const QString& teamId,
                                    const ChannelPostTarget* target = nullptr);
@@ -157,7 +155,6 @@ public:
     void updateCategoryPresentation();
     QString selectChannelForAccount(const QString& channelId, const QString& accountId);
     // Stored conversations can be opened without a corresponding sidebar row.
-	void openStoredChannel(QString channelID);
     void openStoredChannelForAccount(QString channelID, const QString& accountId);
     // A realtime direct/group channel can reach Storage before the server-backed
     // sidebar category is refreshed. Admit it into every loaded Direct Messages
@@ -300,7 +297,6 @@ private:
     SidebarTreeNode* personalItemForTeam(const QString& teamId,
                                         const QString& accountId = {}) const;
     void refreshPersonalItems(const QString& accountId = {});
-    bool hasChannelPage(const QString& accountId, const QString& channelId) const;
     bool activateConversation(const QString& channelId, const QString& teamId,
                               const QString& accountId, bool selectRow = false);
     void activateVirtualDestination(SidebarTreeNode* item);

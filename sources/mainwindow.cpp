@@ -719,13 +719,6 @@ void MainWindow::showChannelsSidebar()
         channelTabs->setCurrentWidget(channelsPage);
 }
 
-void MainWindow::openAccountDestination(int destination, const QString& teamId)
-{
-    if (auto* account = navigationAccount(ui->channelList->accountIdForBackend(backendOrNull()));
-        backendOrNull() && account)
-        openAccountDestination(*account, destination, teamId);
-}
-
 static QString infoText()
 {
     QString description = QString("MatterLeast " PROJECT_VER "<br/>"

@@ -1369,11 +1369,6 @@ void ChatArea::setUserAvatar(const BackendUser& user)
         ui->userAvatar->setPixmap(pixmap);
 }
 
-Ui::ChatArea* ChatArea::getUi()
-{
-    return ui;
-}
-
 BackendChannel& ChatArea::getChannel()
 {
     return channel;

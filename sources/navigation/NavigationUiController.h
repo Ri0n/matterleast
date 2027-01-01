@@ -56,8 +56,6 @@ public:
     ChatArea* findThreadForAccount(Account& account, const QString& channelId,
                                    const QString& rootId) const;
     /** Whether the exact conversation is visible in a focused window. */
-    bool isConversationVisible(const QString& channelId,
-                               const QString& rootId) const;
     bool isConversationVisible(const Backend& source, const QString& channelId,
                                const QString& rootId) const;
     ChatArea* activateChannel(Account& account, BackendChannel& channel,
