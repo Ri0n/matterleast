@@ -29,5 +29,5 @@ for trial in 1 2; do
   adb shell dumpsys activity activities > activity.txt
   grep -E 'ResumedActivity|topResumedActivity|mResumedActivity' activity.txt | grep -F "$app/.MatterLeastActivity"
   adb shell dumpsys window > windows.txt
-  grep 'mCurrentFocus=' windows.txt | tee /dev/stderr | grep -F "$app/"
+  grep 'mCurrentFocus=' windows.txt | grep -F "$app/"
 done
