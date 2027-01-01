@@ -4,116 +4,63 @@
 #include <limits>
 
 #include <QHash>
-#include <QString>
 #include <QStringList>
 
 namespace Mattermost {
 
-// Transient, session-only typing state. A single caller-owned timer drives
-// all conversations; this class never creates one timer per user or event.
+// One IndexedPostSource owns one channel or thread and one expiry timer.
 class TypingActivityState
 {
 public:
-    static QString contextKey(const QString& channelId, const QString& parentId)
+    bool observe(const QString& userId, qint64 nowMs, qint64 lifetimeMs)
     {
-        return channelId + QLatin1Char('/') + parentId;
-    }
-
-    static QString channelFromKey(const QString& key)
-    {
-        return key.section(QLatin1Char('/'), 0, 0);
-    }
-
-    static QString parentFromKey(const QString& key)
-    {
-        return key.section(QLatin1Char('/'), 1);
-    }
-
-    bool observe(const QString& channelId, const QString& parentId,
-                 const QString& userId, qint64 nowMs, qint64 lifetimeMs)
-    {
-        if (channelId.isEmpty() || userId.isEmpty()) {
+        if (userId.isEmpty())
             return false;
-        }
-        const QString key = contextKey(channelId, parentId);
-        auto& users = _users[key];
-        const bool added = !users.contains(userId);
-        users.insert(userId, nowMs + std::max<qint64>(1000, lifetimeMs));
-        return added;
+        const auto previousSize = _users.size();
+        _users.insert(userId, nowMs + std::max<qint64>(1000, lifetimeMs));
+        return _users.size() != previousSize;
     }
 
-    bool remove(const QString& channelId, const QString& parentId,
-                const QString& userId)
-    {
-        const QString key = contextKey(channelId, parentId);
-        auto it = _users.find(key);
-        if (it == _users.end() || !it->remove(userId)) {
-            return false;
-        }
-        if (it->isEmpty()) {
-            _users.erase(it);
-        }
-        return true;
-    }
+    bool remove(const QString& userId) { return _users.remove(userId) != 0; }
+    bool contains(const QString& userId) const { return _users.contains(userId); }
 
-    QStringList users(const QString& channelId, const QString& parentId) const
+    QStringList users() const
     {
-        QStringList result = _users.value(contextKey(channelId, parentId)).keys();
+        QStringList result = _users.keys();
         result.sort();
         return result;
     }
 
-    // Returns only contexts whose visible user set changed.
-    QStringList expire(qint64 nowMs)
+    bool expire(qint64 nowMs)
     {
-        QStringList changed;
+        const auto previousSize = _users.size();
         for (auto it = _users.begin(); it != _users.end();) {
-            bool removed = false;
-            for (auto user = it->begin(); user != it->end();) {
-                if (user.value() <= nowMs) {
-                    user = it->erase(user);
-                    removed = true;
-                } else {
-                    ++user;
-                }
-            }
-            if (removed) {
-                changed.append(it.key());
-            }
-            if (it->isEmpty()) {
+            if (it.value() <= nowMs)
                 it = _users.erase(it);
-            } else {
+            else
                 ++it;
-            }
         }
-        return changed;
+        return _users.size() != previousSize;
     }
 
     qint64 nextExpiryMs() const
     {
         qint64 result = std::numeric_limits<qint64>::max();
-        for (auto it = _users.cbegin(); it != _users.cend(); ++it) {
-            for (auto user = it.value().cbegin(); user != it.value().cend(); ++user) {
-                result = std::min(result, user.value());
-            }
-        }
+        for (const auto expiry : _users)
+            result = std::min(result, expiry);
         return result;
     }
 
-    bool clearContext(const QString& channelId, const QString& parentId)
+    bool clear()
     {
-        return static_cast<bool>(_users.remove(contextKey(channelId, parentId)));
-    }
-
-    QStringList clear()
-    {
-        const QStringList changed = _users.keys();
+        if (_users.isEmpty())
+            return false;
         _users.clear();
-        return changed;
+        return true;
     }
 
 private:
-    QHash<QString, QHash<QString, qint64>> _users;
+    QHash<QString, qint64> _users;
 };
 
 } // namespace Mattermost

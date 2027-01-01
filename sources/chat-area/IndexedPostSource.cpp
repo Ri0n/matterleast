@@ -61,16 +61,15 @@ void IndexedPostSource::bindTypingContext(const QString& rootId)
     typingClock_.start();
     typingTimer_.setSingleShot(true);
     connect(&typingTimer_, &QTimer::timeout, this, [this] {
-        if (!typingActivity_.expire(typingClock_.elapsed()).isEmpty())
+        if (typingActivity_.expire(typingClock_.elapsed()))
             emit typingChanged();
         scheduleTypingExpiration();
     });
     connect(&channel, &BackendChannel::typingObserved, this,
             [this](const QString& root, const QString& user, int lifetimeMs) {
-        if (!typingRequested_ || !channelGuard || root != typingRootId_)
+        if (!typingRequested_ || !channelGuard || root != typingRootId_ || channel.id.isEmpty())
             return;
-        const bool added = typingActivity_.observe(channel.id, root, user,
-                                                  typingClock_.elapsed(), lifetimeMs);
+        const bool added = typingActivity_.observe(user, typingClock_.elapsed(), lifetimeMs);
         scheduleTypingExpiration();
         if (added)
             emit typingChanged();
@@ -79,14 +78,14 @@ void IndexedPostSource::bindTypingContext(const QString& rootId)
             [this](const QString& userId) {
         // A delayed profile must not revive an expired/finished notification
         // or notify a thread in which the user has not been typing.
-        if (typingUsers().contains(userId))
+        if (channelGuard && typingRequested_ && typingActivity_.contains(userId))
             emit typingChanged();
     });
     connect(&channel, &BackendChannel::typingEnded, this,
             [this](const QString& root, const QString& user) {
         if (!channelGuard || root != typingRootId_)
             return;
-        if (typingActivity_.remove(channel.id, root, user)) {
+        if (typingActivity_.remove(user)) {
             scheduleTypingExpiration();
             emit typingChanged();
         }
@@ -103,14 +102,14 @@ void IndexedPostSource::setTypingRequested(bool requested)
 void IndexedPostSource::clearTyping()
 {
     typingTimer_.stop();
-    if (!typingActivity_.clear().isEmpty())
+    if (typingActivity_.clear())
         emit typingChanged();
 }
 
 QStringList IndexedPostSource::typingUsers() const
 {
     return channelGuard && typingRequested_
-        ? typingActivity_.users(channel.id, typingRootId_) : QStringList();
+        ? typingActivity_.users() : QStringList();
 }
 
 void IndexedPostSource::scheduleTypingExpiration()
