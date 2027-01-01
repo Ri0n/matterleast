@@ -495,3 +495,11 @@ can refresh the entire affected view. Resolving aliases and showing tooltips
 use local data only. A thread tooltip uses the Activity first-line preview
 (up to 120 characters). When the channel is unavailable, tabs retain their
 saved server label, with the thread marker rendered once by the tab bar.
+
+### Retained page icons
+
+Channel pages keep their actions while in the background. Symbolic icons store
+the SVG path and palette colors on each action. The icon engine tints the
+requested size and mode on demand using the shared, bounded SVG raster cache.
+Palette changes still refresh the action icons. Switching tabs requires no
+network access for these resources.
