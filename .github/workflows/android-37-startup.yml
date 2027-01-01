@@ -1,0 +1,15 @@
+name: Test Android startup hotfix
+on:
+  push:
+    branches: [ops/android-37-startup-2]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  build:
+    uses: ./.github/workflows/android-debug.yml
+    secrets: inherit
+    with:
+      version: '3.7'
+      source_ref: '82cf1081742c645425a02ba9ef7e3a3a2e0b7bf3'
+      package_release: true
