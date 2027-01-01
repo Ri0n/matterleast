@@ -351,6 +351,14 @@ private slots:
         QCOMPARE(colored(render(1), true), 0);
         QCOMPARE(requestedSecond.size(), 0);
 
+        const auto cached = render(0);
+        QCOMPARE(render(0), cached);
+        first.addCustomEmoji(name, greenPath);
+        QVERIFY(colored(render(0), false) > 0);
+        first.addCustomEmoji(name, redPath);
+        QCOMPARE(render(0), cached);
+        QCOMPARE(requestedFirst.size(), 1);
+
         // Unknown, protected and off-preview tokens stay literal.
         preview = QStringLiteral("`:protected_fixture:`");
         render(0);

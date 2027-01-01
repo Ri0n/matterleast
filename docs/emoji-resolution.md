@@ -354,3 +354,11 @@ scheduler for visible eligible status rows. The model never stores frames.
 ## Quick Unicode layout isolation
 
 Quick projects recognized Unicode graphemes into explicitly sized local image objects in read-only Markdown and sidebar names, rather than admitting color-glyph fallback metrics to the text layout. The shared emoji presentation scales define the nominal sizes; the reaction painter supplies a transparent raster. An immutable process-local temporary cache stores one PNG per known catalog grapheme, independent of account or message. Only parsed Unicode admits entries; arbitrary Markdown image sources remain subject to the existing image policy. Unknown graphemes retain normal font rendering. Message and channel identity, copy/send and search data stay unchanged; this is a presentation workaround, not a change to the portable formatter or Widgets.
+
+## Desktop sidebar previews
+
+Each delegate limits complex preview rasters to a 2 MiB budget separate
+from Qt's shared avatar cache. Resolve named tokens once using the existing
+local-only or normal lookup policy before checking pixels. Their positions
+and image cache keys distinguish custom replacements and different accounts.
+Apply opacity at composition time. Ordinary text still uses direct painting.

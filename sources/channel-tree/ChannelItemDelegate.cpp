@@ -3,6 +3,7 @@
 #include "SidebarTreeView.h"
 #include "ui/ApplicationAppearance.h"
 
+#include <algorithm>
 #include <QApplication>
 #include <QAbstractItemView>
 #include <QScrollBar>
@@ -156,22 +157,19 @@ QPixmap previewEmojiPixmap(const QString& source, int extent)
     return pixmap;
 }
 
-void drawConversationPreview(QPainter& painter, const QRect& rect, const QString& text,
-                             EmojiRegistry* registry, bool localOnly = false)
+struct PreviewToken {
+    int start, end;
+    QString source, unicode;
+    QPixmap pixmap;
+};
+
+void paintPreviewLine(QPainter& painter, const QRect& rect, const QString& text,
+                      const QVector<PreviewToken>& tokens)
 {
     const QFontMetrics metrics(painter.font());
-    const auto plain = [&] {
+    if (tokens.isEmpty()) {
         painter.drawText(rect, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
                          metrics.elidedText(text, Qt::ElideRight, rect.width()));
-    };
-    if (!text.contains(QLatin1Char(':')) || rect.isEmpty()) {
-        plain();
-        return;
-    }
-
-    auto matches = namedEmojiExpression().globalMatch(text);
-    if (!matches.hasNext()) {
-        plain();
         return;
     }
     // The source is still literal preview text, not HTML or a full Markdown
@@ -184,44 +182,23 @@ void drawConversationPreview(QPainter& painter, const QRect& rect, const QString
     document.setDefaultTextOption(option);
     QTextCursor cursor(&document);
     int previous = 0;
-    while (matches.hasNext()) {
-        const auto match = matches.next();
-        const int start = int(match.capturedStart());
-        const int end = int(match.capturedEnd());
-        if ((start > 0 && text.at(start - 1) == QLatin1Char('\\'))
-            || ClassicSmiley::protectedContext(text, start))
-            continue;
-        const int tokenStart = text.lastIndexOf(QLatin1Char(' '), start) + 1;
-        if (text.mid(tokenStart, end - tokenStart).contains(QStringLiteral("://")))
-            continue;
-        const auto name = match.captured(1);
-        const auto emoji = !registry ? EmojiInfo::resolveBuiltInByName(name)
-            : localOnly ? registry->lookupByName(name) : registry->resolveByName(name);
-        if (!emoji)
-            continue;
-        const auto source = EmojiRegistry::presentationImagePath(*emoji);
-        const auto pixmap = source.isEmpty() ? QPixmap() : previewEmojiPixmap(source, metrics.ascent());
-        if ((!source.isEmpty() && pixmap.isNull()) || emoji->unicodeString.isEmpty())
-            continue;
-        cursor.insertText(text.mid(previous, start - previous));
+    for (const auto& token : tokens) {
+        const auto& pixmap = token.pixmap;
+        cursor.insertText(text.mid(previous, token.start - previous));
         if (!pixmap.isNull()) {
             QTextImageFormat format;
-            format.setName(source);
+            format.setName(token.source);
             format.setWidth(pixmap.width());
             format.setHeight(pixmap.height());
-            document.addResource(QTextDocument::ImageResource, QUrl(source), pixmap.toImage());
+            document.addResource(QTextDocument::ImageResource, QUrl(token.source), pixmap.toImage());
             cursor.insertImage(format);
         } else {
             QTextCharFormat format;
             format.setFont(EmojiFont::applySystemEmojiFamily(painter.font()));
-            cursor.insertText(emoji->unicodeString, format);
+            cursor.insertText(token.unicode, format);
         }
         cursor.setCharFormat(QTextCharFormat());
-        previous = end;
-    }
-    if (!previous) {
-        plain();
-        return;
+        previous = token.end;
     }
     cursor.insertText(text.mid(previous));
     // Lay out one line and elide at a cursor boundary, keeping emoji images
@@ -243,6 +220,73 @@ void drawConversationPreview(QPainter& painter, const QRect& rect, const QString
     context.palette.setColor(QPalette::Text, painter.pen().color());
     document.documentLayout()->draw(&painter, context);
     painter.restore();
+}
+
+void drawConversationPreview(QCache<QString, QPixmap>& cache, QPainter& painter,
+                             const QRect& rect, const QString& text,
+                             EmojiRegistry* registry, bool localOnly = false)
+{
+    if (rect.isEmpty()) return;
+    QVector<PreviewToken> tokens;
+    QString images;
+    if (text.contains(QLatin1Char(':'))) {
+        const QFontMetrics metrics(painter.font());
+        auto matches = namedEmojiExpression().globalMatch(text);
+        while (matches.hasNext()) {
+            const auto match = matches.next();
+            const int start = int(match.capturedStart());
+            const int end = int(match.capturedEnd());
+            if ((start > 0 && text.at(start - 1) == QLatin1Char('\\'))
+                || ClassicSmiley::protectedContext(text, start))
+                continue;
+            const int tokenStart = text.lastIndexOf(QLatin1Char(' '), start) + 1;
+            if (text.mid(tokenStart, end - tokenStart).contains(QStringLiteral("://")))
+                continue;
+            const auto name = match.captured(1);
+            const auto emoji = !registry ? EmojiInfo::resolveBuiltInByName(name)
+                : localOnly ? registry->lookupByName(name) : registry->resolveByName(name);
+            if (!emoji)
+                continue;
+            const auto source = EmojiRegistry::presentationImagePath(*emoji);
+            const auto pixmap = source.isEmpty() ? QPixmap() : previewEmojiPixmap(source, metrics.ascent());
+            if ((!source.isEmpty() && pixmap.isNull()) || emoji->unicodeString.isEmpty())
+                continue;
+            // Resolve once, before looking up rendered pixels. Missing or
+            // replaced custom images must change the key even across accounts.
+            images += QStringLiteral("%1:%2;").arg(start).arg(pixmap.cacheKey());
+            tokens.append(PreviewToken{start, end, source, emoji->unicodeString, pixmap});
+        }
+    }
+    const bool complex = !tokens.isEmpty() || std::any_of(text.cbegin(), text.cend(), [](QChar ch) {
+        return ch.isHighSurrogate() || ch.unicode() == 0xfe0f;
+    });
+    const auto dpr = painter.device()->devicePixelRatioF();
+    const QSize pixels(qCeil(rect.width() * dpr), qCeil(rect.height() * dpr));
+    const qint64 cost = qint64(pixels.width()) * pixels.height() * 4 + text.size() * 2 + 256;
+    if (!complex || cost > cache.maxCost() / 4) {
+        paintPreviewLine(painter, rect, text, tokens);
+        return;
+    }
+    const auto key = QStringLiteral("%1/%2/%3/%4/%5/").arg(rect.width()).arg(rect.height())
+        .arg(dpr).arg(painter.pen().color().rgba()).arg(int(painter.layoutDirection()))
+        + painter.font().key() + QChar(0) + images + QChar(0) + text;
+    if (const auto* hit = cache.object(key)) {
+        painter.drawPixmap(rect.topLeft(), *hit);
+        return;
+    }
+    QPixmap line(pixels);
+    line.setDevicePixelRatio(dpr);
+    line.fill(Qt::transparent);
+    {
+        QPainter raster(&line);
+        raster.setFont(painter.font());
+        raster.setPen(painter.pen());
+        raster.setLayoutDirection(painter.layoutDirection());
+        paintPreviewLine(raster, QRect(QPoint(), rect.size()), text, tokens);
+    }
+    // Opacity belongs to the destination painter, including during animation.
+    painter.drawPixmap(rect.topLeft(), line);
+    cache.insert(key, new QPixmap(line), int(cost));
 }
 
 bool isTeamRow(const QModelIndex& index)
@@ -979,7 +1023,7 @@ void ChannelItemDelegate::paint(QPainter* painter,
         painter->save();
         painter->setFont(detailFont);
         painter->setOpacity(painter->opacity() * (selected ? 0.88 : 0.68));
-        drawConversationPreview(*painter, second, preview,
+        drawConversationPreview(previewLines_, *painter, second, preview,
                                 previewEmojiRegistry ? previewEmojiRegistry(index) : nullptr);
         painter->restore();
     }
@@ -1037,7 +1081,7 @@ void ChannelItemDelegate::paint(QPainter* painter,
     }
     const QRect nameRect(textRect.left(), textRect.top(), nameWidth, textRect.height());
     if (thread && !expanded && index.parent().isValid() && text.contains(QLatin1Char(':')))
-        drawConversationPreview(*painter, nameRect, text,
+        drawConversationPreview(previewLines_, *painter, nameRect, text,
                                 previewEmojiRegistry ? previewEmojiRegistry(index) : nullptr, true);
     else
         painter->drawText(nameRect, Qt::AlignLeft | Qt::AlignVCenter, elided);
