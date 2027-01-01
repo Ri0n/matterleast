@@ -1,5 +1,5 @@
 #include <QtTest>
-#include "navigation/ViewNavigationSession.h"
+#include "ViewTabFixture.h"
 #include "migrations/NavigationSnapshotMigration.h"
 
 using namespace Mattermost;
@@ -33,8 +33,8 @@ private slots:
         home.postId = "post-home";
         home.viewportAnchor = NavigationTabsModel::ViewportAnchor {
             "post-home", true, qreal(0.25)};
-        QCOMPARE(original.openTab(office, "Office", true), 0);
-        QCOMPARE(original.openTab(home, "Home"), 1);
+        QVERIFY(Test::appendViewTab(original, office, "Office", true));
+        QVERIFY(Test::appendViewTab(original, home, "Home"));
         QVERIFY(original.goBack().has_value());
         auto state = original.snapshot();
         state.dock = home;
@@ -74,7 +74,7 @@ private slots:
     {
         ViewNavigationSession view(QStringLiteral("combined"));
         view.setAllowedAccounts({"office", "home"});
-        QVERIFY(view.openTab(chat("home", "shared"), "Home") >= 0);
+        QVERIFY(Test::appendViewTab(view, chat("home", "shared"), "Home"));
         const QByteArray old = R"({"version":2,"tabs":[{"channel":"shared","root":"","pinned":true,"anchor":{"post":"p1","bottom":false,"fraction":0.5}},{"channel":"ordinary","root":"","pinned":false},{"channel":"shared","root":"pinned-thread","pinned":true}],"threads":[{"channel":"shared","root":"root1","mode":"window","geometry":""}],"active_tab":{"channel":"ordinary","root":""},"active_dock":{"channel":"shared","root":"root2"},"dock_visible":true})";
         QVERIFY(NavigationSnapshotMigration::importLegacy(old, "office", view));
         QCOMPARE(view.rowCount(), 3);
@@ -152,10 +152,10 @@ private slots:
         ViewNavigationSession session(QStringLiteral("merged"));
         QSignalSpy added(&session, &QAbstractItemModel::rowsInserted);
         QSignalSpy reset(&session, &QAbstractItemModel::modelReset);
-        QCOMPARE(session.openTab(chat(QStringLiteral("office"), QStringLiteral("shared")),
-                                 QStringLiteral("Office")), 0);
-        QCOMPARE(session.openTab(chat(QStringLiteral("home"), QStringLiteral("shared")),
-                                 QStringLiteral("Home")), 1);
+        QVERIFY(Test::appendViewTab(session,
+            chat(QStringLiteral("office"), QStringLiteral("shared")), QStringLiteral("Office")));
+        QVERIFY(Test::appendViewTab(session,
+            chat(QStringLiteral("home"), QStringLiteral("shared")), QStringLiteral("Home")));
         QCOMPARE(session.rowCount(), 2);
         QCOMPARE(session.tabs().findDestination(QStringLiteral("shared"), {},
                                                  QStringLiteral("office")), 0);
@@ -167,8 +167,8 @@ private slots:
         QCOMPARE(session.data(session.index(1, 0),
                               ViewNavigationSession::AccountIdRole).toString(),
                  QStringLiteral("home"));
-        QCOMPARE(session.openTab(chat(QStringLiteral("office"), QStringLiteral("shared"))),
-                 0);
+        QVERIFY(session.goBack().has_value());
+        QCOMPARE(session.activeTab(), 0);
         QCOMPARE(session.rowCount(), 2);
         QCOMPARE(added.count(), 2);
         QCOMPARE(reset.count(), 0);
@@ -181,12 +181,12 @@ private slots:
         QSignalSpy mergedReset(&merged, &QAbstractItemModel::modelReset);
         QSignalSpy personalReset(&personal, &QAbstractItemModel::modelReset);
         QVERIFY(!merged.viewId().isEmpty());
-        QCOMPARE(merged.openTab(chat(QStringLiteral("office"), QStringLiteral("main")),
-                                QStringLiteral("Main"), true), 0);
-        QCOMPARE(merged.openTab(chat(QStringLiteral("home"), QStringLiteral("dm")),
-                                QStringLiteral("DM")), 1);
-        QCOMPARE(personal.openTab(chat(QStringLiteral("home"), QStringLiteral("dm")),
-                                  QStringLiteral("Home DM")), 0);
+        QVERIFY(Test::appendViewTab(merged,
+            chat(QStringLiteral("office"), QStringLiteral("main")), QStringLiteral("Main"), true));
+        QVERIFY(Test::appendViewTab(merged,
+            chat(QStringLiteral("home"), QStringLiteral("dm")), QStringLiteral("DM")));
+        QVERIFY(Test::appendViewTab(personal,
+            chat(QStringLiteral("home"), QStringLiteral("dm")), QStringLiteral("Home DM")));
 
         QCOMPARE(merged.activeTab(), 1);
         QCOMPARE(personal.activeTab(), 0);
@@ -198,7 +198,9 @@ private slots:
         QCOMPARE(merged.activeTab(), 1);
         QCOMPARE(merged.data(merged.index(0, 0),
                              ViewNavigationSession::PinnedRole).toBool(), true);
-        QVERIFY(merged.setPinned(0, false));
+        auto state = merged.snapshot();
+        state.tabs[0].pinned = false;
+        QVERIFY(merged.restoreSnapshot(state));
         QCOMPARE(merged.data(merged.index(0, 0),
                              ViewNavigationSession::PinnedRole).toBool(), false);
         QCOMPARE(personal.rowCount(), 1);
@@ -215,15 +217,15 @@ private slots:
         ViewNavigationSession::Location saved;
         saved.accountId = QStringLiteral("office");
         saved.kind = ViewNavigationSession::Location::Kind::Saved;
-        QVERIFY(session.visit(office));
-        QVERIFY(session.visit(saved));
-        QVERIFY(session.visit(home));
+        QVERIFY(session.recordVisit(office));
+        QVERIFY(session.recordVisit(saved));
+        QVERIFY(session.recordVisit(home));
         QVERIFY(session.goBack()->kind == ViewNavigationSession::Location::Kind::Saved);
         QCOMPARE(session.goBack()->accountId, QStringLiteral("office"));
         QVERIFY(session.goForward()->kind == ViewNavigationSession::Location::Kind::Saved);
-        QVERIFY(session.visit(home));
+        QVERIFY(session.recordVisit(home));
         QVERIFY(!session.canGoForward());
-        QVERIFY(!session.visit(ViewNavigationSession::Location{}));
+        QVERIFY(!session.recordVisit(ViewNavigationSession::Location{}));
     }
 
     void bookmarkAndInvalidOperationDoNotRebuildModel()
@@ -232,23 +234,27 @@ private slots:
         QSignalSpy reset(&session, &QAbstractItemModel::modelReset);
         QSignalSpy changed(&session, &QAbstractItemModel::dataChanged);
         const auto a = chat(QStringLiteral("office"), QStringLiteral("c"));
-        QCOMPARE(session.openTab(a), 0);
+        QVERIFY(Test::appendViewTab(session, a));
         const NavigationTabsModel::ViewportAnchor anchor {
             QStringLiteral("post-42"), true, 0.42};
-        QVERIFY(session.updateBookmark(0, QStringLiteral("post-42"), anchor));
+        auto state = session.snapshot();
+        state.tabs[0].postId = anchor.postId;
+        state.tabs[0].viewportAnchor = anchor;
+        changed.clear();
+        QVERIFY(session.restoreSnapshot(state));
+        QCOMPARE(changed.count(), 1);
         const auto* entry = session.tabs().at(0);
         QVERIFY(entry);
         QVERIFY(entry->viewportAnchor.has_value());
         QCOMPARE(entry->viewportAnchor->postId, QStringLiteral("post-42"));
         QCOMPARE(entry->viewportAnchor->fraction, 0.42);
-        QVERIFY(!session.setPinned(4, true));
-        QVERIFY(!session.closeTab(-1));
-        QVERIFY(!session.activateTab(3));
-        QVERIFY(session.closeTab(0));
+        state.activeTab = 3;
+        QVERIFY(!session.restoreSnapshot(state));
+        QCOMPARE(session.activeTab(), 0);
+        QVERIFY(session.restoreSnapshot({}));
         QCOMPARE(session.activeTab(), -1);
         QCOMPARE(session.rowCount(), 0);
         QCOMPARE(reset.count(), 0);
-        QVERIFY(changed.count() >= 1);
     }
 
     void stateTransferKeepsAccountsDistinctAndUsesIncrementalSignals()
@@ -258,24 +264,25 @@ private slots:
         auto beta = chat(QStringLiteral("b"), QStringLiteral("same"));
         auto other = chat(QStringLiteral("a"), QStringLiteral("other"));
         auto gamma = chat(QStringLiteral("b"), QStringLiteral("third"));
-        QCOMPARE(from.openTab(alpha, QStringLiteral("Alpha"), true), 0);
-        QCOMPARE(from.openTab(beta, QStringLiteral("Beta")), 1);
-        QCOMPARE(from.openTab(gamma, QStringLiteral("Gamma")), 2);
-        QVERIFY(from.visit(other));
+        QVERIFY(Test::appendViewTab(from, alpha, QStringLiteral("Alpha"), true));
+        QVERIFY(Test::appendViewTab(from, beta, QStringLiteral("Beta")));
+        QVERIFY(Test::appendViewTab(from, gamma, QStringLiteral("Gamma")));
+        QVERIFY(from.recordVisit(other));
         auto transfer = from.snapshot();
-        QCOMPARE(transfer.activeTab, -1);
+        transfer.activeTab = -1;
         QCOMPARE(transfer.tabs.size(), 3);
         QCOMPARE(transfer.back.size(), 3);
 
         ViewNavigationSession target(QStringLiteral("view-b"));
-        QCOMPARE(target.openTab(beta, QStringLiteral("Old")), 0);
-        QCOMPARE(target.openTab(other, QStringLiteral("Remove")), 1);
-        QCOMPARE(target.openTab(alpha, QStringLiteral("Old Alpha")), 2);
+        QVERIFY(Test::appendViewTab(target, beta, QStringLiteral("Old")));
+        QVERIFY(Test::appendViewTab(target, other, QStringLiteral("Remove")));
+        QVERIFY(Test::appendViewTab(target, alpha, QStringLiteral("Old Alpha")));
         QSignalSpy reset(&target, &QAbstractItemModel::modelReset);
         QSignalSpy moved(&target, &QAbstractItemModel::rowsMoved);
         QSignalSpy inserted(&target, &QAbstractItemModel::rowsInserted);
         QSignalSpy removed(&target, &QAbstractItemModel::rowsRemoved);
         QVERIFY(target.restoreSnapshot(transfer));
+        QCOMPARE(target.activeTab(), -1);
         QCOMPARE(target.viewId(), QStringLiteral("view-b"));
         QCOMPARE(target.rowCount(), 3);
         QCOMPARE(target.tabs().at(0)->accountId, QStringLiteral("a"));
@@ -345,45 +352,32 @@ private slots:
         QCOMPARE(restoredSearch->searchTeamId, QStringLiteral("team-a"));
     }
 
-    void ordinaryNavigationReusesOnlyUnpinnedChannelTabs()
-    {
-        ViewNavigationSession session(QStringLiteral("combined"));
-        const auto a = chat(QStringLiteral("a"), QStringLiteral("same"));
-        const auto b = chat(QStringLiteral("b"), QStringLiteral("same"));
-        const auto c = chat(QStringLiteral("b"), QStringLiteral("other"));
-        QCOMPARE(session.openTab(a, QStringLiteral("Pinned"), true), 0);
-        QCOMPARE(session.reuseOrOpenChannelTab(b, QStringLiteral("Other account")), 1);
-        QCOMPARE(session.rowCount(), 2);
-        QCOMPARE(session.reuseOrOpenChannelTab(c, QStringLiteral("Reused")), 1);
-        QCOMPARE(session.rowCount(), 2);
-        QCOMPARE(session.tabs().at(0)->accountId, QStringLiteral("a"));
-        QCOMPARE(session.tabs().at(1)->channelId, QStringLiteral("other"));
-        QCOMPARE(session.openTab(b, QStringLiteral("Explicit new tab")), 2);
-        QCOMPARE(session.rowCount(), 3);
-        QCOMPARE(session.reuseOrOpenChannelTab(a), 0);
-        QCOMPARE(session.tabs().at(0)->pinned, true);
-    }
-
     void tabReorderingKeepsActiveDestinationAndHistory()
     {
         ViewNavigationSession session(QStringLiteral("combined"));
         const auto a = chat(QStringLiteral("a"), QStringLiteral("a"));
         const auto b = chat(QStringLiteral("a"), QStringLiteral("b"));
         const auto c = chat(QStringLiteral("b"), QStringLiteral("c"));
-        QCOMPARE(session.openTab(a), 0);
-        QCOMPARE(session.openTab(b), 1);
-        QCOMPARE(session.openTab(c), 2);
+        QVERIFY(Test::appendViewTab(session, a));
+        QVERIFY(Test::appendViewTab(session, b));
+        QVERIFY(Test::appendViewTab(session, c));
         QSignalSpy moved(&session, &QAbstractItemModel::rowsMoved);
         QSignalSpy reset(&session, &QAbstractItemModel::modelReset);
-        QVERIFY(session.moveTab(2, 0));
+        auto state = session.snapshot();
+        state.tabs.move(2, 0);
+        state.activeTab = 0;
+        QVERIFY(session.restoreSnapshot(state));
         QCOMPARE(session.activeTab(), 0);
         QCOMPARE(session.tabs().at(0)->channelId, QStringLiteral("c"));
-        QVERIFY(session.moveTab(2, 1));
+        state.tabs.move(2, 1);
+        QVERIFY(session.restoreSnapshot(state));
         QCOMPARE(session.activeTab(), 0);
         QCOMPARE(session.currentLocation().channelId, QStringLiteral("c"));
         QCOMPARE(moved.count(), 2);
         QCOMPARE(reset.count(), 0);
-        QVERIFY(!session.moveTab(-1, 0));
+        const auto previous = session.goBack();
+        QVERIFY(previous);
+        QCOMPARE(previous->channelId, b.channelId);
     }
 
     void changingViewMembershipPrunesOnlyExcludedAccountState()
@@ -394,8 +388,8 @@ private slots:
         auto thread = chat(QStringLiteral("alpha"), QStringLiteral("same"),
                            QStringLiteral("thread"));
         view.setAllowedAccounts({QStringLiteral("alpha"), QStringLiteral("beta")});
-        QCOMPARE(view.openTab(alpha), 0);
-        QCOMPARE(view.openTab(beta), 1);
+        QVERIFY(Test::appendViewTab(view, alpha));
+        QVERIFY(Test::appendViewTab(view, beta));
         QVERIFY(view.recordVisit(thread));
         auto state = view.snapshot();
         state.dock = thread;
@@ -414,7 +408,6 @@ private slots:
         QCOMPARE(reset.count(), 0);
         QCOMPARE(removed.count(), 1);
         QVERIFY(!view.recordVisit(alpha));
-        QCOMPARE(view.openTab(alpha), -1);
         // A stale widget cannot reintroduce another account through a bulk
         // snapshot either, even if it had a valid bookmark before the edit.
         auto stale = view.snapshot();
@@ -433,7 +426,7 @@ private slots:
         auto channel = chat(QStringLiteral("account"), QStringLiteral("channel"));
         auto thread = chat(QStringLiteral("account"), QStringLiteral("channel"),
                            QStringLiteral("thread"));
-        QCOMPARE(session.openTab(channel), 0);
+        QVERIFY(Test::appendViewTab(session, channel));
         QVERIFY(session.recordVisit(thread));
         QCOMPARE(session.activeTab(), 0);
         QCOMPARE(session.currentLocation().rootId, QStringLiteral("thread"));
@@ -457,7 +450,7 @@ private slots:
     {
         ViewNavigationSession session(QStringLiteral("view"));
         const auto location = chat(QStringLiteral("account"), QStringLiteral("channel"));
-        QCOMPARE(session.openTab(location, QStringLiteral("Channel")), 0);
+        QVERIFY(Test::appendViewTab(session, location, QStringLiteral("Channel")));
         QSignalSpy active(&session, &ViewNavigationSession::activeTabChanged);
         QSignalSpy reset(&session, &QAbstractItemModel::modelReset);
         for (int i = 0; i < 3; ++i)
@@ -488,7 +481,7 @@ private slots:
     void rejectedSnapshotIsAtomic()
     {
         ViewNavigationSession session(QStringLiteral("view"));
-        QCOMPARE(session.openTab(chat(QStringLiteral("a"), QStringLiteral("c"))), 0);
+        QVERIFY(Test::appendViewTab(session, chat(QStringLiteral("a"), QStringLiteral("c"))));
         auto invalid = session.snapshot();
         invalid.tabs.append(invalid.tabs.front());
         QSignalSpy reset(&session, &QAbstractItemModel::modelReset);
@@ -504,8 +497,8 @@ private slots:
     {
         ViewNavigationSession session(QStringLiteral("all"));
         for (int i = 0; i < 130; ++i)
-            QVERIFY(session.visit(chat(QStringLiteral("one"),
-                                       QString::number(i))));
+            QVERIFY(session.recordVisit(chat(QStringLiteral("one"),
+                                             QString::number(i))));
         int backward = 0;
         while (session.goBack())
             ++backward;

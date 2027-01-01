@@ -68,6 +68,7 @@
 #include "backend/Account.h"
 #include "backend/PendingPostService.h"
 #include "AccountTestSession.h"
+#include "ViewTabFixture.h"
 #include "backend/AccountManager.h"
 #include "backend/types/BackendPost.h"
 #include "notifications/AccountNotifications.h"
@@ -9494,7 +9495,7 @@ private slots:
         ViewNavigationSession::Location location;
         location.accountId = account.id();
         location.channelId = QStringLiteral("channel");
-        QCOMPARE(view.openTab(location, QStringLiteral("Test chat")), 0);
+        QVERIFY(Test::appendViewTab(view, location, QStringLiteral("Test chat")));
         MainWindow window(nullptr, tray);
         window.setVisibleAccounts({account.id()}, {}, QStringLiteral("recent"));
         window.bindViewNavigation(&view);
@@ -9557,7 +9558,7 @@ private slots:
         ViewNavigationSession::Location savedChannel;
         savedChannel.accountId = accountB.id();
         savedChannel.channelId = QStringLiteral("channel");
-        QCOMPARE(onlyB.openTab(savedChannel), 0);
+        QVERIFY(Test::appendViewTab(onlyB, savedChannel));
         MainWindow window(nullptr, tray);
         window.setVisibleAccounts({"a", "b"}, {}, "recent");
         window.bindViewNavigation(&combined);

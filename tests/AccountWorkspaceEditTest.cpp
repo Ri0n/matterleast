@@ -14,7 +14,7 @@
 
 #include "backend/AccountManager.h"
 #include "backend/Account.h"
-#include "navigation/ViewNavigationSession.h"
+#include "ViewTabFixture.h"
 #include "ui/ServersSidebarPage.h"
 #include "workspaces/WorkspaceTreeModel.h"
 
@@ -72,23 +72,25 @@ private slots:
         thread.rootId = QStringLiteral("root");
         auto* inactiveProfile = manager.viewSession(QStringLiteral("other-view"));
         QVERIFY(inactiveProfile);
-        QVERIFY(inactiveProfile->openTab(thread, QString(), true) >= 0);
+        QVERIFY(Test::appendViewTab(*inactiveProfile, thread, QString(), true));
         QVERIFY(!manager.hasOpenThreadTab(thread.accountId, thread.channelId, thread.rootId));
 
         auto* inactiveView = manager.viewSession(QStringLiteral("notification-secondary"));
         QVERIFY(inactiveView);
-        const int index = inactiveView->openTab(thread);
-        QVERIFY(index >= 0);
+        QVERIFY(Test::appendViewTab(*inactiveView, thread));
+        auto state = inactiveView->snapshot();
         QVERIFY(manager.hasOpenThreadTab(thread.accountId, thread.channelId, thread.rootId));
-        QVERIFY(inactiveView->setPinned(index, true));
+        state.tabs[state.activeTab].pinned = true;
+        QVERIFY(inactiveView->restoreSnapshot(state));
         QVERIFY(manager.hasOpenThreadTab(thread.accountId, thread.channelId, thread.rootId));
         QVERIFY(!manager.hasOpenThreadTab(QStringLiteral("a"), thread.channelId, thread.rootId));
         QVERIFY(!manager.hasOpenThreadTab(thread.accountId, QStringLiteral("other"), thread.rootId));
         QVERIFY(!manager.hasOpenThreadTab(thread.accountId, thread.channelId, QStringLiteral("other")));
         QVERIFY(!manager.hasOpenThreadTab(thread.accountId, thread.channelId, QString()));
-        QVERIFY(inactiveView->setPinned(index, false));
+        state.tabs[state.activeTab].pinned = false;
+        QVERIFY(inactiveView->restoreSnapshot(state));
         QVERIFY(manager.hasOpenThreadTab(thread.accountId, thread.channelId, thread.rootId));
-        QVERIFY(inactiveView->closeTab(index));
+        QVERIFY(inactiveView->restoreSnapshot({}));
         QVERIFY(!manager.hasOpenThreadTab(thread.accountId, thread.channelId, thread.rootId));
     }
 
@@ -131,8 +133,8 @@ private slots:
         alpha.channelId = QStringLiteral("channel");
         ViewNavigationSession::Location beta = alpha;
         beta.accountId = QStringLiteral("b");
-        QCOMPARE(session->openTab(alpha), 0);
-        QCOMPARE(session->openTab(beta), 1);
+        QVERIFY(Test::appendViewTab(*session, alpha));
+        QVERIFY(Test::appendViewTab(*session, beta));
         QSignalSpy reset(session, &QAbstractItemModel::modelReset);
         QSignalSpy removed(session, &QAbstractItemModel::rowsRemoved);
 
@@ -144,7 +146,7 @@ private slots:
         QCOMPARE(removed.count(), 1);
         QCOMPARE(session->rowCount(), 1);
         QCOMPARE(session->tabs().at(0)->accountId, QStringLiteral("b"));
-        QCOMPARE(session->openTab(alpha), -1);
+        QVERIFY(!Test::appendViewTab(*session, alpha));
         QCOMPARE(manager.viewSession(QStringLiteral("second"))->rowCount(), 0);
     }
 

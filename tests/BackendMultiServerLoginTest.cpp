@@ -47,7 +47,7 @@
 #include "backend/Account.h"
 #include "backend/SessionTokenStore.h"
 #include "AccountTestSession.h"
-#include "navigation/ViewNavigationSession.h"
+#include "ViewTabFixture.h"
 #include "navigation/NavigationUiController.h"
 #include "mainwindow.h"
 #include "options/MLOptions.h"
@@ -2571,7 +2571,7 @@ private slots:
         ViewNavigationSession::Location destination;
         destination.accountId = account->id();
         destination.channelId = channelId;
-        QVERIFY(view->openTab(destination) >= 0);
+        QVERIFY(Test::appendViewTab(*view, destination));
         auto page = std::make_unique<ChatArea>(account, *cachedChannel, teamId, true);
         QPointer<OutboxPostSource> presentationSource(page->findChild<OutboxPostSource*>());
         QVERIFY(presentationSource);
@@ -3103,7 +3103,7 @@ private slots:
         ViewNavigationSession::Location location;
         location.accountId = id;
         location.channelId = QStringLiteral("channel-a");
-        QVERIFY(manager.viewSession(view)->openTab(location) >= 0);
+        QVERIFY(Test::appendViewTab(*manager.viewSession(view), location));
         QVERIFY(manager.disconnectAccount(id));
         QTRY_VERIFY(!owner->backend());
         QVERIFY(owner->storage()->loginUser); // Suspension retains data for normal reconnects.
@@ -3312,7 +3312,7 @@ private slots:
         ViewNavigationSession::Location location;
         location.accountId = QStringLiteral("a");
         location.channelId = QStringLiteral("channel");
-        QCOMPARE(first->openTab(location, QStringLiteral("Pinned"), true), 0);
+        QVERIFY(Test::appendViewTab(*first, location, QStringLiteral("Pinned"), true));
         QSignalSpy firstReset(first, &QAbstractItemModel::modelReset);
         QSignalSpy selected(&manager, &AccountManager::activeViewSessionChanged);
 
@@ -3321,7 +3321,7 @@ private slots:
         QCOMPARE(selected.count(), 1);
         QCOMPARE(second->rowCount(), 0);
         location.accountId = QStringLiteral("b");
-        QCOMPARE(second->openTab(location), 0);
+        QVERIFY(Test::appendViewTab(*second, location));
         QCOMPARE(second->data(second->index(0, 0),
                               ViewNavigationSession::AccountIdRole).toString(),
                  QStringLiteral("b"));

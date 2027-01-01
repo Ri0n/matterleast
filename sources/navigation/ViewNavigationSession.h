@@ -98,20 +98,6 @@ public:
     QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
     QHash<int, QByteArray> roleNames() const override;
 
-    // The host handles actual presentation. This class never performs network
-    // work, creates widgets or starts scrolling.
-    int openTab(const Location& location, const QString& title = {},
-                bool pinned = false);
-    // Ordinary channel navigation reuses a non-pinned channel slot; explicit
-    // open-in-new-tab uses openTab() instead. Account identity is never lost.
-    int reuseOrOpenChannelTab(const Location& location, const QString& title = {});
-    bool activateTab(int index);
-    bool moveTab(int from, int to);
-    bool closeTab(int index);
-    bool setPinned(int index, bool pinned);
-    bool updateBookmark(int index, const QString& postId,
-                        std::optional<NavigationTabsModel::ViewportAnchor> anchor);
-    bool visit(const Location& location);
     // Record a semantic visit without changing the central tab selection.
     // Docked threads share the same history while retaining the channel tab.
     bool recordVisit(const Location& location);
