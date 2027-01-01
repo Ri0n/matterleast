@@ -78,10 +78,10 @@ def prepare(apk, repo_url, output):
         release = next(iter(packages[APP_ID]["versions"].values()))
         file = release["file"]
         manifest = release["manifest"]
-        # Both the original and the replacement can be live during the 3.7 rollout.
+        # Allow the previous APK while the Android hotfix rolls out.
         codes = {major * 1000000 + minor * 1000}
         if version == "3.7":
-            codes.add(3007001)
+            codes.update((3007001, 3007002))
         if (file["name"] != "/" + apk.name or file["sha256"] != sha256(apk)
                 or file["size"] != apk.stat().st_size or manifest["versionName"] != version
                 or manifest["versionCode"] not in codes):

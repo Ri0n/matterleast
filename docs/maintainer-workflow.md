@@ -205,7 +205,10 @@ successful run summary contains the repository URL, fingerprint and QR-code
 page. F-Droid publication is independent of stable update-pointer promotion
 and release-branch cleanup. Nightly builds are excluded because their Android
 versionCode is shared within a release series. The Android-only 3.7 bookmark
-hotfix uses 3007001 so the existing 3007000 installation can update. The public
+hotfix used 3007001. The startup fix uses 3007002 to update both previous builds.
+Use NDK 30.0.16248370 for the official Qt 6.12 Android libraries. An older
+libc++ can break Qt Multimedia loading before the Activity creates its view.
+The signed APK must cold-start twice on the Android 15 emulator. The public
 version and asset name remain unchanged. Official Android APKs disable
 the optional self-installer at compile time. GitHub update pointers remain
 available to older or explicitly enabled clients, and desktop self-update
