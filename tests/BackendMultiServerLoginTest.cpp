@@ -790,10 +790,15 @@ private slots:
         QTest::addColumn<bool>("restage");
         QTest::addColumn<bool>("modify");
         QTest::addColumn<bool>("replay");
-        QTest::newRow("lost-response") << false << false << false;
-        QTest::newRow("recovered-path") << true << false << false;
-        QTest::newRow("replayed-inspection") << true << false << true;
-        QTest::newRow("changed-file") << false << true << false;
+        QTest::addColumn<QString>("limitCase");
+        QTest::newRow("lost-response") << false << false << false << QString();
+        QTest::newRow("recovered-path") << true << false << false << QString();
+        QTest::newRow("replayed-inspection") << true << false << true << QString();
+        QTest::newRow("changed-file") << false << true << false << QString();
+        QTest::newRow("proxy-limit") << false << false << false << QStringLiteral("proxy");
+        QTest::newRow("proxy-limit-too-small") << false << false << false << QStringLiteral("blocked");
+        QTest::newRow("file-limit") << false << false << false << QStringLiteral("file");
+        QTest::newRow("413-after-prefix") << false << false << false << QStringLiteral("partial");
     }
 
     void resumeAttachment()
@@ -801,8 +806,15 @@ private slots:
         QFETCH(bool, restage);
         QFETCH(bool, modify);
         QFETCH(bool, replay);
+        QFETCH(QString, limitCase);
         const QString me(26, QLatin1Char('a')), peer(26, QLatin1Char('b'));
         FakeMattermostServer server(me.toUtf8());
+        constexpr int mb = 1024 * 1024;
+        if (limitCase == "file")
+            server.maxFileSize = 10 * mb;
+        if (limitCase == "proxy" || limitCase == "blocked")
+            server.uploadRequestLimit = (limitCase == "proxy" ? 5 : 4) * mb;
+        server.rejectAfterPrefix = limitCase == "partial";
         server.holdFirstInspection = replay;
         server.holdFirstUploadResponse = restage;
         QVERIFY(server.listen(QHostAddress::LocalHost));
@@ -812,6 +824,7 @@ private slots:
                              [&](const QString& token) { ready = !token.isEmpty(); });
         QTRY_VERIFY(ready);
         auto& storage = backend.getStorage();
+        QTRY_COMPARE(storage.attachmentLimits().maxBytes, server.maxFileSize);
         QVERIFY(storage.addUser(QJsonObject{{"id", peer}, {"username", "peer"}}));
         auto* channel = storage.addDirectChannel(QJsonObject{
             {"id", QString(26, QLatin1Char('c'))}, {"type", "D"}, {"name", me + "__" + peer}});
@@ -819,13 +832,43 @@ private slots:
         QTemporaryDir dir;
         QFile file(dir.filePath(QStringLiteral("attachment.bin")));
         QVERIFY(file.open(QIODevice::WriteOnly));
-        constexpr int mb = 1024 * 1024;
-        const auto content = QByteArray(5 * mb, 'a') + QByteArray(8 * mb, 'b') + QByteArray(mb, 'c');
+        auto content = QByteArray(5 * mb, 'a') + QByteArray(8 * mb, 'b') + QByteArray(mb, 'c');
+        if (server.rejectAfterPrefix) {
+            // Two complete parts, then a rejected third part with a committed prefix.
+            content += QByteArray(7 * mb, 'd') + QByteArray(4 * mb, 'e') + QByteArray(7 * mb, 'f');
+        }
         QCOMPARE(file.write(content), qint64(content.size()));
         file.close();
         auto& uploads = backend.attachmentUploads();
         auto id = uploads.stage(*channel, file.fileName());
         QVERIFY(!id.isEmpty());
+        if (!limitCase.isEmpty()) {
+            const auto expected = (limitCase == "proxy" || server.rejectAfterPrefix) ? AttachmentUploadState::Ready : AttachmentUploadState::Failed;
+            QTRY_VERIFY_WITH_TIMEOUT(uploads.upload(id)->state == expected, 20000);
+            QCOMPARE(server.uploadRequests, 0);
+            if (limitCase == "file") {
+                QCOMPARE(server.uploadCreates, 0);
+                QCOMPARE(uploads.upload(id)->error, storage.attachmentLimits().error(content.size()));
+                return;
+            }
+            QCOMPARE(server.uploadCreates, 1);
+            if (server.rejectAfterPrefix) {
+                QCOMPARE(server.uploadInspectionOffsets, QList<int>({21 * mb + 17}));
+                QCOMPARE(server.uploadParts, QList<int>({8 * mb, 8 * mb, 8 * mb, 5 * mb, 5 * mb, mb - 17}));
+                QVERIFY(server.uploadedBytes == content);
+                return;
+            }
+            QCOMPARE(server.uploadInspectionOffsets, QList<int>({0}));
+            if (limitCase == "proxy") {
+                QCOMPARE(server.uploadParts, QList<int>({8 * mb, 5 * mb, 5 * mb, 4 * mb}));
+                QVERIFY(server.uploadedBytes == content);
+            } else {
+                QCOMPARE(server.uploadParts, QList<int>({8 * mb, 5 * mb}));
+                QVERIFY(server.uploadedBytes.isEmpty());
+                QCOMPARE(uploads.upload(id)->error, QObject::tr("Attachment rejected: server or proxy upload size limit exceeded."));
+            }
+            return;
+        }
         QTRY_COMPARE_WITH_TIMEOUT(server.uploadParts.size(), 1, 15000);
         if (modify) {
             QVERIFY(file.open(QIODevice::Append));

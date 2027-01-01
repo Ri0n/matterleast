@@ -299,11 +299,20 @@ public:
                         uploadSession.insert("file_offset", int(uploadedBytes.size()));
                         body = QJsonDocument(uploadSession).toJson();
                     } else if (requestLine.startsWith("POST /api/v4/uploads/" + QByteArray(26, 's') + " ")) {
-                        const auto part = incoming.indexOf("\r\n\r\n", incoming.indexOf("\r\n\r\n") + 4) + 4;
-                        const auto end = incoming.lastIndexOf("\r\n--");
+                        const auto start = incoming.indexOf("\r\n\r\n") + 4;
+                        const bool raw = incoming.left(start).toLower().contains("content-type: application/octet-stream");
+                        const auto part = raw ? start : incoming.indexOf("\r\n\r\n", start) + 4;
+                        const auto end = raw ? incoming.size() : incoming.lastIndexOf("\r\n--");
                         const auto bytes = incoming.mid(part, end - part);
                         uploadParts.append(int(bytes.size()));
-                        if (uploadParts.size() == 1) {
+                        if (rejectAfterPrefix && uploadParts.size() == 3) {
+                            uploadedBytes += bytes.left(5 * 1024 * 1024 + 17);
+                            status = "413 Payload Too Large";
+                            body = "request rejected";
+                        } else if (uploadRequestLimit && incoming.size() - start > uploadRequestLimit) {
+                            status = "413 Payload Too Large";
+                            body = "proxy rejected upload";
+                        } else if (!rejectAfterPrefix && uploadParts.size() == 1) {
                             // Commit a non-aligned prefix and lose the response.
                             uploadedBytes += bytes.left(5 * 1024 * 1024 + 17);
                             if (holdFirstUploadResponse)
@@ -311,12 +320,13 @@ public:
                             else
                                 socket->abort();
                             return;
+                        } else {
+                            uploadedBytes += bytes;
+                            if (uploadedBytes.size() == uploadSession.value("file_size").toInt())
+                                body = QJsonDocument(QJsonObject{{"id", QString(26, QLatin1Char('f'))}}).toJson();
+                            else
+                                status = "204 No Content";
                         }
-                        uploadedBytes += bytes;
-                        if (uploadedBytes.size() == uploadSession.value("file_size").toInt())
-                            body = QJsonDocument(QJsonObject{{"id", QString(26, QLatin1Char('f'))}}).toJson();
-                        else
-                            status = "204 No Content";
                     } else if (requestLine.startsWith("POST /api/v4/files ")) {
                         ++uploadRequests;
                         if (rejectUploadSize) {
@@ -678,6 +688,8 @@ public:
     bool holdFirstUploadResponse = false;
     QPointer<QTcpSocket> heldUploadSocket;
     QList<int> uploadParts;
+    int uploadRequestLimit = 0;
+    bool rejectAfterPrefix = false;
     int uploadCreates = 0;
     QList<int> uploadInspectionOffsets;
     int uploadRequests = 0;

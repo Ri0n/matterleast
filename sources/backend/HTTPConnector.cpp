@@ -157,10 +157,10 @@ HTTPConnector::~HTTPConnector ()
 	connectors.remove(this);
 	activeRequests = 0;
 
-    // QNetworkReply may still reference a multipart request body. Tear down the
+    // QNetworkReply may still reference a upload request body. Tear down the
     // manager before releasing those devices.
     qnetworkManager.reset();
-    activeMultipartRequests.clear();
+    activeUploads.clear();
 
 	processQueues();
 }
@@ -180,11 +180,11 @@ void HTTPConnector::reset ()
     if (postDeleteTracker && (!sessionContext || !sessionContext->retired()))
         postDeleteTracker->clear();
 
-    // Destroy the old network manager while multipart request bodies are still
-    // alive. Its replies may still reference their multipart body during
+    // Destroy the old network manager while upload request bodies are still
+    // alive. Its replies may still reference their upload body during
     // teardown.
     qnetworkManager.reset();
-    activeMultipartRequests.clear();
+    activeUploads.clear();
 	processQueues();
 }
 
@@ -342,7 +342,7 @@ void HTTPConnector::post (QNetworkRequest& request, const QByteArrayCreator& dat
 }
 
 void HTTPConnector::post(QNetworkRequest& request,
-                         QSharedPointer<QHttpMultiPart> data,
+                         UploadBody data,
                          HttpResponseCallback responseHandler,
                          UploadProgressHandler uploadProgressHandler)
 {
@@ -506,8 +506,11 @@ void HTTPConnector::startRequest(PendingRequest request)
 		reply = qnetworkManager->get(request.request);
 		break;
 	case Method::Post:
-        if (request.multipartData) {
-            reply = qnetworkManager->post(request.request, request.multipartData.data());
+        if (!std::holds_alternative<std::monostate>(request.uploadBody)) {
+            if (auto* multipart = std::get_if<QSharedPointer<QHttpMultiPart>>(&request.uploadBody))
+                reply = qnetworkManager->post(request.request, multipart->data());
+            else
+                reply = qnetworkManager->post(request.request, std::get<QSharedPointer<QIODevice>>(request.uploadBody).data());
 
             qCDebug(lcUploadTrace).nospace()
                 << "HTTP_UPLOAD_START reply=" << static_cast<const void*>(reply)
@@ -572,15 +575,15 @@ void HTTPConnector::startRequest(PendingRequest request)
 	connect(reply, &QObject::destroyed, this, [this, reply] {
 		if (activeReplies.remove(reply)) {
 			activeGetRequests.remove(reply);
-			activeMultipartRequests.remove(reply);
+			activeUploads.remove(reply);
 			replayedReplies.remove(reply);
 			if (activeRequests > 0) {
 				--activeRequests;
 			}
 		}
 	});
-    if (request.multipartData) {
-        activeMultipartRequests.insert(reply, request.multipartData);
+    if (!std::holds_alternative<std::monostate>(request.uploadBody)) {
+        activeUploads.insert(reply, request.uploadBody);
     }
 	if (request.method == Method::Get) {
 		activeGetRequests.insert(reply, request);
@@ -617,7 +620,7 @@ void HTTPConnector::setProcessReply (QNetworkReply* reply,
 			// finished; never deliver them into callbacks belonging to the new
 			// application/storage generation.
 			if (requestGeneration != connector->generation) {
-                connector->activeMultipartRequests.remove(currentReply);
+                connector->activeUploads.remove(currentReply);
 				return;
 			}
 
@@ -625,7 +628,7 @@ void HTTPConnector::setProcessReply (QNetworkReply* reply,
                 connector->replayedReplies.remove(currentReply);
 			connector->activeReplies.remove(currentReply);
 			connector->activeGetRequests.remove(currentReply);
-            connector->activeMultipartRequests.remove(currentReply);
+            connector->activeUploads.remove(currentReply);
 			if (replayed) {
 				if (connector->activeRequests > 0) {
 					--connector->activeRequests;
