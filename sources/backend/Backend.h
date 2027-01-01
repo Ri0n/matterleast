@@ -144,15 +144,6 @@ public:
     // Never change manually selected Away/DND/Offline via the REST status API.
     void reportUserActivity(bool active);
 
-	//get user's status (/users/status/ids)
-	void retrieveMultipleUsersStatus (const QVector<QString>& userIDs, std::function<void()> callback);
-
-	//get count of all users in the system (users/stats)
-	void retrieveTotalUsersCount (std::function<void(uint32_t)> callback);
-
-	//get all users (/users?per_page=200&page=pageIdx);
-	void retrieveAllUsers ();
-
 	//get own teams (/users/me/teams)
 	void retrieveOwnTeams (std::function<void(BackendTeam&)> callback);
 
@@ -202,14 +193,8 @@ public:
     void ensureChannelMembership(BackendChannel& channel, std::function<void(bool)> callback);
 	void retrieveDirectChannel (QString channelID);
 
-	//get posts in a channel (/channels/{channel_id}/posts)
-	void retrieveChannelPosts (BackendChannel& channel, int page, int perPage);
-
 	//get channel's pinned posts (/channels/{channel_id}/pinned)
 	void retrieveChannelPinnedPosts (BackendChannel& channel, std::function<void(bool)> completed = {});
-
-	//get older posts in a channel (before the first one) (/channels/ID/posts)
-	void retrieveChannelOlderPosts (BackendChannel& channel, int perPage);
 
 	//get first unread post in a channel (/users/{user_id}/channels/{channel_id}/posts/unread)
     void retrieveChannelUnreadPost(BackendChannel& channel,
@@ -408,9 +393,6 @@ public:
 
 	ServerDialogsMap& getServerDialogsMap ();
 
-	//retrieve list of users that have any relation with logged in user
-	void retrieveKnownUsers(std::function<void()> callback);
-
     // Decode the websocket payload and publish the protocol event.
     void handleEphemeralMessage(const QJsonObject& data);
 signals:
@@ -452,7 +434,6 @@ signals:
 	void onNewPost (BackendChannel& channel, const BackendPost& post);
     // Successful local REST delivery, independent of incoming notifications.
     void localPostAccepted(BackendChannel& channel, const BackendPost& post);
-    void onAllUsers ();
 
     /**
      * Called when all public and direct channels for all teams are received and filled in storage

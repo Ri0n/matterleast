@@ -445,18 +445,6 @@ public:
                             {QStringLiteral("id"), QString::fromUtf8(id) + QStringLiteral("-channel")},
                             {QStringLiteral("display_name"), QString::fromUtf8(id) + QStringLiteral(" Channel")}
                         }).toJson(QJsonDocument::Compact);
-                    } else if (requestLine.startsWith("GET /api/v4/users?per_page=200&active=true&page=")) {
-                        const bool secondPage = requestLine.contains("page=1 ");
-                        ++userPageRequests;
-                        const QString pageId = QString::fromUtf8(id)
-                            + (secondPage ? QStringLiteral("-page-one")
-                                          : QStringLiteral("-page-zero"));
-                        body = QJsonDocument(QJsonArray {QJsonObject {
-                            {QStringLiteral("id"), pageId},
-                            {QStringLiteral("username"), pageId},
-                        }}).toJson(QJsonDocument::Compact);
-                        if (!secondPage)
-                            ++pageZeroResponses;
                     } else if (groupMemberFixture && requestLine.startsWith("GET /api/v4/groups?q=")) {
                         body = QJsonDocument(groupDirectoryRows).toJson(QJsonDocument::Compact);
                     } else if (groupMemberFixture && requestLine.startsWith("GET /api/v4/users?in_group=")) {
@@ -615,11 +603,6 @@ public:
                         heldPreferenceSnapshots.append(qMakePair(QPointer<QTcpSocket>(socket), response));
                         return;
                     }
-                    if (holdSecondUserPage
-                        && requestLine.startsWith("GET /api/v4/users?per_page=200&active=true&page=1 ")) {
-                        heldSecondPages.append(qMakePair(QPointer<QTcpSocket>(socket), response));
-                        return;
-                    }
                     socket->write(response);
                     socket->disconnectFromHost();
                 });
@@ -642,19 +625,6 @@ public:
                 item.first->write(item.second);
                 item.first->disconnectFromHost();
             }
-        }
-    }
-
-    void releaseSecondUserPages()
-    {
-        holdSecondUserPage = false;
-        const auto held = std::move(heldSecondPages);
-        heldSecondPages.clear();
-        for (const auto& item : held) {
-            if (!item.first)
-                continue;
-            item.first->write(item.second);
-            item.first->disconnectFromHost();
         }
     }
 
@@ -781,10 +751,6 @@ public:
     bool rejectTeamLeave = false;
     QList<QByteArray> teamLeaveRequests;
     bool separateIdentitiesByToken = false;
-    bool holdSecondUserPage = false;
-    int userPageRequests = 0;
-    int pageZeroResponses = 0;
-    QVector<QPair<QPointer<QTcpSocket>, QByteArray>> heldSecondPages;
     int identityRequests = 0;
     int logoutRequests = 0;
     int preferencesRequests = 0;
