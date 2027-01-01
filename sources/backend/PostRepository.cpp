@@ -18,7 +18,6 @@
 #include <QSet>
 #include <QSignalBlocker>
 #include <QVariant>
-#include <QVarLengthArray>
 
 #include "Backend.h"
 #include "ConversationsManager.h"
@@ -100,7 +99,7 @@ QStringList sortedPostIds(const QJsonObject& postsObject,
 }
 
 // Normalize keys once per hit, including full snapshots returned by
-// servers that ignore pagination. The normal ten-hit page fits inline.
+// servers that ignore pagination.
 void sortSearchPage(QVector<QJsonObject>& posts)
 {
     if (posts.size() < 2)
@@ -111,7 +110,7 @@ void sortSearchPage(QVector<QJsonObject>& posts)
         QString id;
         QJsonObject post;
     };
-    QVarLengthArray<Hit, 16> hits;
+    QVector<Hit> hits;
     hits.reserve(posts.size());
     for (const auto& post : std::as_const(posts))
         hits.append(Hit{post.value(QStringLiteral("create_at")).toVariant().toULongLong(),
