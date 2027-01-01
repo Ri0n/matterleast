@@ -39,7 +39,6 @@ namespace Mattermost {
 class IconUtils
 {
 public:
-    static bool isDarkColorScheme();
     static QIcon tintedIcon(const QIcon& icon, const QColor& color);
     static QIcon mutedIcon(const QStyle& style);
     // Fixed-size widgets can rasterize directly at the target screen resolution.

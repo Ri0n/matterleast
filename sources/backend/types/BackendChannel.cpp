@@ -73,15 +73,6 @@ QString BackendChannel::getTeamAndChannelName ()
 	}
 }
 
-void ChannelNewPosts::addChunk (ChannelNewPostsChunk&& chunk)
-{
-	if (chunk.postsToAdd.empty()) {
-		return;
-	}
-
-	postsToAdd.emplace (postsToAdd.begin(), std::move (chunk));
-}
-
 BackendChannel::BackendChannel (Storage& storage, const QJsonObject& jsonObject)
 :storage (storage)
 {
@@ -266,25 +257,6 @@ void BackendChannel::addPost (const QJsonObject& postObject, std::list<std::shar
 
 }
 
-void BackendChannel::prependPosts (const QJsonArray& orderArray, const QJsonObject& postsObject)
-{
-	// Older-page responses are not guaranteed to be disjoint from data already
-	// materialized by reconnect, pinned navigation or thread loading. Use the
-	// same identity-based merge as every other arbitrary server window.
-	mergePostContext(orderArray, postsObject);
-}
-
-void BackendChannel::addPosts (const QJsonArray& orderArray, const QJsonObject& postsObject)
-{
-	// Historically this method tried to reconcile a newest-edge response against
-	// a reverse iterator over the local list. That made ordering dependent on the
-	// source of the response and could insert the same post again when another
-	// request had already materialized it. Deleted-post reconciliation was never
-	// complete either. Keep this compatibility entry point, but make insertion
-	// idempotent and source-independent.
-	mergePostContext(orderArray, postsObject);
-}
-
 void BackendChannel::mergePostContext(const QJsonArray& orderArray, const QJsonObject& postsObject,
                                      bool announceNewPosts)
 {
@@ -347,8 +319,6 @@ void BackendChannel::mergePostContext(const QJsonArray& orderArray, const QJsonO
 			if (!rootId.isEmpty()) {
 				changedThreadRoots.insert(rootId);
 			}
-			// We are already iterating oldest -> newest, so do not use addChunk(),
-			// which intentionally reverses chunks produced by the old addPosts().
 			allNewPosts.postsToAdd.emplace_back(std::move(chunk));
 		}
 	}
