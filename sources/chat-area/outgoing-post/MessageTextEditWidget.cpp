@@ -881,9 +881,4 @@ void MessageTextEditWidget::updateHeightToContents()
     }
 }
 
-bool MessageTextEditWidget::hasNonEmptyText()
-{
-    return document()->characterCount() > 1;
-}
-
 } // namespace Mattermost

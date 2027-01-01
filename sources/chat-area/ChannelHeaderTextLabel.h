@@ -19,8 +19,6 @@
 
 #pragma once
 
-#include <functional>
-
 #include <QLabel>
 #include <QPointer>
 #include <QRect>
@@ -49,8 +47,6 @@ class ChannelHeaderTextLabel final: public QLabel
 {
     Q_OBJECT
 public:
-    using LinkHandler = std::function<void(const QUrl&)>;
-
     explicit ChannelHeaderTextLabel(QWidget* parent = nullptr);
 
     // QLabel::setText() is not virtual, but ui_ChatArea stores this concrete
@@ -59,7 +55,6 @@ public:
     void refreshPalette();
     int previewWidth() const;
     void setInlineTitle(QLabel* title);
-    void setLinkHandler(LinkHandler handler);
     void bindMarkdownLinks(MessageContentWidget& content);
     // The same team slug used to resolve ~channel references in chat posts.
     void setLinkTeamName(const QString& teamName);
@@ -117,7 +112,6 @@ private:
     QPointer<QPropertyAnimation> popoverAnimation;
     QTimer _showTimer;
     QTimer hideTimer;
-    LinkHandler linkHandler;
     bool presenceRoutingEnabled = true;
     bool hideAfterAnimation = false;
     EmojiRegistry* _emojiRegistry = nullptr;
