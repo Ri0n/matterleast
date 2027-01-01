@@ -41,6 +41,7 @@ This file is the entry point for automated coding agents working in this reposit
 
 ## Refactoring and code-size discipline
 
+- Trace changed APIs to production consumers across supported configurations, including Qt/QML dispatch and external ABI. A test alone does not justify retaining an obsolete production API. Remove obsolete tests with it, move genuine fixtures into test infrastructure, and preserve coverage of real product invariants. Review reachability findings manually before deletion.
 - Prefer removing complexity to adding abstractions. Introduce a shared class only when it eliminates actual duplicated behavior or enforces a necessary invariant; reuse existing owners and models first. Do not unify frontend-specific rendering or split files merely to reduce a class's apparent size.
 - In the same change, remove replaced implementations, obsolete adapters, unused methods/fields/includes and dead tests. Do not keep compatibility wrappers without a concrete supported consumer.
 - Extend existing behavioral tests and fixtures first. Cover meaningful regressions, ownership and failure paths; do not create a separate heavyweight fixture or test for every trivial change, getter or forwarding method. Delete redundant tests when their behavior is covered elsewhere. Keep smoke-test implementation outside production entry points and release targets where practical.

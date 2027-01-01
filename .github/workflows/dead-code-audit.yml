@@ -1,0 +1,49 @@
+name: Dead code audit
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      CC: clang
+      CXX: clang++
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install analysis and desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang python3-clang cppcheck \
+            cmake ninja-build pkg-config libssl-dev libhunspell-dev libxss-dev libwayland-dev \
+            qt6-base-dev qt6-tools-dev qt6-svg-dev qt6-websockets-dev libqt6sql6-sqlite \
+            qtkeychain-qt6-dev libqca-qt6-dev libqca-qt6-plugins
+          /usr/bin/python3 tools/dead-code-audit/test_audit.py
+      - name: Generate desktop and test headers
+        run: |
+          cmake -S . -B build -G Ninja -DQT_6=ON -DBUILD_TESTING=ON \
+            -DBUILD_MULTIMEDIA=OFF -DMATTERLEAST_ENABLE_AI=OFF \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+          cmake --build build --parallel 4
+      - name: Trace production and test consumers
+        run: |
+          /usr/bin/python3 tools/dead-code-audit/audit.py build/compile_commands.json --output audit
+      - name: Collect independent Cppcheck findings
+        if: always() && hashFiles('audit/production.json') != ''
+        run: |
+          cppcheck --project=audit/production.json --library=qt --enable=unusedFunction \
+            --quiet -j1 --xml --xml-version=2 2>audit/cppcheck.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-qt6-audit-${{ github.sha }}
+          path: |
+            audit/report.json
+            audit/summary.txt
+            audit/cppcheck.xml
+          if-no-files-found: warn
