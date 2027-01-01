@@ -437,6 +437,46 @@ private slots:
 #endif
     }
 
+    void repeatedInlineImageReflowsEachParagraphOnceLoaded()
+    {
+#if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
+        int requests = 0;
+        MessageContentWidget::InlineImageDataCallback complete;
+        MessageContentWidget widget;
+        widget.setInlineAttachmentContext({QStringLiteral("repeated")},
+            [&](const QString&, bool, MessageContentWidget::InlineImageDataCallback done) {
+                ++requests;
+                complete = std::move(done);
+            });
+        widget.setMessage(QStringLiteral("![A](/api/v4/files/repeated)\n\nMiddle\n\n![B](/api/v4/files/repeated)"));
+        showAndSettle(widget, QSize(460, 480));
+        QTRY_VERIFY(bool(complete));
+        auto* browser = widget.findChild<QTextBrowser*>();
+        QVERIFY(browser);
+        auto* doc = browser->document();
+        QVERIFY(doc->blockCount() >= 3);
+        browser->setTextCursor(doc->find(QStringLiteral("Middle")));
+        const auto height = [doc](const QTextBlock& block) {
+            return doc->documentLayout()->blockBoundingRect(block).height();
+        };
+        const auto middle = doc->find(QStringLiteral("Middle")).block();
+        const auto middleHeight = height(middle);
+        QImage image(120, 96, QImage::Format_RGB32);
+        image.fill(Qt::green);
+        QBuffer data;
+        QVERIFY(data.open(QIODevice::WriteOnly));
+        QVERIFY(image.save(&data, "PNG"));
+        complete(data.data());
+        QTRY_VERIFY(height(doc->firstBlock()) >= 96);
+        QTRY_VERIFY(height(doc->lastBlock()) >= 96);
+        QCOMPARE(height(middle), middleHeight);
+        QCOMPARE(browser->textCursor().selectedText(), QStringLiteral("Middle"));
+        QCOMPARE(requests, 1);
+#else
+        QSKIP("Requires Qt Markdown");
+#endif
+    }
+
     void backgroundInlinePreviewWaitsForVisibleWindow()
     {
 #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)

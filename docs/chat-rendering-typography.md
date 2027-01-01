@@ -280,6 +280,13 @@ The GFM autolink parser may leave a long percent-encoded URL unlinked or partial
 
 Attachment list rows are transparent geometry slots: the child preview/card owns rendering and input, while the enclosing post owns hover presentation. Bubble measures single-image previews and justified grids against the independent reading-width limit instead of forcing all attachments to full width or reusing stale viewport hints. Non-image cards and players retain full reading width. The header and prose still establish their own natural width. Tests cover portrait decoding, shrinking/regrowing and transparent row painting.
 
+### Desktop inline image layout
+
+A completed preview updates every paragraph referencing its URL in the live
+message or quote. Resolve positions at delivery because an earlier image may
+have been replaced by link text. Keep the reading-width and quote measurement
+invalidation even if the current viewport height stays unchanged.
+
 ### External Markdown images
 
 HTTP(S) Markdown images in live posts are separate from authorized file IDs and
