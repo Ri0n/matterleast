@@ -882,9 +882,29 @@ endif()
 # deployment in the install rules means a normal `cmake --install` and the
 # Windows installer contain the same runtime payload.
 if(WIN32 AND QT_VERSION_MAJOR EQUAL 6 AND NOT CMAKE_CROSSCOMPILING)
+    option(MATTERLEAST_COMPACT_MSVC_RUNTIME "Package app-local MSVC runtime for x64 desktop releases" OFF)
+    set(_ml_deploy_options "")
+    if(MATTERLEAST_COMPACT_MSVC_RUNTIME)
+      if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR Qt6_VERSION VERSION_LESS 6.7)
+        message(FATAL_ERROR "Compact Windows deployment requires x64 MSVC and Qt 6.7+")
+      endif()
+      # The launcher lives outside the version directory. The updater can
+      # also run away from bin, so neither helper may depend on its CRT DLLs.
+      set_target_properties(MatterLeastLauncher MatterLeastUpdater PROPERTIES
+        MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+      file(TO_CMAKE_PATH "$ENV{VCToolsRedistDir}" _ml_redist)
+      file(GLOB _ml_crt "${_ml_redist}/x64/Microsoft.VC*.CRT/*.dll")
+      if(NOT _ml_redist OR NOT _ml_crt)
+        message(FATAL_ERROR "Missing x64 CRT in VCToolsRedistDir. Use the MSVC developer environment.")
+      endif()
+      install(FILES ${_ml_crt} DESTINATION bin COMPONENT Runtime)
+      set(_ml_deploy_options NO_COMPILER_RUNTIME DEPLOY_TOOL_OPTIONS
+        --no-opengl-sw --no-system-d3d-compiler --no-system-dxc-compiler)
+    endif()
 	qt_generate_deploy_app_script(
 		TARGET "${APPID}"
 		OUTPUT_SCRIPT qt_deploy_script
+		${_ml_deploy_options}
 		NO_TRANSLATIONS
 		NO_UNSUPPORTED_PLATFORM_ERROR
 	)
