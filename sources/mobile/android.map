@@ -1,4 +1,0 @@
-{
-    global: main; Java_*; JNI_*;
-    local: *;
-};

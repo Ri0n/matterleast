@@ -102,10 +102,10 @@ Regular [CI](https://github.com/Ri0n/matterleast/actions/workflows/build.yaml) c
 | Ubuntu 22.04 | 5.15.3 |
 | Ubuntu 24.04 | 6.4.2 |
 | Debian 13 | 6.8.2 |
-| Windows 2025 (MSVC) | 6.12.0 |
+| Windows 2025 (MSVC) | 6.12.1 |
 | macOS 15 (Apple Silicon) | 6.12.1 |
 | Headless models and runtime | Qt 5 / Qt 6 |
-| Android ARM64 and Quick frontend smoke tests | 6.12.0 |
+| Android ARM64 and Quick frontend smoke tests | 6.12.1 |
 
 The [Android workflow](https://github.com/Ri0n/matterleast/actions/workflows/android-debug.yml) builds the signed APK independently. The optional [Linux Calls workflow](https://github.com/Ri0n/matterleast/actions/workflows/calls-gstreamer.yml) exercises the native GStreamer provider.
 
@@ -117,9 +117,9 @@ The [Packages workflow](https://github.com/Ri0n/matterleast/actions/workflows/pa
 | DEB (stable releases only) | Ubuntu 26.10 |
 | RPM | Fedora 44 |
 | AppImage | Ubuntu 24.04 baseline, bundled Qt 6.11.2 |
-| NSIS installer and portable ZIP | Windows x64, Qt 6.12.0 |
+| NSIS installer and portable ZIP | Windows x64, Qt 6.12.1 |
 | DMG | macOS 14.4+, ARM64 and x86-64, Qt 6.12.1 |
-| Signed APK | Android ARM64, Qt 6.12.0 |
+| Signed APK | Android ARM64, Qt 6.12.1 |
 
 Native DEB and RPM packages use the distribution's Qt. Debug-symbol and plugin SDK packages are available separately where provided by the packaging workflow.
 
@@ -206,7 +206,7 @@ for packaging and signing details.
 
 ### Windows
 
-Windows is actively built in CI with Qt 6.12.0 and MSVC. A normal Qt/CMake build works with the same source tree; the packaging workflow additionally uses Qt deployment support and CPack/NSIS to produce a self-contained installer.
+Windows is actively built in CI with Qt 6.12.1 and MSVC. A normal Qt/CMake build works with the same source tree; the packaging workflow additionally uses Qt deployment support and CPack/NSIS to produce a self-contained installer.
 
 ### Android
 

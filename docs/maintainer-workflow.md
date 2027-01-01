@@ -39,7 +39,7 @@ Commit/PR CI is primarily a compatibility gate, with these build/test targets:
   matching debug-symbol package). After packaging, the profile DM test also
   runs on a virtual KWin Wayland screen. CTest uses the offscreen plugin,
   so this check invokes the test binary directly to exercise focus return.
-- Windows 2025 with Qt 6.12.0.
+- Windows 2025 with Qt 6.12.1.
 - Ubuntu-hosted osxcross with Qt 6.12.1 for both macOS DMG builds
   and Linux-side bundle checks.
 

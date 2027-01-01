@@ -19,7 +19,7 @@ class WindowsQtToolchainTest(unittest.TestCase):
                           desktop, re.MULTILINE)
         self.assertIsNotNone(match, "Windows release Qt version must be pinned")
         version = match.group(1)
-        self.assertEqual(version, "6.12.0")
+        self.assertEqual(version, "6.12.1")
         self.assertIn(f"name: Windows 2025 — Qt {version}", desktop)
         self.assertIn("version: ${{ env.QT_WINDOWS_VERSION }}", desktop)
         self.assertIn("key: windows-msvc-qt${{ env.QT_WINDOWS_VERSION }}", desktop)

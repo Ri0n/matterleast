@@ -132,7 +132,7 @@ if(ANDROID)
             INCLUDE_BY_TYPE sqldrivers Qt6::QSQLiteDriverPlugin
             INCLUDE_BY_TYPE multimedia Qt6::QAndroidMediaPlugin Qt6::QFFmpegMediaPlugin)
         target_link_options(matterleast-mobile PRIVATE
-            "-Wl,--gc-sections,--icf=safe,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/android.map"
+            "-Wl,--gc-sections,--icf=safe,--version-script=${QT6_INSTALL_PREFIX}/android.map"
             "-Wl,-Map=${CMAKE_BINARY_DIR}/app.map")
     else()
         include(AndroidSharedTls.cmake)

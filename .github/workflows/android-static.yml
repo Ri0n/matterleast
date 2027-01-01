@@ -5,7 +5,6 @@ on:
     paths:
       - '.github/workflows/android-static.yml'
       - 'sources/mobile/CMakeLists.txt'
-      - 'sources/mobile/android.map'
 permissions:
   contents: read
 concurrency:
@@ -20,7 +19,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: Ri0n/ci-toolkit/actions/setup-android-static@f0c95b7390d404ab06078dda43836432f51ce97c
+      - uses: Ri0n/ci-toolkit/actions/setup-android-static@176914049d2d236a8ca645f6f2db9ddc18f13de9
         id: kit
       - run: tar -C "$RUNNER_TEMP/sdk" -czf android-static-sdk.tar.gz .
       - uses: actions/upload-artifact@v4
@@ -31,6 +30,7 @@ jobs:
           if-no-files-found: error
       - uses: actions/cache@v4
         with:
+          save-always: true
           path: ~/.cache/ccache
           key: static-objects-${{ steps.kit.outputs.key }}-${{ github.sha }}
           restore-keys: static-objects-${{ steps.kit.outputs.key }}-
@@ -43,6 +43,9 @@ jobs:
           export PATH="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
           ccache --set-config=max_size=1G
           ccache --set-config=compiler_check=content
+          # QtQuick.Dialogs imports generic Controls. Limit its optional styles
+          # only in this build's scanner metadata, after archiving the shared kit.
+          sed -i '/^optional import QtQuick\.Controls\.Material auto$/d' "$sdk/qml/QtQuick/Controls/qmldir"
           "$sdk/bin/qt-cmake" -S . -B static-build -G Ninja \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DQT_HOST_PATH="$QT_ROOT_DIR" -DANDROID_STL=c++_static -DANDROID_PLATFORM=android-28 \
