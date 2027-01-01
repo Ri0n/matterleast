@@ -77,7 +77,6 @@ class PostAttachmentList;
 class PostReactionList;
 class PostPoll;
 class ChatArea;
-class ChatLogWidget;
 class PostListWidget;
 class KTalkMeetingWidget;
 class ReactionQuickBarController;
@@ -118,7 +117,6 @@ public:
     QString getSelectedText ();
 
     QString getMessageTimeString (uint64_t timestamp) const;
-    QString formatMessageText(const QString& str) const;
     QString formatForClipboardSelection (FormatType formatType) const;
     void clearTextSelection(const QWidget* receiver = nullptr);
     void activateDefault();
@@ -411,7 +409,6 @@ private:
     QColor                              bubbleIncomingColor_;
     QColor                              bubbleOutgoingColor_;
     bool                                requestedAuthorRunContinuation_ = false;
-    ChatLogWidget* chatLog() const;
     QFont                              chatFont_;
 };
 
