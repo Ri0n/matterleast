@@ -25,7 +25,7 @@ Popup {
         selected = ""
         titleField.text = row.display_name || ""
         urlField.text = row.link_url || ""
-        iconField.text = row.emoji || ""
+        iconField.text = bookmarks.editorEmoji(row.emoji || "")
         error = ""
         mode = "edit"
         open()

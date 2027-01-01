@@ -327,7 +327,7 @@ void BookmarkBar::edit(const QVariantMap& row)
     auto* title = new QLineEdit(row.value("display_name").toString());
     title->setObjectName("bookmarkTitle");
     auto* link = new QLineEdit(row.value("link_url").toString());
-    auto* emoji = new QLineEdit(row.value("emoji").toString());
+    auto* emoji = new QLineEdit(model_.editorEmoji(row.value("emoji").toString()));
     emoji->setPlaceholderText(tr("Optional emoji or :name:"));
     auto* file = new QPushButton(tr("Choose file…"));
     file->setObjectName("bookmarkFile");

@@ -429,7 +429,10 @@ private slots:
         model.save({}, "Invalid", "file:///example", {}, {});
         QCOMPARE(errors.size(), 1);
         QCOMPARE(server.bookmarkRequests.size(), 1);
-        const QJsonObject link{{"channel_id", channel}, {"id", id}, {"display_name", "Link A"},
+        QCOMPARE(model.editorEmoji("eyes"), QString(":eyes:"));
+        QCOMPARE(model.editorEmoji(":eyes:"), QString(":eyes:"));
+        QVERIFY(model.editorEmoji({}).isEmpty());
+        const QJsonObject link{{"channel_id", channel}, {"id", id}, {"display_name", "Link A"}, {"emoji", "eyes"},
                                {"type", "link"}, {"sort_order", 1}, {"link_url", "https://a.invalid/"}};
         server.channelBookmarkRows = QJsonArray{
             link, link,
@@ -446,19 +449,38 @@ private slots:
         model.open(file);
         QCOMPARE(links.size(), 1);
         QCOMPARE(files.size(), 1);
-        model.save(id, "Link B", "https://b.invalid/", {}, {});
+        auto renamed = link;
+        renamed.insert("display_name", "Link B");
+        server.channelBookmarkRows = {renamed};
+        model.save(id, "Link B", "https://a.invalid/", ":eyes:", {});
         QTRY_COMPARE(saved.size(), 2);
-        QVERIFY(server.bookmarkRequests.at(3).startsWith("PATCH "));
+        QVERIFY(server.bookmarkRequests.at(3).startsWith("PATCH /api/v4/channels/" + channel.toUtf8()
+                                                          + "/bookmarks/" + id.toUtf8() + " "));
+        const QJsonObject rename{{"display_name", "Link B"}};
+        QCOMPARE(QJsonDocument::fromJson(server.bookmarkBodies.at(3)).object(), rename);
         QTRY_COMPARE(server.bookmarkRequests.size(), 5);
+        QTRY_COMPARE(model.rows().size(), 1);
+        QCOMPARE(model.rows().first().toMap().value("display_name").toString(), QString("Link B"));
+        model.save(id, "Link B", "https://a.invalid/", ":eyes:", {});
+        QCOMPARE(server.bookmarkRequests.size(), 5);
+        QCOMPARE(saved.size(), 3);
         model.move(id, 0);
-        QTRY_COMPARE(saved.size(), 3);
+        QTRY_COMPARE(saved.size(), 4);
         QVERIFY(server.bookmarkRequests.at(5).contains("/sort_order "));
         QCOMPARE(server.bookmarkBodies.at(5), QByteArray("0"));
         QTRY_COMPARE(server.bookmarkRequests.size(), 7);
+        server.bookmarkStatus = "403 Forbidden";
+        model.save(id, "Link B", "https://b.invalid/", {}, {});
+        QTRY_COMPARE(errors.size(), 2);
+        QVERIFY(errors.last().first().toString().contains("HTTP 403"));
+        const QJsonObject edit{{"link_url", "https://b.invalid/"}, {"emoji", ""}};
+        QCOMPARE(QJsonDocument::fromJson(server.bookmarkBodies.last()).object(), edit);
+        QVERIFY(!model.busy());
+        server.bookmarkStatus = "200 OK";
         model.remove(id);
-        QTRY_COMPARE(saved.size(), 4);
-        QVERIFY(server.bookmarkRequests.at(7).startsWith("DELETE "));
-        QTRY_COMPARE(server.bookmarkRequests.size(), 9);
+        QTRY_COMPARE(saved.size(), 5);
+        QVERIFY(server.bookmarkRequests.at(8).startsWith("DELETE "));
+        QTRY_COMPARE(server.bookmarkRequests.size(), 10);
         model.setActive(false);
         server.channelBookmarkRows = QJsonArray{};
         emit backend.channelBookmarksChanged(channel);
