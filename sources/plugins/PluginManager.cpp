@@ -893,17 +893,6 @@ bool PluginManager::setPluginSettings(const QString& pluginId, const QVariantHas
     return true;
 }
 
-QStringList PluginManager::loadedPluginIds() const
-{
-    QStringList ids;
-    for (const auto& host : plugins_) {
-        if (host && host->isEnabled()) {
-            ids.push_back(host->id());
-        }
-    }
-    return ids;
-}
-
 QList<PluginManager::HeaderMenuAction> PluginManager::headerMenuActions(
     const QVariantHash& context) const
 {
