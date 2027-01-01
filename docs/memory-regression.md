@@ -102,3 +102,8 @@ requests remain visible in the HTTP totals without making them a hard gate.
 For local comparisons put the three standalone binaries named `release`,
 `master` and `candidate` in a directory and run
 `python3 tests/performance/compare.py /path/to/binaries /path/to/results`.
+
+For search, `queries_ms` measures the 100 sequential requests through pager
+completion. Wait for the pager signal instead of polling on fixed sleeps.
+Use the same fixture on all revisions. Historical polling-based wall times
+are not directly comparable with this metric.

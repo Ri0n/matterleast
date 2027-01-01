@@ -19,6 +19,7 @@
 #include "AccountTestSession.h"
 #include "backend/PendingPostService.h"
 #include "backend/PostRepository.h"
+#include "backend/PostCollectionPager.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendPost.h"
@@ -72,6 +73,7 @@ public:
     int ordinaryCount = 19;
     int hiddenCount = 16;
     int requests = 0;
+    int searches = 0;
     QStringList requestUrls;
     bool failNextCursor = false;
     int viewportResponseDelayMs = 0;
@@ -102,7 +104,10 @@ public:
                     // not accidentally serve history JSON to those services.
                     const bool history = url.path() == QStringLiteral("/api/v4/channels/channel/posts");
                     QByteArray body;
-                    if (history) {
+                    if (url.path() == QStringLiteral("/api/v4/posts/search")) {
+                        ++searches;
+                        body = QJsonDocument(postsResponse({})).toJson(QJsonDocument::Compact);
+                    } else if (history) {
                         ++requests;
                         requestUrls.push_back(url.toString());
                         body = QJsonDocument(postsResponse(QUrlQuery(url))).toJson(QJsonDocument::Compact);
@@ -332,6 +337,37 @@ private slots:
     void initTestCase()
     {
         QStandardPaths::setTestModeEnabled(true);
+    }
+
+    void oversizedSearchResponseIsOrderedBeforePaging()
+    {
+        HiddenHistoryServer server;
+        server.ordinaryCount = 24;
+        server.hiddenCount = 0;
+        auto first = rootPost(0, 24);
+        first.insert("create_at", timestamp(23));
+        server.postOverrides.insert(0, first);
+        QVERIFY(server.start());
+        SingleAccountTestSession fixture(QStringLiteral("search-order"));
+        fixture.backend.networkSession().setHost(server.baseUrl());
+        PostCollectionPager pager(fixture.account);
+        pager.sessionChanged(true);
+        QStringList ids;
+        connect(&pager, &PostCollectionPager::pageReady, this,
+                [&](const QVector<QJsonObject>& rows) {
+                    for (const auto& row : rows)
+                        ids.append(row.value("id").toString());
+                });
+        for (int expected : {10, 20, 24}) {
+            pager.loadNext(PostCollectionPager::Kind::Search, {}, QStringLiteral("term"));
+            QTRY_COMPARE(int(ids.size()), expected);
+        }
+        QStringList expected{postId(0)};
+        for (int i = 23; i > 0; --i)
+            expected.append(postId(i));
+        QCOMPARE(ids, expected);
+        QCOMPARE(server.searches, 1);
+        QVERIFY(!pager.hasMore());
     }
 
     void mixedNavigationStopsLoadingWhenViewportIsSatisfied()

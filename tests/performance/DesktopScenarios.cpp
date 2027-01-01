@@ -273,14 +273,31 @@ void search(Account& account, Server& server, QJsonObject& out)
     PostCollectionPager pager(account);
     pager.sessionChanged(true);
     int count = 0;
+    QEventLoop completion;
+    QTimer timeout;
+    timeout.setSingleShot(true);
+    QObject::connect(&timeout, &QTimer::timeout, &completion, &QEventLoop::quit);
+    QObject::connect(&pager, &PostCollectionPager::changed, &completion, [&] {
+        if (!pager.loading())
+            completion.quit();
+    });
     QObject::connect(&pager, &PostCollectionPager::pageReady,
                      [&](const QVector<QJsonObject>& page) { count += int(page.size()); });
+    QElapsedTimer timer;
+    timer.start();
     for (int i = 1; i <= 100; ++i) {
         pager.reset();
         pager.loadNext(PostCollectionPager::Kind::Search, {}, QString("term%1").arg(i));
-        until([&] { return !pager.loading(); }, "Search timed out");
+        // Quit on completion. Fixed polling sleeps can dominate loopback queries.
+        if (pager.loading()) {
+            timeout.start(30000);
+            completion.exec();
+            timeout.stop();
+        }
+        check(!pager.loading(), "Search timed out");
         check(count == 10 * i, "Search results missing");
     }
+    out["queries_ms"] = elapsed(timer);
     pager.reset();
     flushUi();
     out["results"] = count;

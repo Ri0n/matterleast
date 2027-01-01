@@ -98,6 +98,30 @@ QStringList sortedPostIds(const QJsonObject& postsObject,
     return result;
 }
 
+// Normalize keys once per hit, including full snapshots returned by
+// servers that ignore pagination.
+void sortSearchPage(QVector<QJsonObject>& posts)
+{
+    if (posts.size() < 2)
+        return;
+
+    struct Hit {
+        quint64 time;
+        QString id;
+        QJsonObject post;
+    };
+    QVector<Hit> hits;
+    hits.reserve(posts.size());
+    for (const auto& post : std::as_const(posts))
+        hits.append(Hit{post.value(QStringLiteral("create_at")).toVariant().toULongLong(),
+                        post.value(QStringLiteral("id")).toString(), post});
+    std::sort(hits.begin(), hits.end(), [](const Hit& lhs, const Hit& rhs) {
+        return PostSearchOrder::precedes(lhs.time, lhs.id, rhs.time, rhs.id);
+    });
+    for (int i = 0; i < hits.size(); ++i)
+        posts[i] = std::move(hits[i].post);
+}
+
 PostRepository::CollectionPage collectionPageFromDocument(
     QVariant status, const QJsonDocument& doc, int perPage)
 {
@@ -554,12 +578,7 @@ void PostRepository::searchPosts(const QString& teamId,
                 return;
             if (callback) {
                 auto result = collectionPageFromDocument(status, doc, safePerPage);
-                std::sort(result.posts.begin(), result.posts.end(),
-                    [](const QJsonObject& lhs, const QJsonObject& rhs) {
-                        return PostSearchOrder::precedes(
-                            lhs.value("create_at").toVariant().toULongLong(), lhs.value("id").toString(),
-                            rhs.value("create_at").toVariant().toULongLong(), rhs.value("id").toString());
-                    });
+                sortSearchPage(result.posts);
                 callback(result);
             }
         }));
