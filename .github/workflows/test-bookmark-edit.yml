@@ -1,0 +1,15 @@
+name: Test bookmark emoji picker on Android
+on:
+  push:
+    branches: [test/bookmark-emoji-a0e3dd7]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  android:
+    uses: ./.github/workflows/android-debug.yml
+    secrets: inherit
+    with:
+      version: '3.7'
+      source_ref: 'a0e3dd7581f3df511542506867b51551e2d3951d'
+      package_release: true
