@@ -38,7 +38,6 @@ public:
     bool initialized() const { return keyRequested; }
     enum class LocalState { WaitingForKey, Ready, Saved, MemoryOnly, WriteFailed };
     LocalState localState() const { return _localState; }
-    quint64 localRevision() const { return _localRevision; }
     bool localStoreLoaded() const { return _loadedLocalDrafts; }
     bool ownsStorage(const Storage& value) const { return &storage == &value; }
 

@@ -16,6 +16,7 @@ K = clang.CursorKind
 FUNCTIONS = {K.FUNCTION_DECL, K.CXX_METHOD, K.CONSTRUCTOR, K.DESTRUCTOR, K.CONVERSION_FUNCTION}
 REFERENCES = {K.CALL_EXPR, K.DECL_REF_EXPR, K.MEMBER_REF_EXPR, K.MEMBER_REF, K.TYPE_REF}
 CLASSES = {K.CLASS_DECL, K.STRUCT_DECL}
+EMPLACEMENT = {"emplace", "emplace_back", "emplace_front", "emplace_hint", "try_emplace"}
 TEST = re.compile(r"(^|/)(tests?|testing)/")
 DYNAMIC = re.compile(r'\b(?:Q_PROPERTY|SIGNAL|SLOT)\s*\(([^)]*)\)|"([a-zA-Z_]\w*)"')
 
@@ -145,6 +146,40 @@ class Audit:
             result[number] = current
         return result
 
+    def targets(self, cursor):
+        ref = cursor.referenced
+        if not ref or not ref.location.file:
+            return
+        if self.local(ref.location.file.name):
+            yield ref.get_usr()
+            return
+        if (cursor.kind != K.CALL_EXPR or ref.spelling not in EMPLACEMENT
+                or not ref.location.is_in_system_header):
+            return
+
+        # Follow instantiated library calls only until they re-enter project code.
+        # Keep the original caller so an unused factory cannot root a constructor.
+        pending, seen = [ref], set()
+        while pending:
+            method = pending.pop()
+            key = method.get_usr()
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            body = method.get_definition()
+            if not body:
+                continue
+            for node in body.walk_preorder():
+                if node.kind != K.CALL_EXPR:
+                    continue
+                callee = node.referenced
+                if not callee or not callee.location.file:
+                    continue
+                if self.local(callee.location.file.name):
+                    yield callee.get_usr()
+                elif callee.location.is_in_system_header:
+                    pending.append(callee)
+
     def walk(self, cursor, test, owner=None):
         location = cursor.location
         path = self.local(location.file.name) if location.file else None
@@ -157,6 +192,9 @@ class Audit:
                 return
             lines = self.lines(path)
             line = location.line
+            if (kind == K.STRUCT_DECL and cursor.spelling == "QPrivateSignal"
+                    and re.match(r"Q_OBJECT\b", lines[line-1][location.column-1:])):
+                return
             prefix = "\n".join(lines[max(0, line-2):line])
             section = self.sections(path).get(line, "")
             signal = kind == K.CXX_METHOD and ("Q_SIGNAL " in prefix or
@@ -189,9 +227,7 @@ class Audit:
                     loc=cursor.extent.end.line - cursor.extent.start.line + 1)
 
         elif kind in REFERENCES:
-            ref = cursor.referenced
-            if ref and ref.location.file and self.local(ref.location.file.name):
-                target = ref.get_usr()
+            for target in self.targets(cursor):
                 if target:
                     if owner:
                         self.edges[test][owner].add(target)

@@ -212,13 +212,6 @@ void openGroupConversionDialog(Account& account, Backend& backend, const QString
 
 } // namespace
 
-QString ConversationActionsMenu::channelWebUrl(Backend& backend,
-                                                const BackendChannel& channel,
-                                                const QString& preferredTeamId)
-{
-    return ConversationReference::webUrl(backend, channel, preferredTeamId);
-}
-
 void ConversationActionsMenu::addNotifications(QMenu& menu, Account& account,
                                                 const QString& id, const QString& categoryTeam)
 {

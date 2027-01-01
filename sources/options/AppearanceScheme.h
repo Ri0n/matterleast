@@ -8,12 +8,6 @@
 
 namespace Mattermost::AppearanceScheme {
 
-inline bool isNamedScheme(const QString& scheme)
-{
-    return scheme != QLatin1String("light") && scheme != QLatin1String("dark")
-        && AppearanceCatalog::current().contains(scheme);
-}
-
 inline bool isManualScheme(const QString& scheme)
 {
     return scheme == QLatin1String("builtin-light") || scheme == QLatin1String("builtin-dark")

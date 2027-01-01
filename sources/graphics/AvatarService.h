@@ -38,7 +38,6 @@ public:
     // Per-account encoded payload budget, independent of Qt's decoded cache.
     static constexpr qint64 DefaultEncodedByteBudget = 16 * 1024 * 1024;
     void setEncodedByteBudget(qint64 bytes);
-    qint64 encodedByteBudget() const { return _encodedByteBudget; }
     qint64 residentEncodedBytes() const { return _residentEncodedBytes; }
 
 private:
