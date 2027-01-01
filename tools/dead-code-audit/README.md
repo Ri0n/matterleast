@@ -38,6 +38,11 @@ headers. Check its diagnostics before using unusedFunction as supporting evidenc
   strongly connected components among production candidates.
 - Clang USRs distinguish overloads and unite declarations with definitions.
   The scan follows direct calls and references, including address-taking.
+  For system-header emplace, emplace_back, emplace_front, emplace_hint and
+  try_emplace calls it also follows instantiated helper calls back into project
+  code. This requires definitions visible to libclang. The original caller
+  retains the edge, so a test-only insertion stays on the test graph.
+  The QPrivateSignal marker emitted by Q_OBJECT is excluded from the inventory.
   Entry points, virtual methods, destructors, global references, public paths
   and recognized slots/invokables are conservative roots. Names in Q_PROPERTY,
   SIGNAL/SLOT, simple strings, UI files and QML/JS can protect all overloads.

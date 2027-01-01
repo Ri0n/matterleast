@@ -78,6 +78,49 @@ int main() { tested(); }
         kept = self.audit("--exceptions", "keep.json")
         self.assertEqual([r["name"] for r in kept["candidates"] if r["cycle"]], [])
 
+    def test_qobject_marker(self):
+        (self.root / "app.cpp").write_text("""
+#define Q_OBJECT struct QPrivateSignal {};
+struct Generated { Q_OBJECT };
+struct Written { struct QPrivateSignal {}; };
+int main() {}
+""")
+        names = {row["name"] for row in self.audit()["candidates"]}
+        self.assertNotIn("Generated::QPrivateSignal", names)
+        self.assertIn("Written::QPrivateSignal", names)
+
+    def test_emplacement(self):
+        # Keep the fixture independent of the installed C++ library and sysroot.
+        (self.root / "build/container.h").write_text("""
+#pragma clang system_header
+template<class T> struct Container {
+    template<class V> void construct(V value) { T item(value); }
+    template<class V> void emplace(V value) { construct(value); }
+};
+""")
+        (self.root / "item.h").write_text("""
+#include "build/container.h"
+struct Record {
+    explicit Record(int) {}
+    explicit Record(double) {}
+    explicit Record(char) {}
+};
+""")
+        (self.root / "app.cpp").write_text("""
+#include "item.h"
+void unused() { Container<Record>().emplace('a'); }
+int main() { Container<Record>().emplace(1); }
+""")
+        (self.root / "tests/check.cpp").write_text("""
+#include "../item.h"
+int main() { Container<Record>().emplace(1.5); }
+""")
+        rows = {row["name"]: row for row in self.audit()["candidates"]}
+        self.assertNotIn("Record::Record(int)", rows)
+        self.assertEqual(rows["Record::Record(double)"]["status"], "test-only")
+        self.assertEqual(rows["Record::Record(char)"]["status"], "unreached")
+        self.assertIn(rows["unused()"]["id"], rows["Record::Record(char)"]["production_callers"])
+
     def test_assets_and_unscanned_platform(self):
         (self.root / "platform.cpp").write_text("void callback() { isolated(); }")
         (self.root / "assets.qrc").write_text(
