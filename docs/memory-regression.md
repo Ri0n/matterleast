@@ -67,3 +67,38 @@ driver with verified synchronization barriers for login, controlled history
 sizes, sequential channel switching, closing tabs and reconnect cycles.
 Do not claim those end-to-end phases or an automated bisect are covered by
 the current proxy tests. Android is outside this Linux desktop benchmark.
+
+## Desktop performance scenarios
+
+Run **Desktop performance** from Actions on the desired candidate branch.
+The introduction PR also runs it automatically. Ordinary PRs and pushes do
+not build the scenarios. The job resolves the GitHub latest published
+release, `origin/master` and the selected commit once per run. It uses one
+runner, Qt 5, Release builds without multimedia, and a job-local compiler
+cache. Only the standalone fixture is added to each temporary worktree.
+Each revision must support the same account, navigation and widget APIs.
+An incompatible baseline fails visibly rather than silently dropping cases.
+
+The summary compares one fresh Linux offscreen process per revision and
+scenario. The artifact includes the commit IDs, toolchain, logs, JSON and
+Markdown. Every process uses a new profile and a synthetic loopback server.
+HTTP totals include initialization. Timing, CPU, timer events, RSS and
+whole-process high-water marks are informational. Repeat a run before
+drawing conclusions from small differences. The server shares the process
+and contributes to its CPU and memory totals.
+
+| Case | Workload and interpretation |
+| --- | --- |
+| stress | 500 switches across ten channels and 50 thread open/close cycles. Each closed thread must be destroyed. Widget and RSS growth start after opening the ten tabs. This exercises churn, not long wall-clock expiry. |
+| large | Seed 10,000 synthetic posts in memory, then open the channel with the complete navigation context. Seed time is separate from time to the first materialized viewport. |
+| avatars | Load 500 distinct PNGs through AvatarService, then request and read them twice. Count distinct decoded pixmap identities at delivery and on both passes, not internal codec calls. Enforce the encoded byte budget and one request per user. |
+| idle | Open 30 channel tabs and observe process CPU, GUI timer and paint events and requests during ten seconds without input. |
+| scroll | Traverse 1,000 mixed Markdown posts in 100 steps. Median and p95 include synchronous scrolling, event processing and offscreen repaint. They exclude display refresh. Count distinct observed row widgets and peak materialization. |
+| search | Submit 100 sequential queries through PostCollectionPager. Expect ten results and one request per query. Reset the pager before measuring residual memory. |
+
+The timeline cases check the production materialization limit. The comparison
+flags extra history or thread requests against master. Timer-driven background
+requests remain visible in the HTTP totals without making them a hard gate.
+For local comparisons put the three standalone binaries named `release`,
+`master` and `candidate` in a directory and run
+`python3 tests/performance/compare.py /path/to/binaries /path/to/results`.
