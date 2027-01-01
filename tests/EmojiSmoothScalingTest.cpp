@@ -5,6 +5,7 @@
 #include <QTemporaryDir>
 
 #include "ui/EmojiRaster.h"
+#include "chat-area/post/AnimatedEmojiPreview_p.h"
 #include "AnimatedEmojiFixture.h"
 
 using namespace Mattermost;
@@ -84,6 +85,27 @@ private slots:
         QVERIFY(still.save(staticPath, "PNG"));
         QVERIFY(EmojiRaster::animationFormat(staticPath).isEmpty());
         QVERIFY(EmojiRaster::animationFormat(QStringLiteral("https://example.invalid/emoji.gif")).isEmpty());
+    }
+
+    void sharedAnimationFallbackTracksSourceAndSize()
+    {
+        if (!QImageReader::supportedImageFormats().contains("gif"))
+            QSKIP("Qt GIF image plugin unavailable");
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto path = directory.filePath(QStringLiteral("animated.png"));
+        QVERIFY(AnimatedEmojiFixture::write(path));
+        const QSize size(12, 12);
+        const auto frame = animatedEmojiPreview(path, size);
+        QCOMPARE(frame.format, QByteArray("gif"));
+        QCOMPARE(frame.first.size(), size);
+        QCOMPARE(animatedEmojiPreview(path, size).first.cacheKey(), frame.first.cacheKey());
+        QCOMPARE(animatedEmojiPreview(path, QSize(8, 8)).first.size(), QSize(8, 8));
+        QVERIFY(AnimatedEmojiFixture::write(path, true));
+        QVERIFY(animatedEmojiPreview(path, size).first != frame.first);
+        QVERIFY(QFile::remove(path));
+        QVERIFY(animatedEmojiPreview(path, size).first.isNull());
+        QVERIFY(animatedEmojiPreview(QStringLiteral("https://example.invalid/icon.gif"), size).first.isNull());
     }
 
     void preservesAspectRatioAndRejectsRemoteSources()

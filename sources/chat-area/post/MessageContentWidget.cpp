@@ -30,7 +30,6 @@
 #include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QImage>
-#include <QHash>
 #include <QMetaObject>
 #include <QMouseEvent>
 #include <QRegion>
@@ -77,6 +76,7 @@
 #include "ui/IconUtils.h"
 #include "ui/WidgetPreviewRequests.h"
 #include "ui/EmojiPresentation.h"
+#include "AnimatedEmojiPreview_p.h"
 
 #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
 #include "qsourcehighliter.h"
@@ -231,18 +231,17 @@ public:
         measurement.documentLayout()->registerHandler(objectType, this);
     }
 
-    void replaceImages(QTextDocument& document, const EmojiRegistry* registry)
-    {
-        clear();
-        if (!registry)
-            return;
+    struct Replacement {
+        int position;
+        int length;
+        QTextImageFormat image;
+        QString source;
+        QSize size;
+        AnimatedEmojiPreview preview;
+    };
 
-        struct Replacement {
-            int position;
-            int length;
-            QTextImageFormat image;
-            QByteArray format;
-        };
+    static QVector<Replacement> collectImages(const QTextDocument& document, const EmojiRegistry& registry)
+    {
         QVector<Replacement> replacements;
         for (auto block = document.begin(); block.isValid(); block = block.next()) {
             for (auto it = block.begin(); !it.atEnd(); ++it) {
@@ -251,40 +250,31 @@ public:
                     continue;
                 const auto image = fragment.charFormat().toImageFormat();
                 if (!image.hasProperty(MessageFormatter::RegistryEmojiSourceProperty)
-                    || !registry->isCustomEmojiPath(image.name()))
+                    || !registry.isCustomEmojiPath(image.name()))
                     continue;
-                const auto format = EmojiRaster::animationFormat(image.name());
-                if (!format.isEmpty())
-                    replacements.push_back({fragment.position(), fragment.length(), image, format});
+                const auto source = EmojiRaster::sourcePath(image.name());
+                const QSize size(qRound(image.width()), qRound(image.height()));
+                const auto preview = animatedEmojiPreview(source, size);
+                if (!preview.first.isNull())
+                    replacements.push_back({fragment.position(), fragment.length(), image, source, size, preview});
             }
         }
+        return replacements;
+    }
 
-        QHash<QString, QImage> fallbacks;
+    void replaceImages(QTextDocument& document, const QVector<Replacement>& replacements)
+    {
+        clear();
         for (const auto& replacement : replacements) {
-            const QString source = EmojiRaster::sourcePath(replacement.image.name());
-            const QSize size(qRound(replacement.image.width()), qRound(replacement.image.height()));
-            if (size.isEmpty())
-                continue;
-            const QString key = source + QLatin1Char('\n') + QString::number(size.width())
-                + QLatin1Char('x') + QString::number(size.height());
-            auto first = fallbacks.value(key);
-            if (first.isNull()) {
-                QImageReader reader(source, replacement.format);
-                const QImage decoded = reader.read();
-                if (decoded.isNull())
-                    continue;
-                first = decoded.scaled(size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-                fallbacks.insert(key, first);
-            }
             // A fragment can hold several adjacent equal image objects.
             // Share the fallback pixels within this document too.
             for (int i = 0; i < replacement.length; ++i) {
                 const auto id = itc->nextId();
                 Entry entry;
-                entry.source = source;
-                entry.format = replacement.format;
-                entry.size = size;
-                entry.first = first;
+                entry.source = replacement.source;
+                entry.format = replacement.preview.format;
+                entry.size = replacement.size;
+                entry.first = replacement.preview.first;
                 entries_.emplace(id, std::move(entry));
 
                 QTextCharFormat format(replacement.image);
@@ -633,25 +623,11 @@ private:
         EmojiPresentation::applyUnicode(*document(), mode);
         EmojiPresentation::apply(*document(), mode, _emojiRegistry);
         if (_emojiRegistry) {
-            // Only allocate QITE for a document that actually has an
-            // animated registry image.
-            bool hasAnimation = false;
-            for (auto block = document()->begin(); block.isValid() && !hasAnimation; block = block.next()) {
-                for (auto it = block.begin(); !it.atEnd(); ++it) {
-                    const auto fragment = it.fragment();
-                    if (fragment.isValid() && fragment.charFormat().isImageFormat()
-                        && fragment.charFormat().hasProperty(MessageFormatter::RegistryEmojiSourceProperty)
-                        && _emojiRegistry->isCustomEmojiPath(fragment.charFormat().toImageFormat().name())
-                        && !EmojiRaster::animationFormat(fragment.charFormat().toImageFormat().name()).isEmpty()) {
-                        hasAnimation = true;
-                        break;
-                    }
-                }
-            }
-            if (hasAnimation && !animatedEmoji_)
+            const auto images = AnimatedEmojiController::collectImages(*document(), *_emojiRegistry);
+            if (!images.isEmpty() && !animatedEmoji_)
                 animatedEmoji_ = new AnimatedEmojiController(new InteractiveText(this));
             if (animatedEmoji_)
-                animatedEmoji_->replaceImages(*document(), _emojiRegistry);
+                animatedEmoji_->replaceImages(*document(), images);
         }
         applyWrapMode();
         scheduleHeightUpdate();

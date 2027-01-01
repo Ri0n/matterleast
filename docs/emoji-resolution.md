@@ -295,6 +295,12 @@ intrinsic size, and frame changes leave document contents and height alone.
 The QITE handler is also registered on the temporary reading-width measurement
 document.
 
+Desktop message documents share a GUI-thread cache of scaled first frames
+with a 1 MiB budget. Only registry-approved local images qualify. Keys use
+the source path, file size, modification time and display dimensions.
+Eviction drops the cache reference only. Existing documents keep their
+fallback pixels, and the playback scheduler retains no extra subscriptions.
+
 An opaque frame uses the same rendering approach as inline video. An
 input-transparent QWidget inside the text viewport paints the frame in the
 shared backing store. Frame updates dirty the child directly, skipping the
