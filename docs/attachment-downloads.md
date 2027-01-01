@@ -5,6 +5,14 @@ work. On desktop, a hidden widget or minimized window retains pending preview
 requests until shown/restored; edited or removed message content discards its
 pending work. Remote image cards reserve bounded placeholder geometry before
 waiting for visibility, including files without server-supplied dimensions.
+
+Desktop inline attachments downsample on the worker to the configured preview
+rectangle in device pixels. Layout uses the original preview aspect ratio.
+Resizing, switching to a grid, or raising the limit reuses the retained raster
+without another transfer. Growth beyond its resolution can look softer until
+the card is rebuilt. Explicit viewer and clipboard downloads still decode at
+full resolution. Decoder scratch space is separate from retained pixel memory.
+
 On Quick, message previews are enabled only while the containing
 conversation/collection is visible and the application is active; a parked
 channel underneath a thread does not start downloads. The normal bounded

@@ -66,7 +66,8 @@ public:
 private:
     void mousePressEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
-    void setPreviewPixmap(QPixmap pixmap);
+    QSize rasterBounds() const;
+    void setPreviewPixmap(QPixmap pixmap, QSize intrinsic);
     void showPreviewFallback(bool notify = true);
     void updatePreviewPixmap(bool notify = true);
     void updateTilePreview();
@@ -78,6 +79,7 @@ private:
     Ui::AttachedImageFile*	ui;
     BackendFile                 file_;
     QPixmap                     sourcePixmap;
+    QSize                       intrinsicSize;
     QSize                       tileSize;
     int                         availableWidth = QWIDGETSIZE_MAX;
     QPoint                      _pressPosition;
