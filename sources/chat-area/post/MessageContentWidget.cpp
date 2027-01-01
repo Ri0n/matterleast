@@ -108,6 +108,28 @@ QSize inlineImageBounds(const QTextBrowser& browser)
     return QSize(maxWidth, maxHeight);
 }
 
+void invalidateInlineImage(QTextDocument& document, const QUrl& source)
+{
+    if (document.blockCount() == 1) {
+        document.markContentsDirty(0, document.characterCount());
+        return;
+    }
+    // A failed external image may have become a link since the request was
+    // queued, so resolve positions against the current document.
+    for (auto block = document.begin(); block.isValid(); block = block.next()) {
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const auto fragment = it.fragment();
+            if (!fragment.isValid() || !fragment.charFormat().isImageFormat())
+                continue;
+            const auto format = fragment.charFormat().toImageFormat();
+            if (QUrl(format.name()) == source) {
+                document.markContentsDirty(fragment.position(), fragment.length());
+                break; // Qt lays out the entire paragraph, including repeated images.
+            }
+        }
+    }
+}
+
 class AnimatedEmojiFrame final : public QWidget
 {
 public:
@@ -471,17 +493,9 @@ public:
         finishContent(jumboEmoji);
     }
 
-    void setImageResource(const QUrl& resourceUrl, const QImage& image)
+    void invalidateImageLayout()
     {
-        if (image.isNull()) {
-            return;
-        }
-
-        QTextDocument* target = document();
         naturalWidth_ = -1;
-        target->addResource(QTextDocument::ImageResource, resourceUrl, image);
-        target->markContentsDirty(0, target->characterCount());
-        viewport()->update();
         scheduleHeightUpdate();
     }
 
@@ -1883,15 +1897,14 @@ void MessageContentWidget::publishInlineImage(QTextBrowser* browser, const QUrl&
 {
     // The viewport or configured limit may have shrunk while decoding.
     image = PreviewImage::inlineRaster(std::move(image), inlineImageBounds(*browser));
-    if (auto* quote = qobject_cast<QuotedPostPreview*>(browser->parentWidget())) {
-        QTextDocument* document = browser->document();
-        document->addResource(QTextDocument::ImageResource, source, image);
-        document->markContentsDirty(0, document->characterCount());
-        browser->viewport()->update();
+    auto* document = browser->document();
+    document->addResource(QTextDocument::ImageResource, source, image);
+    invalidateInlineImage(*document, source);
+    browser->viewport()->update();
+    if (auto* quote = qobject_cast<QuotedPostPreview*>(browser->parentWidget()))
         quote->invalidateTextLayout();
-    } else {
-        static_cast<WrappedRichText*>(browser)->setImageResource(source, image);
-    }
+    else
+        static_cast<WrappedRichText*>(browser)->invalidateImageLayout();
     scheduleDimensionsChanged();
 }
 
