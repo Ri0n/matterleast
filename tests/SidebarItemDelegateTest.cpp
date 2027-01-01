@@ -318,8 +318,9 @@ private slots:
         option.palette.setColor(QPalette::Base, Qt::white);
         option.palette.setColor(QPalette::Text, Qt::black);
         bool nested = false;
-        const auto render = [&](int row) {
-            QImage image(option.rect.size(), QImage::Format_RGB32);
+        const auto render = [&](int row, qreal scale = 1.0) {
+            QImage image(option.rect.size() * scale, QImage::Format_RGB32);
+            image.setDevicePixelRatio(scale);
             image.fill(Qt::white);
             QPainter painter(&image);
             const auto parent = model.index(row, 0);
@@ -357,6 +358,13 @@ private slots:
         QVERIFY(colored(render(0), false) > 0);
         first.addCustomEmoji(name, redPath);
         QCOMPARE(render(0), cached);
+        QCOMPARE(requestedFirst.size(), 1);
+
+        // Compare the original paint with the cached raster at fractional DPR.
+        preview = QStringLiteral("A ") + shortcode + QStringLiteral(" B");
+        const auto original = render(0, 1.5);
+        QVERIFY(colored(original, true) > 0);
+        QCOMPARE(render(0, 1.5), original);
         QCOMPARE(requestedFirst.size(), 1);
 
         // Unknown, protected and off-preview tokens stay literal.

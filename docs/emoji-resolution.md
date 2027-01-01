@@ -368,3 +368,7 @@ from Qt's shared avatar cache. Resolve named tokens once using the existing
 local-only or normal lookup policy before checking pixels. Their positions
 and image cache keys distinguish custom replacements and different accounts.
 Apply opacity at composition time. Ordinary text still uses direct painting.
+For 32-bit ARGB rasters the delegate drops transparent right padding when
+at least a quarter of the width is empty. It preserves the origin and
+charges at least the full logical area at 1x, even for short snippets. Larger
+HiDPI rasters count at their actual retained pixel size.

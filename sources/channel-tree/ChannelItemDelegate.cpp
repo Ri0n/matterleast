@@ -222,6 +222,30 @@ void paintPreviewLine(QPainter& painter, const QRect& rect, const QString& text,
     painter.restore();
 }
 
+// Trim only transparent trailing columns in device pixels. Measuring the
+// text instead can clip italic overhang, bidi runs or a custom emoji.
+QPixmap trimPreviewPadding(const QPixmap& line)
+{
+    const QImage image = line.toImage();
+    if (image.format() != QImage::Format_ARGB32_Premultiplied
+        && image.format() != QImage::Format_ARGB32)
+        return line;
+
+    int width = 0;
+    for (int y = 0; y < image.height(); ++y) {
+        const auto* row = reinterpret_cast<const QRgb*>(image.constScanLine(y));
+        for (int x = image.width() - 1; x >= width; --x) {
+            if (qAlpha(row[x])) {
+                width = x + 1;
+                break;
+            }
+        }
+        if (width * 4 > image.width() * 3)
+            return line; // Avoid a copy for small savings.
+    }
+    return width ? line.copy(0, 0, width, image.height()) : line;
+}
+
 void drawConversationPreview(QCache<QString, QPixmap>& cache, QPainter& painter,
                              const QRect& rect, const QString& text,
                              EmojiRegistry* registry, bool localOnly = false)
@@ -262,7 +286,8 @@ void drawConversationPreview(QCache<QString, QPixmap>& cache, QPainter& painter,
     });
     const auto dpr = painter.device()->devicePixelRatioF();
     const QSize pixels(qCeil(rect.width() * dpr), qCeil(rect.height() * dpr));
-    const qint64 cost = qint64(pixels.width()) * pixels.height() * 4 + text.size() * 2 + 256;
+    const qint64 overhead = text.size() * 2 + 256;
+    const qint64 cost = qint64(pixels.width()) * pixels.height() * 4 + overhead;
     if (!complex || cost > cache.maxCost() / 4) {
         paintPreviewLine(painter, rect, text, tokens);
         return;
@@ -286,7 +311,11 @@ void drawConversationPreview(QCache<QString, QPixmap>& cache, QPainter& painter,
     }
     // Opacity belongs to the destination painter, including during animation.
     painter.drawPixmap(rect.topLeft(), line);
-    cache.insert(key, new QPixmap(line), int(cost));
+    const auto trimmed = trimPreviewPadding(line);
+    // Let HiDPI rows benefit from trimming, but bound the entry count as
+    // tightly as at 1x even for very short snippets.
+    const int area = qMax(trimmed.width() * trimmed.height(), rect.width() * rect.height());
+    cache.insert(key, new QPixmap(trimmed), int(area * 4 + overhead));
 }
 
 bool isTeamRow(const QModelIndex& index)
