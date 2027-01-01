@@ -40,8 +40,6 @@ public:
                      QString rootId,
                      QObject* parent = nullptr, ChannelHistoryMode mode = ChannelHistoryMode::Collapsed);
 
-    const QString& rootPostId() const { return rootId; }
-    const QString& conversationChannelId() const { return channelId; }
     int itemCount() const override;
     QVector<int> availableIndices() const override;
     bool isAvailable(int index) const override;
