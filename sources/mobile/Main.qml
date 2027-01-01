@@ -3281,7 +3281,8 @@ ApplicationWindow {
             RowLayout {
                 objectName: "channelBookmarkBar"
                 Layout.fillWidth: true
-                Layout.preferredHeight: 44
+                Layout.minimumHeight: 44
+                Layout.maximumHeight: 44
                 spacing: 0
                 visible: window.controller.bookmarks.rows.length > 0 && !window.controller.rootId.length
                 ListView {
