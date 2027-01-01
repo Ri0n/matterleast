@@ -5316,16 +5316,6 @@
         <source>Remove from recent statuses</source>
         <translation>Убрать из недавних статусов</translation>
     </message>
-    <message>
-        <location filename="../sources/ui/CustomStatusEditorDialog.cpp" line="419"/>
-        <source>Choose an emoji</source>
-        <translation>Выбрать эмодзи</translation>
-    </message>
-    <message>
-        <location filename="../sources/ui/CustomStatusEditorDialog.cpp" line="420"/>
-        <source>Change emoji: %1 (Backspace at the start removes it)</source>
-        <translation>Изменить эмодзи: %1 (Backspace в начале удаляет его)</translation>
-    </message>
 </context>
 <context>
     <name>Mattermost::EmojiPickerWidget</name>
@@ -10663,19 +10653,9 @@ Option 3
         <translation>Пользовательский статус</translation>
     </message>
     <message>
-        <location filename="../sources/mobile/OwnStatusPopup.qml" line="363"/>
-        <source>Choose emoji</source>
-        <translation>Выбрать эмодзи</translation>
-    </message>
-    <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="377"/>
         <source>Set a status</source>
         <translation>Установить статус</translation>
-    </message>
-    <message>
-        <location filename="../sources/mobile/OwnStatusPopup.qml" line="383"/>
-        <source>Remove emoji</source>
-        <translation>Удалить эмодзи</translation>
     </message>
     <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="398"/>
@@ -14171,10 +14151,6 @@ Failed to change plugin state.</source>
         <translation>Изменить закладку</translation>
     </message>
     <message>
-        <source>Optional emoji or :name:</source>
-        <translation>Эмодзи или :имя: (необязательно)</translation>
-    </message>
-    <message>
         <source>Remove this bookmark for everyone in the channel?</source>
         <translation>Удалить эту закладку у всех участников канала?</translation>
     </message>
@@ -14193,10 +14169,6 @@ Failed to change plugin state.</source>
 </context>
 <context>
     <name>Mattermost::BookmarkBar</name>
-    <message>
-        <source>Choose emoji</source>
-        <translation>Выбрать эмодзи</translation>
-    </message>
     <message>
         <source>Saving…</source>
         <translation>Сохранение…</translation>
@@ -14250,10 +14222,6 @@ Failed to change plugin state.</source>
         <translation>Файл</translation>
     </message>
     <message>
-        <source>Icon</source>
-        <translation>Значок</translation>
-    </message>
-    <message>
         <source>Link</source>
         <translation>Ссылка</translation>
     </message>
@@ -14272,10 +14240,6 @@ Failed to change plugin state.</source>
     <message>
         <source>Open</source>
         <translation>Открыть</translation>
-    </message>
-    <message>
-        <source>Optional emoji or :name:</source>
-        <translation>Эмодзи или :имя: (необязательно)</translation>
     </message>
     <message>
         <source>Or attach</source>
@@ -14481,6 +14445,28 @@ Failed to change plugin state.</source>
     <message>
         <source>Export…</source>
         <translation>Экспорт…</translation>
+    </message>
+</context>
+<context>
+    <name>Mattermost::EmojiLineEdit</name>
+    <message>
+        <source>Choose an emoji</source>
+        <translation>Выбрать эмодзи</translation>
+    </message>
+    <message>
+        <source>Change emoji: %1 (Backspace at the start removes it)</source>
+        <translation>Изменить эмодзи: %1 (Backspace в начале удаляет его)</translation>
+    </message>
+</context>
+<context>
+    <name>EmojiTextField</name>
+    <message>
+        <source>Choose emoji</source>
+        <translation>Выбрать эмодзи</translation>
+    </message>
+    <message>
+        <source>Remove emoji</source>
+        <translation>Удалить эмодзи</translation>
     </message>
 </context>
 </TS>

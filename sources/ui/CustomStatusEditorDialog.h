@@ -8,12 +8,9 @@
 
 #include "backend/types/BackendUserProps.h"
 
-class QAction;
 class QComboBox;
-class QEvent;
 class QLabel;
 class QDateTimeEdit;
-class QLineEdit;
 class QPushButton;
 class QVBoxLayout;
 class QWidget;
@@ -22,6 +19,7 @@ namespace Mattermost {
 
 class Backend;
 class EmojiRegistry;
+class EmojiLineEdit;
 
 // A single editor for arbitrary and suggested Mattermost custom statuses.
 // Suggestions populate the same form; they never bypass explicit confirmation.
@@ -49,16 +47,8 @@ private:
     QPushButton* createSuggestionButton(const BackendUserCustomStatus& suggestion,
                                         const QString& objectName, QWidget* parent);
     void updateSuggestionVisibility();
-    void setSelectedEmoji(const QString& name);
-    void updateEmojiAction();
-    bool eventFilter(QObject* watched, QEvent* event) override;
-    void changeEvent(QEvent* event) override;
-
-    QPointer<Backend> m_session;
     EmojiRegistry& m_registry;
-    QLineEdit* m_text = nullptr;
-    QAction* m_emojiAction = nullptr;
-    QString m_selectedEmoji;
+    EmojiLineEdit* m_text = nullptr;
     QComboBox* m_duration = nullptr;
     QDateTimeEdit* m_expiration = nullptr;
     QLabel* m_expirationLabel = nullptr;

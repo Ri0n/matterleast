@@ -212,6 +212,13 @@ BackendMultiServerLoginTest exercises the list and write routes, event refresh,
 sorting, filtering, and link/file dispatch with synthetic data. Manual checks
 include narrow layouts, Android Back and a channel switch during file selection.
 
+Bookmark titles and custom statuses use the same emoji field in each frontend.
+Quick opens the shared picker inline. Back cancels selection without losing the
+draft. Widgets uses a leading action and Backspace at the start clears the emoji.
+The emoji name stays separate from the text. Only changed bookmark fields go
+into PATCH, including an explicit empty name to remove an emoji. Quick smoke
+covers picker cancellation, and the Widgets test checks the saved payload.
+
 ### Markdown pages
 
 The shared BookmarkPage controller opens UTF-8 .md attachments on demand (256 KiB

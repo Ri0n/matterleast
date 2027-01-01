@@ -226,12 +226,6 @@ void ChannelBookmarks::move(const QString& id, int position)
     request(Op::Move, id, {}, position);
 }
 
-QString ChannelBookmarks::editorEmoji(const QString& name) const
-{
-    static const QRegularExpression shortcode(QStringLiteral("^[a-zA-Z0-9_+-]+$"));
-    return shortcode.match(name).hasMatch() ? QStringLiteral(":%1:").arg(name) : name;
-}
-
 void ChannelBookmarks::save(const QString& id, const QString& title, const QString& url,
                             const QString& emoji, const QUrl& file)
 {

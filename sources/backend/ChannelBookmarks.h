@@ -30,7 +30,6 @@ public:
     bool busy() const { return writing_; }
     QVariantList rows() const { return rows_; }
     static QVariantList parse(const QJsonArray& data, const QString& channelId);
-    Q_INVOKABLE QString editorEmoji(const QString& name) const;
     Q_INVOKABLE void open(const QString& id);
     Q_INVOKABLE void save(const QString& id, const QString& title, const QString& url,
                           const QString& emoji, const QUrl& file);

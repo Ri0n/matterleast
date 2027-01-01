@@ -4,7 +4,7 @@
 #include "backend/AttachmentService.h"
 #include "backend/PlainTextAttachment.h"
 #include "backend/types/BackendFile.h"
-#include "choose-emoji-dialog/ChooseEmojiDialog.h"
+#include "ui/EmojiLineEdit.h"
 #include "options/DownloadLocation.h"
 #include "options/MLOptions.h"
 #include "post/MessageContentWidget.h"
@@ -12,7 +12,6 @@
 #include "post/attachments/AttachmentSaveFile.h"
 #include "Settings.h"
 #include "ui/BusyIndicator.h"
-#include "ui/ThemeIconWidgets.h"
 #include "navigation/AppNavigationService.h"
 #include "ui/EmojiRaster.h"
 #include "ui/IconUtils.h"
@@ -324,11 +323,11 @@ void BookmarkBar::edit(const QVariantMap& row)
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setWindowTitle(id.isEmpty() ? tr("Add bookmark") : tr("Edit bookmark"));
     auto* form = new QFormLayout(dialog);
-    auto* title = new QLineEdit(row.value("display_name").toString());
+    auto* title = new EmojiLineEdit(account_.emojiRegistry(), account_.backend(), QStringLiteral("bookmark"), dialog);
+    title->setText(row.value("display_name").toString());
+    title->setEmoji(row.value("emoji").toString());
     title->setObjectName("bookmarkTitle");
     auto* link = new QLineEdit(row.value("link_url").toString());
-    auto* emoji = new QLineEdit(model_.editorEmoji(row.value("emoji").toString()));
-    emoji->setPlaceholderText(tr("Optional emoji or :name:"));
     auto* file = new QPushButton(tr("Choose file…"));
     file->setObjectName("bookmarkFile");
     const bool isFile = row.value("type") == "file";
@@ -346,23 +345,6 @@ void BookmarkBar::edit(const QVariantMap& row)
         file->setParent(dialog);
         file->hide();
     }
-    auto* iconRow = new QHBoxLayout;
-    auto* choose = new ThemeIconButton(dialog);
-    choose->setObjectName("bookmarkEmojiButton");
-    choose->setAutoDefault(false);
-    choose->setProperty(ThemeIconResourceProperty, QStringLiteral(":/icons/emoji"));
-    choose->setToolTip(tr("Choose emoji"));
-    choose->setAccessibleName(choose->toolTip());
-    sizeInterfaceAction(choose, 18, {28, 28});
-    iconRow->addWidget(emoji, 1);
-    iconRow->addWidget(choose);
-    form->addRow(tr("Icon"), iconRow);
-    connect(choose, &QPushButton::clicked, dialog, [this, emoji] {
-        ChooseEmojiDialog::showFor(account_.emojiRegistry(), account_.backend(), *emoji,
-            [field = QPointer<QLineEdit>(emoji)](const Emoji& selected) {
-                if (field) field->setText(QStringLiteral(":%1:").arg(selected.name));
-            });
-    });
     auto* box = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
     auto* actions = new QHBoxLayout;
     auto* spinner = new BusyIndicatorWidget(dialog);
@@ -391,18 +373,16 @@ void BookmarkBar::edit(const QVariantMap& row)
         file->setText(tr("Choose file…"));
     });
     connect(box, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-    connect(box, &QDialogButtonBox::accepted, dialog, [this, id, title, link, emoji, file] {
-        model_.save(id, title->text(), link->text(), emoji->text(), file->property("selectedFile").toUrl());
+    connect(box, &QDialogButtonBox::accepted, dialog, [this, id, title, link, file] {
+        model_.save(id, title->text(), link->text(), title->emoji(), file->property("selectedFile").toUrl());
     });
     connect(&model_, &ChannelBookmarks::changed, dialog,
-            [this, box, title, link, file, emoji, choose, spinner, status] {
+            [this, box, title, link, file, spinner, status] {
         const bool busy = model_.busy();
         box->button(QDialogButtonBox::Save)->setEnabled(!busy);
         title->setEnabled(!busy);
         link->setEnabled(!busy);
         file->setEnabled(!busy);
-        emoji->setEnabled(!busy);
-        choose->setEnabled(!busy);
         spinner->setAnimating(busy);
         status->setText(file->property("selectedFile").toUrl().isEmpty()
             ? tr("Saving…") : tr("Uploading…"));

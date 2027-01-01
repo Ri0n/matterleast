@@ -6,15 +6,24 @@ import QtQuick.Dialogs
 
 Popup {
     id: popup
+    objectName: "channelBookmarkDialog"
+    required property var controller
     required property var bookmarks
-    property BackLayer backLayer: BackLayer { surface: popup }
+    property BackLayer backLayer: BackLayer {
+        surface: popup
+        dismiss: function() {
+            if (titleField.choosingEmoji) titleField.choosingEmoji = false
+            else popup.close()
+        }
+    }
+    onAboutToHide: titleField.choosingEmoji = false
     property var entry: ({})
     property string mode: "edit"
     property url selected: ""
     property string error: ""
     anchors.centerIn: parent
     width: Math.min(parent.width - 24, 420)
-    height: Math.min(parent.height - 24, form.implicitHeight + actions.implicitHeight + 44)
+    height: Math.min(parent.height - 24, form.implicitHeight + (actions.visible ? actions.implicitHeight : 0) + 44)
     modal: true
     focus: true
     padding: 16
@@ -25,7 +34,7 @@ Popup {
         selected = ""
         titleField.text = row.display_name || ""
         urlField.text = row.link_url || ""
-        iconField.text = bookmarks.editorEmoji(row.emoji || "")
+        titleField.emoji = row.emoji || ""
         error = ""
         mode = "edit"
         open()
@@ -85,44 +94,40 @@ Popup {
                 }
                 Button {
                     Layout.fillWidth: true
-                    visible: popup.mode === "edit" && !popup.entry.id
+                    visible: !titleField.choosingEmoji && popup.mode === "edit" && !popup.entry.id
                     text: qsTr("Create page…")
                     enabled: !popup.bookmarks.busy
                     onClicked: { popup.close(); popup.bookmarks.page.create() }
                 }
-                TextField {
+                EmojiTextField {
                     id: titleField
-                    Layout.fillWidth: true
+                    objectName: "bookmarkTitleField"
+                    controller: popup.controller
+                    enabled: !popup.bookmarks.busy
                     visible: popup.mode === "edit"
                     placeholderText: qsTr("Title")
                 }
                 TextField {
                     id: urlField
                     Layout.fillWidth: true
-                    visible: popup.mode === "edit" && popup.entry.type !== "file"
+                    visible: !titleField.choosingEmoji && popup.mode === "edit" && popup.entry.type !== "file"
                     placeholderText: "https://"
                     inputMethodHints: Qt.ImhUrlCharactersOnly
                     onTextEdited: popup.selected = ""
                 }
                 Button {
                     Layout.fillWidth: true
-                    visible: popup.mode === "edit" && popup.entry.type !== "link"
+                    visible: !titleField.choosingEmoji && popup.mode === "edit" && popup.entry.type !== "link"
                     text: popup.selected.toString().length ? qsTr("Change file…") : qsTr("Choose file…")
                     onClicked: picker.open()
                 }
                 Label {
-                    visible: popup.mode === "edit" && popup.selected.toString().length > 0
+                    visible: !titleField.choosingEmoji && popup.mode === "edit" && popup.selected.toString().length > 0
                     Layout.fillWidth: true
                     elide: Text.ElideMiddle
                     color: MobileTheme.secondaryText
                     textFormat: Text.PlainText
                     text: decodeURIComponent(popup.selected.toString().split("/").pop())
-                }
-                TextField {
-                    id: iconField
-                    Layout.fillWidth: true
-                    visible: popup.mode === "edit"
-                    placeholderText: qsTr("Optional emoji or :name:")
                 }
                 Button {
                     visible: popup.mode === "manage"
@@ -148,6 +153,7 @@ Popup {
         }
         RowLayout {
             id: actions
+            visible: !titleField.choosingEmoji
             Layout.alignment: Qt.AlignRight
             Button { text: qsTr("Cancel"); onClicked: popup.close() }
             Button {
@@ -158,7 +164,7 @@ Popup {
                     popup.error = ""
                     if (popup.mode === "delete") popup.bookmarks.remove(popup.entry.id)
                     else popup.bookmarks.save(popup.entry.id || "", titleField.text,
-                                              urlField.text, iconField.text, popup.selected)
+                                              urlField.text, titleField.emoji, popup.selected)
                 }
             }
         }

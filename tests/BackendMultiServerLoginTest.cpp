@@ -375,8 +375,9 @@ private slots:
         QVERIFY(add);
         QTRY_VERIFY(add->isEnabled());
         add->trigger();
-        auto* choose = host.findChild<QPushButton*>("bookmarkEmojiButton");
+        auto* choose = host.findChild<QToolButton*>("bookmarkEmojiButton");
         QVERIFY(choose);
+        QVERIFY(choose->defaultAction());
         choose->click();
         EmojiPickerWidget* picker = nullptr;
         for (auto* window : QApplication::topLevelWidgets())
@@ -394,6 +395,8 @@ private slots:
         auto* box = host.findChild<QDialogButtonBox*>();
         auto* spinner = host.findChild<QWidget*>("bookmarkSaveSpinner");
         QVERIFY(title && file && box && spinner);
+        QCOMPARE(title->findChild<QToolButton*>("bookmarkEmojiButton"), choose);
+        QVERIFY(!choose->icon().isNull());
         title->setText("Sample");
         file->setProperty("selectedFile", QUrl::fromLocalFile(text.fileName()));
         QVERIFY(!spinner->isVisible());
@@ -403,6 +406,7 @@ private slots:
         QTRY_COMPARE(server.pageUploads.size(), 1);
         QTRY_VERIFY(server.bookmarkBodies.size() >= 2);
         const auto payload = QJsonDocument::fromJson(server.bookmarkBodies.at(1)).object();
+        QCOMPARE(payload.value("display_name").toString(), QStringLiteral("Sample"));
         QCOMPARE(payload.value("emoji").toString(), QStringLiteral("eyes"));
         QCOMPARE(payload.value("file_id").toString(), server.pageUploadId);
         QTRY_VERIFY(!host.findChild<QWidget*>("bookmarkSaveSpinner"));
@@ -429,9 +433,6 @@ private slots:
         model.save({}, "Invalid", "file:///example", {}, {});
         QCOMPARE(errors.size(), 1);
         QCOMPARE(server.bookmarkRequests.size(), 1);
-        QCOMPARE(model.editorEmoji("eyes"), QString(":eyes:"));
-        QCOMPARE(model.editorEmoji(":eyes:"), QString(":eyes:"));
-        QVERIFY(model.editorEmoji({}).isEmpty());
         const QJsonObject link{{"channel_id", channel}, {"id", id}, {"display_name", "Link A"}, {"emoji", "eyes"},
                                {"type", "link"}, {"sort_order", 1}, {"link_url", "https://a.invalid/"}};
         server.channelBookmarkRows = QJsonArray{
