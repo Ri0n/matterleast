@@ -899,6 +899,7 @@ void MainWindow::setupChannelTabs()
     _unreadMutedButton->setChecked(savedFilters.muted);
 
     recentChannels = new ChannelQuickList(_unreadPage);
+    recentChannels->setRowsActive(false);
     recentChannels->setFrameShape(QFrame::NoFrame);
     recentChannels->setObjectName(QStringLiteral("unreadSidebarList"));
     unreadLayout->addWidget(recentChannels, 1);
@@ -1144,6 +1145,7 @@ void MainWindow::setupChannelTabs()
 		QWidget* currentPage = channelTabs->widget(index);
         if (currentPage != channelsPage && ui->channelList->threadTreesEnabled())
             ui->channelList->pauseHistory();
+        if (recentChannels) recentChannels->setRowsActive(currentPage == _unreadPage);
         if (recentChannels && currentPage != _unreadPage) {
             recentChannels->resetHistory();
             recentChannels->releaseSelectionRetention();

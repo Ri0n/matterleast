@@ -120,8 +120,10 @@ void ChannelQuickList::initialize(Account& account, Mode)
 
 void ChannelQuickList::setAccounts(const SidebarQueueSources::Accounts& accounts)
 {
-    if (sources_.accounts() != accounts)
+    if (sources_.accounts() != accounts) {
         resetHistory();
+        if (!rowsActive_) sources_.reconcile({});
+    }
     auto* retained = accounts.value(retainedAccountId_);
     if (sources_.account(retainedAccountId_) != retained)
         releaseSelectionRetention();
@@ -427,6 +429,12 @@ void ChannelQuickList::releaseSelectionRetention()
     });
 }
 
+void ChannelQuickList::setRowsActive(bool active)
+{
+    rowsActive_ = active;
+    if (active && rowsDirty_) refresh();
+}
+
 void ChannelQuickList::refresh()
 {
     if (refreshing_) {
@@ -440,9 +448,10 @@ void ChannelQuickList::refresh()
         return;
     }
     QScopedValueRollback<bool> updating(refreshing_, true);
+    const bool includeRows = rowsActive_;
+    rowsDirty_ = !includeRows;
     const auto projection = sources_.projectUnread(unreadFilters_, retainedAccountId_,
-        retainedFromFollowing_ && retainedEntry_ ? &*retainedEntry_ : nullptr, true, extraDirect_);
-    moreDirect_ = projection.moreDirect;
+        retainedFromFollowing_ && retainedEntry_ ? &*retainedEntry_ : nullptr, includeRows, extraDirect_);
     if (lastAttentionCount_ != projection.attentionCount) {
         lastAttentionCount_ = projection.attentionCount;
         emit attentionCountChanged(projection.attentionCount);
@@ -451,6 +460,10 @@ void ChannelQuickList::refresh()
         lastUnreadCount_ = projection.count;
         emit unreadCountChanged(projection.count);
     }
+    // Keep badges synchronous. Coalesce all inactive row changes until
+    // the next activation, before the sidebar applies its search filter.
+    if (!includeRows) return;
+    moreDirect_ = projection.moreDirect;
     const QString selectedKey = currentItem()
         ? currentItem()->data(FollowingKeyRole).toString() : QString();
     QSignalBlocker blockSelection(this);
@@ -499,7 +512,7 @@ void ChannelQuickList::refresh()
 void ChannelQuickList::updateDirectUser(const QString& accountId, const BackendUser& user)
 {
     auto* account = sources_.account(accountId);
-    if (!account || refreshing_) return;
+    if (!account || refreshing_ || rowsDirty_) return;
 
     BackendChannel* channel = account->storage()->getDirectChannelByUserId(user.id);
     if (!channel) {
