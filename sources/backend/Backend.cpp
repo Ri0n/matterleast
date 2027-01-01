@@ -2129,6 +2129,7 @@ void Backend::uploadFile(
 
     NetworkRequest request(_networkSession, target == UploadTarget::Bookmark
         ? QStringLiteral("files?bookmark=true") : QStringLiteral("files"));
+    request.setFormDataBoundary(*multipart);
     request.setRawHeader("Accept", "application/json");
 
     const QString connectionId = webSocketConnector.connectionId();
@@ -2162,7 +2163,6 @@ void Backend::uploadFile(
                     << " file=" << fileName
                     << " networkError=" << status.toInt()
                     << " http=" << httpStatus
-                    << " networkError=" << status.toInt()
                     << " contentType=" << reply.header(QNetworkRequest::ContentTypeHeader).toString()
                     << " responseBytes=" << data.size()
                     << " qt=" << qVersion()
@@ -2210,7 +2210,12 @@ void Backend::uploadFile(
                         << "UPLOAD_FAILED clientId=" << clientId
                         << " file=" << fileName
                         << " http=" << httpStatus
-                        << " networkError=" << status.toInt();
+                        << " networkError=" << status.toInt()
+                        << " http2=" << reply.attribute(QNetworkRequest::Http2WasUsedAttribute).toBool()
+                        << " responseBytes=" << data.size()
+                        << " jsonObject=" << document.isObject()
+                        << " hasRequestId=" << reply.hasRawHeader("X-Request-Id")
+                        << " hasServerVersion=" << reply.hasRawHeader("X-Version");
 
                     if (responseHandler) {
                         responseHandler(QString(), error);

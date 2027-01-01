@@ -27,6 +27,10 @@
 #include <QNetworkRequest>
 #include <QString>
 
+QT_BEGIN_NAMESPACE
+class QHttpMultiPart;
+QT_END_NAMESPACE
+
 namespace Mattermost {
 
 class NetworkSessionContext;
@@ -40,6 +44,8 @@ public:
                    const QString& urlRoot, const QString& url,
                    bool useCache = false);
 	virtual ~NetworkRequest ();
+
+    void setFormDataBoundary(QHttpMultiPart& body);
 
 	//urls used
 	static const QString mattermostMain;

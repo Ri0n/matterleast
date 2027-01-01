@@ -16,6 +16,19 @@ Desktop v6.3.0 release:
 The profile is centralized in `NetworkRequest`; endpoint code should not grow
 its own generic browser/client headers.
 
+## Multipart uploads
+
+Use `NetworkRequest::setFormDataBoundary` before posting a form. It assigns
+one random token to the Qt body and the Content-Type parameter. This keeps
+the browser-style unquoted form without relying on a parser to handle
+quoted Base64 delimiters. Qt still streams the file and calculates its length.
+
+For a rejected single-request upload, `UPLOAD_FAILED` records HTTP/2 use,
+response size, JSON object detection and the presence of request ID and
+version headers. These are clues for comparing responses across routes.
+Neither a nonstandard HTTP status nor missing headers identify the responder.
+Never replay a file automatically on that evidence alone.
+
 ## Multi-server HTTP identity boundary
 
 `NetworkSessionContext` is the new per-account owner for normalized server

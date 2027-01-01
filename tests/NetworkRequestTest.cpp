@@ -1,5 +1,6 @@
 #include <QtTest>
 
+#include <QHttpMultiPart>
 #include <QNetworkCookie>
 #include <QSslConfiguration>
 #include <QUrlQuery>
@@ -20,6 +21,23 @@ private slots:
     {
         session.clearToken();
         session.setHost(QStringLiteral("https://chat.example.test/"));
+    }
+
+    void formDataUsesMatchingTokenBoundary()
+    {
+        QByteArray previous;
+        for (const auto& path : {QStringLiteral("files"), QStringLiteral("uploads/session")}) {
+            NetworkRequest request(session, path);
+            QHttpMultiPart body(QHttpMultiPart::FormDataType);
+            request.setFormDataBoundary(body);
+            const auto boundary = body.boundary();
+            QVERIFY(boundary.size() >= 27 && boundary.size() <= 70);
+            QVERIFY(boundary != previous);
+            for (const char c : boundary)
+                QVERIFY(c == '-' || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'));
+            QCOMPARE(request.rawHeader("Content-Type"), QByteArray("multipart/form-data; boundary=") + boundary);
+            previous = boundary;
+        }
     }
 
     void appliesOfficialDesktopProfile()

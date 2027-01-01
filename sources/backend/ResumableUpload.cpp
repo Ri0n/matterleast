@@ -183,6 +183,7 @@ private:
         part.setBodyDevice(slice);
         body->append(part);
         auto request = makeRequest();
+        request.setFormDataBoundary(*body);
         backend.httpTransport().post(request, body, response(Step::Append),
             [self = QPointer<ResumableUpload>(this), count, base = offset](qint64 sent, qint64 total) {
                 if (self && total > 0 && sent >= 0)
