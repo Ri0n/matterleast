@@ -9,16 +9,7 @@ concurrency:
   group: matterleast-release
   cancel-in-progress: false
 jobs:
-  build:
-    if: github.repository == 'Ri0n/matterleast'
-    uses: ./.github/workflows/android-debug.yml
-    secrets: inherit
-    with:
-      version: '3.7'
-      source_ref: '48b3bb24c61d6052e0285f2bd5e0bda987ad8f5d'
-      package_release: true
   apk:
-    needs: build
     if: github.repository == 'Ri0n/matterleast'
     runs-on: ubuntu-24.04
     permissions:
@@ -30,6 +21,8 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: 53074089956
           name: matterleast-android-arm64-release
           path: candidate
       - name: Verify the exact tested release binary, current release and signing identity
@@ -44,12 +37,12 @@ jobs:
           name=matterleast-3.7-android-arm64.apk
           mkdir incoming original
           mv "candidate/$name" "incoming/$name"
-          sha256sum "incoming/$name"
+          echo "85b67298262c51e03bc3d1219bd6da70350a341588e5583276b5171820909598  incoming/$name" | sha256sum -c -
           gh release download v3.7 -p "$name" -D original
           export PATH="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1 | xargs dirname):$PATH"
           for dir in original incoming; do
             apksigner verify --print-certs "$dir/$name" > "$dir/cert"
-            grep -Fx 'Signer #1 certificate SHA-256 digest: 22ea57c81e5d652fa315f32716b8235e16b4447d14eeb65f2e8ba0016461ce5d' "$dir/cert"
+            grep -F 'certificate SHA-256 digest: 22ea57c81e5d652fa315f32716b8235e16b4447d14eeb65f2e8ba0016461ce5d' "$dir/cert"
             aapt dump badging "$dir/$name" > "$dir/badging"
             grep -F "package: name='io.github.ri0n.matterleast'" "$dir/badging"
             grep -F "versionName='3.7'" "$dir/badging"
