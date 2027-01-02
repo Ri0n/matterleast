@@ -807,8 +807,13 @@ void ConversationActionsMenu::populate(
             if (channel && QMessageBox::question(
                     parentGuard, QObject::tr("Leave channel"),
                     QObject::tr("Leave the channel “%1”?")
-                        .arg(channel->display_name)) == QMessageBox::Yes && backendPtr && channel) {
-                backendPtr->leaveChannel(*channel);
+                        .arg(channel->display_name)) == QMessageBox::Yes
+                && channel && activeChannel() == channel.data()) {
+                backendPtr->leaveChannel(*channel, [parentGuard, activeChannel, channel](
+                    bool success, const QString& error) {
+                    if (channel && activeChannel() == channel.data())
+                        warnIfFailed(parentGuard, QObject::tr("Leave channel"), error, success);
+                });
             }
         });
         // Header menus persist after a GM is converted; sidebar menus are

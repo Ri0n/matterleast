@@ -64,6 +64,8 @@
 #include <QListView>
 
 #include "backend/Backend.h"
+#include "backend/WebSocketEventHandler.h"
+#include "channel-tree/SidebarChannelSources.h"
 #include "backend/PostProps.h"
 #include "backend/Account.h"
 #include "backend/PendingPostService.h"
@@ -228,6 +230,8 @@ public:
     int channelViewRequests = 0;
     bool urgentMention = false;
     int channelRootCount = 0;
+    int channelLeaves = 0;
+    bool rejectChannelLeave = false;
     int accountChannelResponses = 0;
     int sidebarCategoryRequests = 0;
     int delayMs = 0;
@@ -347,7 +351,15 @@ public:
                         && url.path().endsWith("/channels");
                     const bool accountChannels = url.path() == "/api/v4/users/me/channels";
                     if (accountChannels) accountChannelLookups.push_back(url.path());
-                    if (url.path() == "/api/v4/users/autocomplete") {
+                    if (input.startsWith("DELETE ") && url.path() == "/api/v4/channels/channel/members/user") {
+                        ++channelLeaves;
+                        if (rejectChannelLeave) {
+                            status = "403 Forbidden";
+                            body = R"({"message":"leave rejected"})";
+                        } else {
+                            body = R"({"status":"OK"})";
+                        }
+                    } else if (url.path() == "/api/v4/users/autocomplete") {
                         mentionRequests.append(url);
                         const QUrlQuery params(url);
                         const auto name = params.queryItemValue("name");
@@ -1671,6 +1683,94 @@ private slots:
         QTRY_VERIFY(target.isEmpty());
         QVERIFY(fetchedPost.isEmpty());
         QCOMPARE(startupCount, 0);
+    }
+
+    void confirmedChannelLeaveDoesNotDependOnWebSocketDelivery()
+    {
+        Server server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("channel-leave-http"));
+        auto& account = fixture.account;
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        QVERIFY(AccountTestSession::seedLoginUser(backend, {{"id", "user"}, {"username", "tester"}}));
+        auto* team = storage.addTeam({{"id", "team"}, {"name", "team"}});
+        QVERIFY(team);
+        WebSocketEventHandler events(backend);
+        SidebarChannelSources sidebar;
+        QVERIFY(sidebar.attach(account, backend));
+        QSignalSpy left(&sidebar, &SidebarChannelSources::channelLeft);
+        const auto join = [&] {
+            auto* channel = storage.addTeamChannel(*team, {
+                {"id", "channel"}, {"team_id", team->id}, {"type", "O"},
+                {"name", "general"}, {"display_name", "General"}});
+            if (channel) sidebar.observeChannel(account.id(), *channel);
+            return channel;
+        };
+        auto* channel = join();
+        QVERIFY(channel);
+        QStackedWidget stack;
+        auto& host = ChannelPageHost::instance(stack);
+        QPointer<ChatArea> page(host.activate(account, *channel, team->id));
+        QVERIFY(page);
+
+        // A targeted event about another member must not remove the recipient.
+        QVERIFY(storage.addUser({{"id", "peer"}, {"username", "peer"}}));
+        channel->member_count = 2;
+        events.handleEvent(UserRemovedFromChannelEvent(
+            {{"channel_id", "channel"}, {"user_id", "peer"}}, {{"user_id", "user"}}));
+        QCOMPARE(storage.getChannelById("channel"), channel);
+        QCOMPARE(channel->member_count, 1);
+        QCOMPARE(left.count(), 0);
+
+        server.rejectChannelLeave = true;
+        bool finished = false;
+        bool accepted = true;
+        QString error;
+        backend.leaveChannel(*channel, [&](bool ok, const QString& message) {
+            accepted = ok;
+            error = message;
+            finished = true;
+        });
+        QTRY_VERIFY(finished);
+        QVERIFY(!accepted);
+        QCOMPARE(error, QStringLiteral("leave rejected"));
+        QCOMPARE(storage.getChannelById("channel"), channel);
+        QVERIFY(page);
+        QCOMPARE(left.count(), 0);
+
+        // A successful DELETE alone must retire both projections, even without a UI callback.
+        server.rejectChannelLeave = false;
+        backend.leaveChannel(*channel);
+        QTRY_COMPARE(left.count(), 1);
+        QCOMPARE(left.first().at(0).toString(), account.id());
+        QCOMPARE(left.first().at(1).toString(), QStringLiteral("channel"));
+        QVERIFY(page.isNull());
+        QVERIFY(!storage.getChannelById("channel"));
+        events.handleEvent(UserRemovedFromChannelEvent({{"channel_id", "channel"}}, {{"user_id", "user"}}));
+        QCOMPARE(left.count(), 1);
+
+        // The targeted event can repeat the user ID in data. Rejoin before the
+        // pending HTTP response runs and ensure it cannot remove the new object.
+        auto* again = join();
+        QVERIFY(again);
+        finished = false;
+        backend.leaveChannel(*again, [&](bool ok, const QString&) {
+            accepted = ok;
+            finished = true;
+        });
+        events.handleEvent(UserRemovedFromChannelEvent(
+            {{"channel_id", "channel"}, {"user_id", "user"}}, {{"user_id", "user"}}));
+        QCOMPARE(left.count(), 2);
+        QVERIFY(!storage.getChannelById("channel"));
+        auto* replacement = join();
+        QVERIFY(replacement);
+        QTRY_VERIFY(finished);
+        QVERIFY(accepted);
+        QCOMPARE(server.channelLeaves, 3);
+        QCOMPARE(storage.getChannelById("channel"), replacement);
+        QCOMPARE(left.count(), 2);
     }
 
     void leavingMaterializedChannelDoesNotEmitTeardownRangeChanges()

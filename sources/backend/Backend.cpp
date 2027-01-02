@@ -2324,8 +2324,7 @@ void Backend::removeUserFromChannel(const BackendChannel& channel, const QString
     }
     NetworkRequest request(_networkSession, QStringLiteral("channels/") + channel.id
         + QStringLiteral("/members/") + userID);
-    // WebSocket membership events still own canonical catalog mutation.
-    // The initiating UI additionally needs a real success/failure response.
+    // Removing another member does not change our channel membership.
     httpConnector.del(request, QByteArrayCreator(QByteArray()), HttpResponseCallback(
         [completed = std::move(completed)](const QJsonDocument& doc, const QNetworkReply& reply) {
             if (!completed) return;
@@ -2342,7 +2341,23 @@ void Backend::leaveChannel(const BackendChannel& channel, StatusUpdateResult com
         if (completed) completed(false, tr("No active user."));
         return;
     }
-    removeUserFromChannel(channel, storage.loginUser->id, std::move(completed));
+    const QString userId = storage.loginUser->id;
+    const QPointer<BackendChannel> target(storage.getChannelById(channel.id));
+    removeUserFromChannel(channel, userId,
+        [guard = QPointer<Backend>(this), target, userId, completed = std::move(completed)]
+        (bool success, const QString& error) {
+            // Let an initiating view finish its request before onLeave tears it down.
+            if (completed)
+                completed(success, error);
+            // user_removed can arrive first, arrive late or never arrive. Never
+            // apply an old DELETE to a new membership with the same remote ID.
+            if (!success || !guard || guard->_sessionEndingNotified || guard->_networkSession.retired()
+                || !target || !guard->storage.loginUser || guard->storage.loginUser->id != userId
+                || guard->storage.getChannelById(target->id) != target.data())
+                return;
+            ++guard->_catalogEventRevision;
+            guard->storage.removeChannelMembership(*target);
+        });
 }
 
 void Backend::addUserToTeam (const BackendTeam& team, const QString& userID)

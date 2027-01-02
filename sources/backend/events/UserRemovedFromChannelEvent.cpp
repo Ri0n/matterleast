@@ -39,10 +39,12 @@ UserRemovedFromChannelEvent::UserRemovedFromChannelEvent (const QJsonObject& dat
 ,userId (data.value("user_id").toString())
 ,channelId (broadcast.value("channel_id").toString())
 {
-	if (userId.isEmpty() && channelId.isEmpty()) {
-		userId = broadcast.value("user_id").toString();
-		channelId = data.value("channel_id").toString();
-	}
+    // A targeted event can also repeat the removed user in data. Resolve
+    // the two IDs independently, preferring the subject over the recipient.
+    if (userId.isEmpty())
+        userId = broadcast.value("user_id").toString();
+    if (channelId.isEmpty())
+        channelId = data.value("channel_id").toString();
 }
 
 UserRemovedFromChannelEvent::~UserRemovedFromChannelEvent () = default;

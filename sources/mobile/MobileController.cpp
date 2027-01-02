@@ -830,8 +830,7 @@ void MobileController::leaveCurrentChannel(const QString& context, const QString
         if (!guard || !guard->conversationRequestCurrent(session.data(), context)) return;
         emit guard->channelActionFinished(context, request, success, error);
         if (success && guard && guard->conversationRequestCurrent(session.data(), context)) {
-            // Close the current presentation after the confirmed response;
-            // the common WebSocket/catalog reconciliation owns membership.
+            // The backend retires the membership after this callback if it is still live.
             guard->closeChannel();
         }
     });
