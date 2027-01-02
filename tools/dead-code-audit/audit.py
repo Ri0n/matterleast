@@ -18,6 +18,7 @@ REFERENCES = {K.CALL_EXPR, K.DECL_REF_EXPR, K.MEMBER_REF_EXPR, K.MEMBER_REF, K.T
 CLASSES = {K.CLASS_DECL, K.STRUCT_DECL}
 EMPLACEMENT = {"emplace", "emplace_back", "emplace_front", "emplace_hint", "try_emplace"}
 TEST = re.compile(r"(^|/)(tests?|testing)/")
+SUPPORT = re.compile(r"^\s*///?\s*@test-support\b(.*)$")
 DYNAMIC = re.compile(r'\b(?:Q_PROPERTY|SIGNAL|SLOT)\s*\(([^)]*)\)|"([a-zA-Z_]\w*)"')
 
 
@@ -109,6 +110,9 @@ class Audit:
     def __init__(self, root, builds, public):
         self.root, self.builds, self.public = root, builds, public
         self.symbols = {}
+        self.support = {}
+        self.marked_files = set()
+        self.bindings = defaultdict(set)
         self.edges = [defaultdict(set), defaultdict(set)]
         self.roots = [defaultdict(set), defaultdict(set)]
         self.dynamic = [set(), set()]
@@ -129,10 +133,20 @@ class Audit:
     def lines(self, path):
         text = (self.root / path).read_text(errors="replace")
         self.parsed.add(path)
+        lines = text.splitlines()
         names = self.dynamic[bool(TEST.search(path))]
+        if "@test-support" in text and not TEST.search(path):
+            for number, line in enumerate(lines, 1):
+                marker = SUPPORT.match(line)
+                if marker:
+                    self.marked_files.add(path)
+                    self.support[path, number] = marker[1].strip()
+                    # A rationale can mention Qt macros or quoted method names.
+                    lines[number - 1] = ""
+            text = "\n".join(lines)
         for match in DYNAMIC.finditer(text):
             names.update(re.findall(r"\w+", match[1] or match[2]))
-        return text.splitlines()
+        return lines
 
     @lru_cache(None)
     def sections(self, path):
@@ -192,6 +206,12 @@ class Audit:
                 return
             lines = self.lines(path)
             line = location.line
+            # Bind before skipping forward declarations. The USR identifies
+            # the same overload across headers, definitions and repeated TUs.
+            if kind in FUNCTIONS and not test and path in self.marked_files:
+                marker = (path, cursor.extent.start.line - 1)
+                if marker in self.support:
+                    self.bindings[marker].add(key)
             if (kind == K.STRUCT_DECL and cursor.spelling == "QPrivateSignal"
                     and re.match(r"Q_OBJECT\b", lines[line-1][location.column-1:])):
                 return
@@ -308,6 +328,33 @@ class Audit:
                 assets.append(dict(kind="resource", path=path, name=url, confidence="low"))
         return assets, hints
 
+    def support_status(self, live, tested):
+        """Classify annotations only after computing both reachability graphs."""
+        accepted, issues = {}, []
+        for (path, line), reason in sorted(self.support.items()):
+            keys = self.bindings[path, line]
+            entry = dict(path=path, line=line, reason=reason)
+            if not reason:
+                problem = "missing-reason"
+            elif len(keys) != 1:
+                problem = "ambiguous" if keys else "unbound"
+            else:
+                key, = keys
+                entry["id"] = key
+                if key not in self.symbols:
+                    problem = "no-definition"
+                elif key in live:
+                    problem = "production-reachable"
+                elif key not in tested:
+                    problem = "no-test-path"
+                elif key in accepted:
+                    problem = "duplicate"
+                else:
+                    accepted[key] = entry
+                    continue
+            issues.append(dict(entry, problem=problem))
+        return accepted, issues
+
     def report(self, exceptions):
         assets, hints = self.assets()
         for key, symbol in self.symbols.items():
@@ -328,17 +375,23 @@ class Audit:
         tested = reachable(combined, self.roots[1])
         candidates = self.symbols.keys() - live
         groups = cycles(prod, candidates)
-        rows = []
+        accepted, issues = self.support_status(live, tested)
+        rows, support = [], []
         for key in sorted(candidates):
             symbol = self.symbols[key]
-            rows.append(dict(symbol, id=key, status="test-only" if key in tested else "unreached",
+            row = dict(symbol, id=key, status="test-only" if key in tested else "unreached",
                 other_files=hints[symbol["spelling"]],
                 confidence="low" if self.errors or hints[symbol["spelling"]] or not self.units[1]
                 or symbol["kind"] != "function_decl" else "medium",
                 production_callers=sorted(consumers[0][key]), test_callers=sorted(consumers[1][key]),
-                cycle=groups.get(key, [])))
+                cycle=groups.get(key, []))
+            if key in accepted:
+                support.append(dict(row, status="test-support", annotation=accepted[key]))
+            else:
+                rows.append(row)
         return dict(assets=assets, units=self.units, errors=self.errors, symbols=len(self.symbols),
                     roots=[{k: sorted(v) for k, v in g.items()} for g in self.roots],
+                    test_support=support, test_support_issues=issues,
                     unmatched_exceptions=sorted(exceptions.keys() - self.symbols.keys()), candidates=rows)
 
 
@@ -361,6 +414,12 @@ def main():
     (output / "report.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
     summary = [f"Production/test units {audit.units}, failed {len(audit.errors)}, "
                f"symbols {report['symbols']}, review candidates {len(report['candidates'])}"]
+    summary[0] += (f", test support {len(report['test_support'])}, "
+                   f"annotation issues {len(report['test_support_issues'])}")
+    for issue in report["test_support_issues"]:
+        summary.append("{path}:{line} @test-support {problem} {reason}".format(**issue))
+    for row in report["test_support"]:
+        summary.append("{path}:{line} test-support {name} — {annotation[reason]}".format(**row))
     for row in report["candidates"]:
         summary.append("{path}:{line} {status} {kind} {name} (~{loc} lines, {confidence})".format(**row)
                        + (" [cycle]" if row["cycle"] else ""))

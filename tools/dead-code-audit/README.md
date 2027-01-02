@@ -23,6 +23,29 @@ Keep production.json local as it can include build flags and local paths.
 Cppcheck uses project include directories and its Qt model to avoid parsing SDK
 headers. Check its diagnostics before using unusedFunction as supporting evidence.
 
+## Deliberate test support
+
+Place a standalone comment immediately above a function declaration or inline
+definition. Give a concrete reason and mark just one overload per line.
+
+```cpp
+// @test-support Measure retained bytes without depending on allocator noise.
+long retainedBytes() const;
+```
+
+The audit binds the declaration to its Clang USR and computes reachability
+before it examines the marker. A tested symbol outside production reachability
+moves from `candidates` to `test_support` with status `test-support`, its reason,
+source location and caller evidence. It never becomes a root. Dependencies and
+other overloads keep their own classifications.
+
+Review `test_support_issues` in JSON or the text summary. A missing test path
+leaves the symbol in `unreached`. Production reachability makes the annotation
+redundant. Empty reasons, duplicate markers, ambiguous or unbound declarations
+and missing definitions need review too. Only parsed production files are
+checked. A missing test target or a failed parse can produce a stale finding.
+Verify the build configuration before removing a probe.
+
 ## Interpretation
 
 - Each run treats one compilation database as one configuration. Use separate

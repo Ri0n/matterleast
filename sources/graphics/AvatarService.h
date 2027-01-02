@@ -37,7 +37,9 @@ public:
     void ensureAvatar(const BackendUser& user);
     // Per-account encoded payload budget, independent of Qt's decoded cache.
     static constexpr qint64 DefaultEncodedByteBudget = 16 * 1024 * 1024;
+    // @test-support Force eviction and recovery with a small deterministic avatar fixture.
     void setEncodedByteBudget(qint64 bytes);
+    // @test-support Check per-account eviction and measure retained bytes independently of RSS.
     qint64 residentEncodedBytes() const { return _residentEncodedBytes; }
 
 private:

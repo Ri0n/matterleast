@@ -150,9 +150,11 @@ public:
     void setUnreadBoundary(bool visible);
     void setShowFullTimestamp(bool enabled);
     void enableScheduledActions();
+    // @test-support Verify author grouping across retained rows after paging and removal.
     bool authorRunContinuation() const { return authorRunContinuation_; }
 
     bool wholeMessageSelectionMode() const { return wholeMessageSelectionMode_; }
+    // @test-support Check drag selection across thread boundaries independently of theme colors.
     bool wholeMessageSelected() const { return wholeMessageSelected_; }
 
     void clearMessageText ();
