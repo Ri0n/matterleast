@@ -52,7 +52,6 @@ public:
                   qreal devicePixelRatio = 1.0,
                   int phaseOverride = -1);
 
-    bool isRunning() const { return timer_.isActive(); }
     int phase() const { return phase_; }
 
 private:
@@ -76,7 +75,6 @@ public:
     ~BusyIndicatorWidget() override;
 
     void setAnimating(bool animating);
-    bool isAnimating() const { return animating_; }
 
 protected:
     void paintEvent(QPaintEvent* event) override;

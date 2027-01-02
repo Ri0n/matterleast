@@ -55,7 +55,6 @@ public:
     void setPixmap(const QPixmap& pixmap);
     void setStatus(const QString& status);
     void setConnectionIndicatorState(ConnectionIndicatorState state);
-    bool isConnectionAnimationReversed() const { return _connectionAnimationDirection < 0; }
 
     static bool isPresenceStatus(const QString& text);
 
