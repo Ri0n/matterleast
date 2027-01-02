@@ -46,8 +46,8 @@
 
 namespace Mattermost {
 
-PostListWidget::PostListWidget(QWidget* parent)
-    : LongListWidget(parent)
+PostListWidget::PostListWidget(QWidget* parent, std::function<int(int)> estimateHeight)
+    : LongListWidget(parent, std::move(estimateHeight))
 {
     setFrameShape(QFrame::NoFrame);
     setLineWidth(0);

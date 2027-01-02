@@ -1673,6 +1673,13 @@ private slots:
         QCOMPARE(startupCount, 0);
     }
 
+    void leavingMaterializedChannelDoesNotEmitTeardownRangeChanges_data()
+    {
+        QTest::addColumn<bool>("reattach");
+        QTest::newRow("direct") << false;
+        QTest::newRow("warm-geometry") << true;
+    }
+
     void leavingMaterializedChannelDoesNotEmitTeardownRangeChanges()
     {
         Server server;
@@ -1704,6 +1711,27 @@ private slots:
         QVERIFY(log);
         QTRY_VERIFY(log->materializedCount() > 0);
         QTRY_VERIFY(log->visibleRange().isValid());
+        QFETCH(bool, reattach);
+        if (reattach) {
+            QTRY_COMPARE(log->materializedCount(), 3);
+            auto* source = log->source();
+            const auto measured = log->contentHeight();
+            log->setSource(nullptr);
+            log->setDefaultItemHeight(999);
+            log->setSource(source);
+            // Read estimates synchronously before any new widget can be measured.
+            QCOMPARE(log->materializedCount(), 0);
+            QCOMPARE(log->contentHeight(), measured);
+            log->setSource(nullptr);
+            auto font = log->font();
+            font.setPixelSize(font.pixelSize() == 24 ? 28 : 24);
+            log->setFont(font);
+            log->setSource(source);
+            QCOMPARE(log->contentHeight(), qint64(3 * 999));
+            log->setDefaultItemHeight(96);
+            QTRY_VERIFY(log->materializedCount() > 0);
+            QTRY_VERIFY(log->visibleRange().isValid());
+        }
         QSignalSpy visibleChanges(log, &LongListWidget::visibleRangeChanged);
         QSignalSpy materializedChanges(log, &LongListWidget::materializedRangeChanged);
         // The real membership-removal path destroys the page synchronously,

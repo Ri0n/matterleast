@@ -158,7 +158,7 @@ class Events final : public QObject
 };
 
 void timeline(BackendChannel& channel, NavigationUiController& nav, Account& account, MainWindow& window,
-              bool scroll, QJsonObject& out)
+              bool scroll, bool history, QJsonObject& out)
 {
     const int size = channel.total_msg_count_root;
     QElapsedTimer timer;
@@ -169,7 +169,10 @@ void timeline(BackendChannel& channel, NavigationUiController& nav, Account& acc
         QJsonObject rows;
         for (int i = size; i > 0; --i) {
             order.append(postId(i));
-            rows.insert(postId(i), post(i));
+            auto row = post(i);
+            if (history && i % 6 == 0)
+                row["message"] = QStringLiteral("A longer paragraph for wrapping. ").repeated(20);
+            rows.insert(postId(i), row);
             ids.prepend(postId(i));
         }
         channel.mergePostContext(order, rows, false);
@@ -195,12 +198,15 @@ void timeline(BackendChannel& channel, NavigationUiController& nav, Account& acc
         QVector<double> times;
         int created = 0;
         list->setSmoothScrollingEnabled(false);
-        for (int i = 0; i < size; i += 10) {
+        if (history)
+            QTest::qWait(1650); // Let initial resize settle before measuring residency.
+        const auto cpu = std::clock();
+        auto step = [&](int i) {
             timer.restart();
             list->scrollToIndex(i, LongListWidget::Alignment::Top);
             flushUi();
             list->viewport()->repaint();
-            times.append(elapsed(timer));
+            const auto ms = elapsed(timer);
             peak = qMax(peak, list->materializedCount());
             for (int row : list->materializedIndices()) {
                 auto* widget = list->itemWidget(row);
@@ -209,12 +215,59 @@ void timeline(BackendChannel& channel, NavigationUiController& nav, Account& acc
                     ++created;
                 }
             }
+            return ms;
+        };
+        QElapsedTimer phase;
+        phase.start();
+        for (int i = 0; i < size; i += 10)
+            times.append(step(i));
+        if (history) {
+            out["walk_ms"] = elapsed(phase);
+            out["walk_rss_KiB"] = memory();
         }
         std::sort(times.begin(), times.end());
         check(created > 100, "Scroll did not traverse the list");
         out["step_p50_ms"] = times.at(49);
         out["step_p95_ms"] = times.at(94);
         out["distinct_widgets"] = created;
+        if (history) {
+            const int before = created;
+            phase.restart();
+            for (int n = 0; n < 3; ++n) {
+                for (int i = size - 20; i >= size - 100; i -= 10)
+                    step(i);
+                for (int i = size - 90; i < size; i += 10)
+                    step(i);
+            }
+            out["backtrack_ms"] = elapsed(phase);
+            out["backtrack_new_widgets"] = created - before;
+            out["resident_rows"] = list->materializedCount();
+            auto* source = list->source();
+            check(source, "No source to reattach");
+            const auto height = list->contentHeight();
+            phase.restart();
+            for (int n = 0; n < 8; ++n) {
+                list->setSource(nullptr);
+                list->setSource(source);
+                if (!n)
+                    out["height_change_px"] = double(qAbs(list->contentHeight() - height));
+                step(n % 2 ? size - 10 : size / 2);
+                check(list->materializedCount() > 0, "Empty reattached timeline");
+            }
+            out["reattach_ms"] = elapsed(phase);
+            out["reattach_rss_KiB"] = memory();
+            phase.restart();
+            for (int i = 0; i < 20; ++i) {
+                window.resize(i % 2 ? 1120 : 860, 800);
+                flushUi();
+                list->viewport()->repaint();
+            }
+            out["resize_ms"] = elapsed(phase);
+            out["cpu_ms"] = 1000.0 * (std::clock() - cpu) / CLOCKS_PER_SEC;
+            QTest::qWait(1650);
+            flushUi();
+            out["settled_rows"] = list->materializedCount();
+        }
     }
     out["peak_materialized"] = peak;
     check(peak > 0 && peak <= list->materializationLimit() && peak < size / 2, "Virtualization lost");
@@ -382,7 +435,9 @@ int main(int argc, char** argv)
     auto& backend = session.backend;
     backend.networkSession().setHost(QString("http://127.0.0.1:%1/").arg(server.serverPort()));
     AccountTestSession::seedLoginUser(backend, {{"id", "user"}, {"username", "user"}});
-    const int rows = scenario == "large" ? 10000 : scenario == "scroll" ? 1000 : 0;
+    const bool history = scenario == "history";
+    const bool scroll = history || scenario == "scroll";
+    const int rows = scenario == "large" ? 10000 : scroll ? 1000 : 0;
     auto* channel = backend.getStorage().addGroupChannel(
         {{"id", "channel"}, {"type", "G"}, {"total_msg_count", rows}, {"total_msg_count_root", rows}});
     check(channel, "Missing channel");
@@ -401,8 +456,8 @@ int main(int argc, char** argv)
     const int initial = memory();
     QElapsedTimer timer;
     timer.start();
-    if (scenario == "large" || scenario == "scroll")
-        timeline(*channel, nav, session.account, window, scenario == "scroll", out);
+    if (scenario == "large" || scroll)
+        timeline(*channel, nav, session.account, window, scroll, history, out);
     else if (scenario == "avatars")
         avatars(session, server, out);
     else if (scenario == "search")

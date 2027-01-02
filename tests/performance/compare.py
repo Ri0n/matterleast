@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+from statistics import median
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -47,6 +48,24 @@ def comparison(samples):
         yield "| " + " | ".join([key, *cells]) + " |"
 
 
+def history_trials(root, output):
+    trials = {"master": [], "candidate": []}
+    for n in range(5):
+        for role in (reversed(trials) if n % 2 else trials):
+            print("history", n, role, flush=True)
+            sample = measure(root / role, "history", output / f"history-{n}-{role}.log")
+            trials[role].append(sample)
+            (output / "trials.json").write_text(json.dumps(trials, indent=2))
+    failed = False
+    for master, candidate in zip(trials["master"], trials["candidate"]):
+        for key in ("history_requests", "thread_requests"):
+            if candidate[key] > master[key]:
+                print(f"::error::history {key} increased vs master")
+                failed = True
+    return {role: {key: median(row[key] for row in rows) for key in rows[0]}
+            for role, rows in trials.items()}, failed
+
+
 def main(root, output):
     output.mkdir(parents=True, exist_ok=True)
     lines = ["# Desktop performance", ""]
@@ -59,7 +78,13 @@ def main(root, output):
               "Scroll steps measure synchronous offscreen work. See the artifact for logs.", ""]
     failed = False
     results = {}
-    for scenario in SCENARIOS:
+    scenarios = SCENARIOS
+    if os.getenv("CHAT_TRIAL") == "1":
+        results["history"], failed = history_trials(root, output)
+        lines.extend(["## History (medians of five alternating pairs)", ""])
+        lines.extend(comparison(results["history"]))
+        scenarios = ()
+    for scenario in scenarios:
         samples = results[scenario] = {}
         lines.extend([f"## {scenario}", ""])
         for role in ROLES:
@@ -81,7 +106,7 @@ def main(root, output):
                     print(f"::error::{scenario} {metric} increased vs master")
         lines.extend(comparison(samples))
         lines.append("")
-        (output / "samples.json").write_text(json.dumps(results, indent=2))
+    (output / "samples.json").write_text(json.dumps(results, indent=2))
     report = "\n".join(lines)
     print(report)
     (output / "summary.md").write_text(report)

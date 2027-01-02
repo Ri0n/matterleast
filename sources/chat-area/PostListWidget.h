@@ -39,7 +39,7 @@ class PostWidget;
 class PostListWidget : public LongListWidget
 {
 public:
-    explicit PostListWidget(QWidget* parent = nullptr);
+    explicit PostListWidget(QWidget* parent = nullptr, std::function<int(int)> estimateHeight = {});
     ~PostListWidget() override;
     static QColor postHoverOverlay(const QPalette& palette);
 

@@ -5,6 +5,7 @@
 #include <functional>
 #include <algorithm>
 
+#include <QCache>
 #include <QLoggingCategory>
 #include <QResizeEvent>
 #include <QPushButton>
@@ -18,6 +19,8 @@
 #include <QEvent>
 
 #include "ChatArea.h"
+#include "Settings.h"
+#include "options/MLOptions.h"
 #include "TypingIndicatorToast.h"
 #include "channel-tree/AttentionActivationPolicy.h"
 #include "OutboxPostSource.h"
@@ -40,6 +43,30 @@
 #include "ui/OverlayScrollBarManager.h"
 
 namespace Mattermost {
+
+// Owned by the account so reopening a page can reuse estimates without keeping
+// a source, a backend post or any part of the old widget tree alive.
+class ChatHeightCache final : public QObject
+{
+    Q_OBJECT
+public:
+    explicit ChatHeightCache(Account& account) : QObject(&account)
+    {
+        auto* theme = MLOptions::instance()->optionObject<QString>(
+            CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT));
+        connect(theme, &MLOptionObject::changed, this, [this] { rows.clear(); });
+        connect(&account, &Account::retainedDataClearing, this, [this] { rows.clear(); });
+    }
+
+    struct Entry {
+        QSize size;
+        QFont font;
+        quint64 updated;
+        quint64 edited;
+        int context;
+    };
+    QCache<QString, Entry> rows{1024};
+};
 
 namespace {
 
@@ -81,7 +108,7 @@ bool latestResponseAtEnd(const AbstractPostSource& source, const BackendChannel&
 } // namespace
 
 ChatLogWidget::ChatLogWidget(QWidget* parent)
-    : PostListWidget(parent)
+    : PostListWidget(parent, [this](int index) { return estimatePostHeight(index); })
 {
     _attentionFlashLifetime = std::make_unique<AttentionFlashLifetime>();
     setDefaultItemHeight(96);
@@ -225,6 +252,9 @@ ChatLogWidget::~ChatLogWidget()
 void ChatLogWidget::configure(Account& account, ChatArea& chatAreaInstance)
 {
     chatArea = &chatAreaInstance;
+    heights_ = account.findChild<ChatHeightCache*>(QString(), Qt::FindDirectChildrenOnly);
+    if (!heights_)
+        heights_ = new ChatHeightCache(account);
     following_ = &account.following();
     conversations_ = &account.conversations();
     outbox_ = &account.outbox();
@@ -334,6 +364,23 @@ void ChatLogWidget::positionHistoryToast()
     historyToast_->move((viewport()->width() - width) / 2, historyToast_->y());
 }
 
+int ChatLogWidget::estimatePostHeight(int index) const
+{
+    if (!postSource || !heights_ || heights_->rows.isEmpty())
+        return defaultItemHeight();
+
+    // Consult only resident data. An estimate must never cause a history request.
+    const auto* entry = heights_->rows.object(postSource->postIdAt(index));
+    if (entry && entry->size.width() == viewport()->width()
+        && entry->context == int(layoutContext_) && entry->font == font()) {
+        const auto* post = postSource->postAt(index);
+        if (post && !post->isDeleted && post->update_at == entry->updated
+            && post->edit_at == entry->edited)
+            return entry->size.height();
+    }
+    return defaultItemHeight();
+}
+
 void ChatLogWidget::setSource(AbstractPostSource* sourceInstance)
 {
     if (postSource == sourceInstance && (sourceInstance || itemCount() == 0))
@@ -379,6 +426,11 @@ void ChatLogWidget::setSource(AbstractPostSource* sourceInstance)
     // Reattaching the retained instance above remains a no-op.
     setItemCount(0);
     postSource = sourceInstance;
+    if (postSource && chatArea) {
+        layoutContext_ = chatArea->isThread ? LayoutContext::Thread
+            : chatArea->inlineThreads() ? LayoutContext::Inline
+            : chatArea->latestResponse() ? LayoutContext::Latest : LayoutContext::Classic;
+    }
 
     setItemCount(postSource ? postSource->itemCount() : 0);
     if (!postSource) {
@@ -677,6 +729,8 @@ void ChatLogWidget::highlightPost(const QString& postId, bool focusPost)
 
 void ChatLogWidget::refreshPost(const QString& postId)
 {
+    if (heights_)
+        heights_->rows.remove(postId);
     if (!postSource || postId.isEmpty()) {
         return;
     }
@@ -1685,6 +1739,14 @@ void ChatLogWidget::destroyItemWidget(int index, QWidget* widget)
         << " y=" << (widget ? widget->y() : 0)
         << " height=" << (widget ? widget->height() : 0);
 
+    // The source may already be detached. Use the retiring row's own identity.
+    if (heights_ && dynamic_cast<const InteractivePostWidget*>(postWidget)
+        && editedPostWidget != widget && !widget->size().isEmpty()) {
+        const auto& post = postWidget->post;
+        if (!post.isDeleted && !post.id.isEmpty())
+            heights_->rows.insert(post.id, new ChatHeightCache::Entry{
+                widget->size(), font(), post.update_at, post.edit_at, int(layoutContext_)});
+    }
     if (editedPostWidget == widget) {
         editedPostWidget.clear();
     }
@@ -2296,3 +2358,5 @@ void ChatLogWidget::deleteSelectedOwnPosts()
 
 
 } // namespace Mattermost
+
+#include "ChatLogWidget.moc"

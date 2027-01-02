@@ -31,6 +31,7 @@ class PendingPostService;
 class AttentionFlashLifetime;
 class Account;
 class ChatArea;
+class ChatHeightCache;
 class TypingIndicatorToast;
 class PostWidget;
 struct PendingPost;
@@ -178,6 +179,10 @@ private:
     QPointer<PendingPostService> outbox_;
     ChatArea* chatArea = nullptr;
     QPointer<AbstractPostSource> postSource;
+    QPointer<ChatHeightCache> heights_;
+    int estimatePostHeight(int index) const;
+    enum class LayoutContext { Classic, Inline, Latest, Thread };
+    LayoutContext layoutContext_ = LayoutContext::Classic;
     QPointer<PostWidget> editedPostWidget;
     // Ephemeral post.create_at = original post.create_at + 1 in Mattermost.
     // Keep a bounded session-only overlay map, never in PostRepository.

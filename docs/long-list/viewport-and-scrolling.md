@@ -2,6 +2,18 @@
 
 > Part of [LongListWidget architecture](../long-list-architecture.md). Read the landing page first and load this file only when this area is relevant.
 
+## Desktop chat estimates across source changes
+
+A desktop account owns an LRU cache of up to 1,024 retired interactive post sizes. The cache
+stores no post bodies or widget references. A new log can seed unmeasured rows by post ID only
+with a resident matching revision, viewport width, list font and thread display context.
+Missing or incompatible entries use the usual default. Theme changes and retained-data clearing
+flush the cache. Pending rows and rows being edited do not contribute estimates.
+
+These values are hints. Grouping, reactions and media can still change the actual height.
+Materialization measures the row normally and remains authoritative. The estimator never fetches
+missing history. During a single attachment the list already preserves measured heights on eviction.
+
 ## Geometry ownership and transaction
 
 Any operation that can change effective item heights uses one synchronous transaction owned by
