@@ -27,6 +27,7 @@
 #include "ui/TrayBadgePolicy.h"
 #include "ui/ThemeIconWidgets.h"
 #include "graphics/AppearancePalette.h"
+#include "graphics/SymbolicPixmap.h"
 #include "options/AppearanceScheme.h"
 
 using namespace Mattermost;
@@ -493,6 +494,21 @@ private slots:
             QVERIFY2(luma.first >= luma.second + 100,
                      "Sidebar toolbar icon must be tinted from the current palette");
         }
+
+        // A palette preview may request a different ink from the live toolbar.
+        // Both must preserve the original coverage at fractional screen scales.
+        QPixmap mask(33, 33);
+        mask.fill(QColor(0, 0, 255, 128));
+        const QIcon supplied(mask);
+        const auto original = supplied.pixmap(33, 33).toImage();
+        const auto preview = IconUtils::tintedIcon(supplied, Qt::red);
+        QVERIFY(preview.availableSizes().isEmpty());
+        const auto toolbar = tintedIconPixmap(supplied, Qt::green, QSize(22, 22), 1.5);
+        QCOMPARE(toolbar.devicePixelRatioF(), 1.5);
+        QCOMPARE(toolbar.size(), mask.size());
+        QCOMPARE(toolbar.toImage().pixelColor(32, 32), QColor(0, 255, 0, 128));
+        QCOMPARE(preview.pixmap(33, 33).toImage().pixelColor(16, 16), QColor(255, 0, 0, 128));
+        QCOMPARE(supplied.pixmap(33, 33).toImage(), original);
     }
 
     void compactButtonCorners()

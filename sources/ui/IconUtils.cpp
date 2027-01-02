@@ -22,8 +22,9 @@
 #include "IconUtils.h"
 #include "SvgRasterCache.h"
 #include "TrayBadgePainter.h"
+#include "graphics/SymbolicPixmap.h"
 
-
+#include <type_traits>
 #include <QAction>
 #include <QApplication>
 #include <QIconEngine>
@@ -51,54 +52,28 @@ QIcon IconUtils::mutedIcon(const QStyle& style)
     return fallback.standardIcon(QStyle::SP_MediaVolumeMuted);
 }
 
-QIcon IconUtils::tintedIcon(const QIcon& source, const QColor& color)
-{
-    if (source.isNull() || !color.isValid()) {
-        return {};
-    }
-
-    QIcon icon;
-    for (int size : {16, 20, 22, 24, 32, 48, 64, 96}) {
-        QPixmap pixmap = source.pixmap(size, size);
-        if (pixmap.isNull()) {
-            continue;
-        }
-
-        QPainter painter(&pixmap);
-        painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-        painter.fillRect(pixmap.rect(), color);
-        icon.addPixmap(pixmap);
-    }
-    return icon;
-}
-
 QPixmap IconUtils::tintedSymbolicPixmap(const QString& path, const QColor& color,
                                         const QSize& logicalSize, qreal devicePixelRatio)
 {
     if (!color.isValid())
         return {};
-    auto pixmap = SvgRasterCache::instance().raster(path, logicalSize, devicePixelRatio);
-    if (!pixmap.isNull()) {
-        QPainter painter(&pixmap);
-        painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-        painter.fillRect(pixmap.rect(), color);
-    }
-    return pixmap;
+    return tintSymbolicMask(SvgRasterCache::instance().raster(path, logicalSize, devicePixelRatio), color);
 }
 
 namespace {
 
 // A retained channel page owns many menu actions. Keep only the palette
 // snapshot on each action and share the bounded SVG mask cache.
+template <class Source>
 class SymbolicIconEngine final : public QIconEngine
 {
 public:
-    SymbolicIconEngine(const QString& path, const QColor& normal, const QColor& highlight)
-        : path_(path), normal_(normal), highlight_(highlight) {}
+    SymbolicIconEngine(const Source& source, const QColor& normal, const QColor& highlight)
+        : source_(source), normal_(normal), highlight_(highlight) {}
 
     QIconEngine* clone() const override
     {
-        return new SymbolicIconEngine(path_, normal_, highlight_);
+        return new SymbolicIconEngine(*this);
     }
 
     QSize actualSize(const QSize& size, QIcon::Mode, QIcon::State) override
@@ -111,8 +86,13 @@ public:
     {
         const bool highlighted = highlight_.isValid()
             && (mode == QIcon::Active || mode == QIcon::Selected);
-        auto glyph = IconUtils::tintedSymbolicPixmap(path_, highlighted ? highlight_ : normal_,
-                                                     actualSize(size, mode, state), 1.0);
+        const auto& ink = highlighted ? highlight_ : normal_;
+        const auto extent = actualSize(size, mode, state);
+        QPixmap glyph;
+        if constexpr (std::is_same_v<Source, QIcon>)
+            glyph = tintedIconPixmap(source_, ink, extent, 1.0);
+        else
+            glyph = IconUtils::tintedSymbolicPixmap(source_, ink, extent, 1.0);
         if (!highlighted && mode != QIcon::Normal && !glyph.isNull()) {
             QStyleOption option;
             option.palette = QGuiApplication::palette();
@@ -137,7 +117,7 @@ public:
     }
 
 private:
-    QString path_;
+    Source source_;
     QColor normal_;
     QColor highlight_;
 };
@@ -151,6 +131,13 @@ QIcon makeSymbolicIcon(const QString& path, const QColor& normal, const QColor& 
 }
 
 } // namespace
+
+QIcon IconUtils::tintedIcon(const QIcon& source, const QColor& color)
+{
+    if (source.isNull() || !color.isValid())
+        return {};
+    return QIcon(new SymbolicIconEngine(source, color, QColor{}));
+}
 
 QIcon IconUtils::tintedSymbolicIcon(const QString& path, const QColor& color)
 {

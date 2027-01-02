@@ -9,6 +9,14 @@ Read [multi-server workspaces](../multi-server-workspaces.md), [unread mode](../
 - SidebarManualOrder.h materializes exact visible order before switching to manual, appends hidden/capped/unresolved memberships in original relative order. SidebarChannelMovePolicy.h has reorder/move helpers and allowed custom/Favorites targets. ChannelTreeDragVisuals.cpp (867 lines) handles internal gesture, auto-scroll, animated source collapse/gap, QPersistentModelIndex target, category boundaries. ChannelTreeBranches.cpp uses paint geometry roles. Drag preview must not change server membership/order or unread. Do not replace it with default Qt drag/drop blindly.
 - SidebarQueueSources observes account models. Desktop ChannelQuickList and mobile Activity share projectUnread. The terminal also uses attentionRows for its separate Attention panel.
 
+## Symbolic sidebar icons
+
+The Quick provider and desktop sidebar used separate copies of the tint operation.
+Both now use the QtGui-only `tintedIconPixmap`. Quick keeps its live theme color
+and bounded physical source size (scale 1). Widgets keeps its selection colors,
+device scale and row cache. Neither the QtCore projection nor the avatar path
+changes. ThemeIconWidgetsTest exercises mask alpha and fractional scaling.
+
 ## First extraction (A4.1/A4.2)
 - The production team reconciliation now consumes a short-lived QtCore `SidebarTeamProjection`. It retains category order, search-match identities and desired channel membership; `ConversationsManager::visibleChannelIds` remains the only visibility/sort engine. No parallel tree or subscriptions. The model target owns `SidebarTeamState` and its JSON conversion.
 - The existing drag commit uses `prepareSidebarChannelMove` against the latest canonical team state. Sorted-to-manual materialization, hidden membership, positional versus header drops and server payload construction retain their semantics. Reject a source or anchor removed during the deferred drag rather than resurrecting it or silently appending.

@@ -21,6 +21,7 @@
 #include "backend/Backend.h"
 #include "backend/Storage.h"
 #include "graphics/AvatarImage.h"
+#include "graphics/SymbolicPixmap.h"
 #include "channel-tree/ChannelIcons.h"
 #include "channel-tree/RecentMentionsIcon.h"
 #include <QVariant>
@@ -281,15 +282,9 @@ public:
             return {};
         const int edge = qBound(24, requestedSize.isValid()
             ? qMax(requestedSize.width(), requestedSize.height()) : 48, 128);
-        auto pixmap = icon.pixmap(QSize(edge, edge));
+        const auto pixmap = tintedIconPixmap(icon, color, QSize(edge, edge), 1.0);
         if (pixmap.isNull())
             return {};
-        if (pixmap.size() != QSize(edge, edge))
-            pixmap = pixmap.scaled(edge, edge, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-        QPainter painter(&pixmap);
-        painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-        painter.fillRect(pixmap.rect(), color);
-        painter.end();
         if (size)
             *size = pixmap.size();
         return pixmap;
