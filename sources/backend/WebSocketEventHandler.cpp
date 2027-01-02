@@ -461,7 +461,8 @@ void WebSocketEventHandler::handleEvent (const UserAddedToChannelEvent& event)
         ++channel->member_count;
     }
 
-	auto addChannelMemberFn = [this, channel, team] (const BackendUser& user) {
+    auto addChannelMemberFn = [this, channel = QPointer<BackendChannel>(channel),
+                               team = QPointer<BackendTeam>(team)](const BackendUser& user) {
 
 		/**
 		 * Retrieve the team member for this user, if no one
@@ -560,22 +561,18 @@ void WebSocketEventHandler::handleEvent (const UserRemovedFromChannelEvent& even
 
 	LOG_DEBUG ("UserRemovedFromChannelEvent: User '" << userName << "' left channel " << channelName << "'");
 
-	if (!channel || !user) {
-		return;
-	}
-
-    if (channel->member_count > 0) {
-        --channel->member_count;
+    if (!channel || event.userId.isEmpty())
+        return;
+    if (storage.loginUser && event.userId == storage.loginUser->id) {
+        storage.removeChannelMembership(*channel);
+        return;
     }
-
-	//if the logged-in user is being removed, remove the channel from the team's channel list
-	if (user->id == storage.loginUser->id) {
-		emit channel->onLeave ();
-		storage.eraseChannel (*channel);
-	} else {
-		channel->members.remove (user->id);
-		emit (channel->onUserRemoved (*user));
-	}
+    if (!user)
+        return;
+    if (channel->member_count > 0)
+        --channel->member_count;
+    channel->members.remove(user->id);
+    emit channel->onUserRemoved(*user);
 }
 
 void WebSocketEventHandler::handleEvent (const ChannelCreatedEvent& event)

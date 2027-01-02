@@ -109,6 +109,8 @@ public:
 
 	void eraseTeam (const QString& teamID);
 
+    // Notify live pages and sidebar projections before releasing the channel.
+    void removeChannelMembership(BackendChannel& channel);
 	void eraseChannel (BackendChannel& channel);
 
 public:

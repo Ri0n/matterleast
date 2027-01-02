@@ -59,6 +59,11 @@ surface again so a later thread or tab selection wins.
 Team context for DM/GM actions lives on the page and remains available when
 its row is absent. A real channel leave destroys the page synchronously
 before Storage releases the backing channel, even without an attached tree.
+A successful leave request removes the original membership and its sidebar
+rows even if the WebSocket removal never arrives. If the event wins, a late
+HTTP success cannot remove a channel joined again under the same ID. A
+failed request leaves the current membership intact and reports the error.
+System posts in the timeline do not determine membership.
 The permanent central stack has one host shared by its attached accounts.
 Detached thread lookup also requires the exact live Backend, not just the remote channel/root
 IDs: an unrelated server's top-level window must never be adopted by a tab.

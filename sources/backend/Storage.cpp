@@ -276,10 +276,8 @@ void Storage::reconcileOwnChannels(const QJsonArray& snapshot)
     const auto removed = ownChannelIds_ - seen;
     ownChannelIds_ = seen;
     for (const QString& id : removed) {
-        if (auto* channel = getChannelById(id)) {
-            emit channel->onLeave();
-            eraseChannel(*channel);
-        }
+        if (auto* channel = getChannelById(id))
+            removeChannelMembership(*channel);
     }
 }
 
@@ -676,6 +674,14 @@ void Storage::eraseTeam (const QString& teamID)
 		LOG_DEBUG ("Erase Team: " << teamIt->first << " " << team.name);
 		teams.erase (teamIt);
 	}
+}
+
+void Storage::removeChannelMembership(BackendChannel& channel)
+{
+    const QPointer<BackendChannel> current(&channel);
+    emit channel.onLeave();
+    if (current && getChannelById(current->id) == current.data())
+        eraseChannel(*current);
 }
 
 void Storage::eraseChannel (BackendChannel& channel)
