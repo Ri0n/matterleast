@@ -188,35 +188,22 @@ void HTTPConnector::reset ()
 	processQueues();
 }
 
-void HTTPConnector::restartAllTransports ()
+QList<QPointer<HTTPConnector>> HTTPConnector::sessionConnectors(const NetworkSessionContext* session)
 {
-	// A network route/interface change affects every QNetworkAccessManager in
-	// the process, not just the connector currently used by Backend. Work from a
-	// snapshot because callbacks may indirectly modify the connector set.
-	QList<QPointer<HTTPConnector>> snapshot;
-	for (HTTPConnector* connector : connectors) {
-		snapshot.append(QPointer<HTTPConnector>(connector));
-	}
-	for (const QPointer<HTTPConnector>& connector : snapshot) {
-		if (connector) {
-			connector->restartTransport();
-		}
-	}
+    // Aborting replies can destroy other connectors during reset or replay.
+    QList<QPointer<HTTPConnector>> owned;
+    if (session) {
+        for (HTTPConnector* connector : connectors) {
+            if (connector->sessionContext == session)
+                owned.append(QPointer<HTTPConnector>(connector));
+        }
+    }
+    return owned;
 }
 
 void HTTPConnector::restartSessionTransports(const NetworkSessionContext* session)
 {
-    if (!session)
-        return;
-
-    // Scope recovery to this account. The snapshot guards against callbacks
-    // destroying connectors as their old replies are aborted and replayed.
-    QList<QPointer<HTTPConnector>> owned;
-    for (HTTPConnector* connector : connectors) {
-        if (connector->sessionContext == session)
-            owned.append(QPointer<HTTPConnector>(connector));
-    }
-    for (const QPointer<HTTPConnector>& connector : owned) {
+    for (const auto& connector : sessionConnectors(session)) {
         if (connector)
             connector->restartTransport();
     }
@@ -224,22 +211,9 @@ void HTTPConnector::restartSessionTransports(const NetworkSessionContext* sessio
 
 void HTTPConnector::resetSessionTransports(const NetworkSessionContext* session)
 {
-    if (!session) {
-        return;
-    }
-
-    // Resetting a connector may synchronously destroy other connectors via
-    // callbacks, so keep QPointer guards as in restartAllTransports().
-    QList<QPointer<HTTPConnector>> owned;
-    for (HTTPConnector* connector : connectors) {
-        if (connector->sessionContext == session) {
-            owned.append(QPointer<HTTPConnector>(connector));
-        }
-    }
-    for (const QPointer<HTTPConnector>& connector : owned) {
-        if (connector) {
+    for (const auto& connector : sessionConnectors(session)) {
+        if (connector)
             connector->reset();
-        }
     }
 }
 
@@ -388,12 +362,6 @@ void HTTPConnector::put (QNetworkRequest& request, const QByteArrayCreator& data
         {},
         {},
 	});
-}
-
-void HTTPConnector::del (QNetworkRequest& request)
-{
-    del(request, QByteArrayCreator(QByteArray()),
-        HttpResponseCallback([](QVariant, QByteArray, const QNetworkReply&) {}));
 }
 
 void HTTPConnector::del(QNetworkRequest& request,

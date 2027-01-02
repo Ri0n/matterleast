@@ -720,7 +720,7 @@ private slots:
         // Do not couple the restart trigger to the server's arrival order.
         QTimer::singleShot(200, &server, [&] {
             restarting = true;
-            HTTPConnector::restartAllTransports();
+            HTTPConnector::restartSessionTransports(&session);
         });
 
         QTRY_COMPARE_WITH_TIMEOUT(completed, 4, 10000);
@@ -751,6 +751,7 @@ private slots:
         QTcpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
 
+        Backend backend;
         int incomingMutations = 0;
         bool restartScheduled = false;
         connect(&server, &QTcpServer::newConnection, &server, [&] {
@@ -776,14 +777,13 @@ private slots:
                     // Mimic a route change after the server received a
                     // mutation but before any HTTP response. No success or
                     // failure can be inferred from the canceled reply.
-                    QTimer::singleShot(0, &server, [] {
-                        HTTPConnector::restartAllTransports();
+                    QTimer::singleShot(0, &backend, [&backend] {
+                        HTTPConnector::restartSessionTransports(&backend.networkSession());
                     });
                 });
             }
         });
 
-        Backend backend;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendUser* user = backend.getStorage().addUser(
