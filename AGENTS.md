@@ -39,6 +39,17 @@ This file is the entry point for automated coding agents working in this reposit
 - Quick: use `icon.color` bound to the corresponding MobileTheme foreground (including disabled state), or the existing `image://sidebar-icons/` provider with a live theme color for sidebar rows. Do not use an untinted Image for symbolic controls. Leave full-color avatars, emoji and application artwork alone.
 - Before submitting an icon change, inspect a neighboring implementation and verify light, dark, selected and disabled states as applicable, plus live palette changes. Add regression coverage for newly introduced rendering paths; preserve SVG rasterization via existing helpers so minimal Qt installations without the SVG image plugin remain supported.
 
+## Shared long-list sources
+
+Keep these six MIT-licensed files byte-for-byte identical under `Ri0n/matterleast:sources/` and `psi-im/psi:src/`. This includes comments, license notices and line endings.
+
+- `long-list/LongListCore.h`, `long-list/LongListCore.cpp`, `long-list/ScrollMomentum.h`
+- `widgets/LongListWidget.h`, `widgets/LongListWidget.cpp`, `widgets/LongListWidgetLayout.cpp`
+
+Before editing or removing an API, inspect both current branches, application callers, tests and optional benchmarks. Local reachability alone cannot establish that shared code is unused. Psi uses viewport residency, center anchoring, cached row estimates and hover surface colors. MatterLeast uses stable-neighbor remapping, message stepping, a leading spacer and row-specific hover bounds. Keep product policy in the consuming widgets.
+
+Reconcile changes in both directions and prepare paired PRs. Run both projects' long-list tests and affected chat regressions. Verify all six file pairs on the proposed revisions with `cmp` or Git blob IDs. Report any missing checkout, mismatch or untested path before claiming synchronization.
+
 ## Refactoring and code-size discipline
 
 - Trace changed APIs to production consumers across supported configurations, including Qt/QML dispatch and external ABI. A test-only finding requires review. Search integration fixtures, optional benchmarks and workflow-generated targets too. Compare the old and new assertions against concrete regressions before deleting an API. Preserve failure paths, identity isolation, negative checks, timing determinism and resource/request limits. Move fixture setup into tests and remove checks for retired behavior only after checking the active path.

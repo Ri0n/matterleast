@@ -4,6 +4,13 @@ This document is the implementation contract for long, partially materialized wi
 Mattermost-Qt. The first consumer is the chat log, but `LongListWidget` itself is deliberately not
 message-aware.
 
+The six shared files listed in [AGENTS.md](../AGENTS.md#shared-long-list-sources) also ship in Psi.
+MatterLeast uses uniform estimates. Psi can supply cached heights for unmeasured rows.
+All lists use the current list font's line spacing per wheel line, independently of row height.
+Qt handles wheel line counts, fractional notches and page limits. Native pixel gestures remain
+one-to-one. A tail append requests estimates only for new slots. A structural insert can
+change the mapping of existing estimates, but preserves measured heights.
+
 The previous sparse timeline implementation is retained under `deprecated/` only as migration
 reference. New code must not include or link it.
 

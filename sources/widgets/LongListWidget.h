@@ -34,6 +34,7 @@
 #include <QTimer>
 #include <QVariantAnimation>
 #include <QVector>
+#include <functional>
 #include "long-list/LongListCore.h"
 #include "long-list/ScrollMomentum.h"
 
@@ -105,7 +106,9 @@ public:
 
     using Range = LongListCore::Range;
 
-    explicit LongListWidget(QWidget* parent = nullptr);
+    // An optional per-index estimate is consulted only for unmeasured rows.
+    // Without it, bulk changes use the core's uniform-height fast path.
+    explicit LongListWidget(QWidget* parent = nullptr, std::function<int(int)> estimateHeight = {});
     ~LongListWidget() override;
 
     int itemCount() const { return core.size(); }
@@ -344,6 +347,7 @@ protected:
     void paintEvent(QPaintEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     bool viewportEvent(QEvent* event) override;
+    void changeEvent(QEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     ScrollMomentum::Plan scrollPlan() const;
@@ -421,6 +425,7 @@ private:
     qint64 contentOffset() const;
     int scrollValueForContentOffset(qint64 offset) const;
     qint64 contentOffsetForScrollValue(int value) const;
+    void updateScrollLineStep();
     void updateScrollBarRange(qint64 preservedOffset);
 
     void onScrollValueChanged();
@@ -433,6 +438,10 @@ private:
     void updateItemVisibilities(VisibilityChangeReason reason);
 
     QPointer<QWidget> leadingIndicator;
+    const std::function<int(int)> heightEstimator;
+    int estimatedHeight(int index) const { return heightEstimator ? heightEstimator(index) : defaultHeight; }
+    void refreshEstimates(int first);
+
     int defaultHeight = 96;
     int maxMaterializedItems = 200;
     int blockSize = 10;
