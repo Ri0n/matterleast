@@ -11,6 +11,10 @@ if grep -m1 -E '/qmltooling/|libQt6(Widgets|Test|QuickControls2(FluentWinUI3|Mat
   echo "::error::Unexpected Qt code in the static application"
   exit 1
 fi
+if grep -m1 -E 'lib(qca-ossl|qca-cyrus-sasl|sasl2)\.a\(' build-android/app.map; then
+  echo "::error::Unexpected XMPP dependencies in the static application"
+  exit 1
+fi
 for plugin in QAndroidIntegrationPlugin QTlsBackendOpenSSL QSQLiteDriverPlugin QGifPlugin QFFmpegMediaPlugin QAndroidMediaPlugin QtQuickControls2BasicStylePlugin qca_android; do
   grep -Fq "qt_static_plugin_${plugin}()" build-android/app.map
 done

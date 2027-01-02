@@ -21,8 +21,8 @@ class DependencyLockContract(unittest.TestCase):
         cls.lock = json.loads((ROOT / "dependencies.lock.json").read_text(encoding="utf-8"))
 
     def test_locked_dependencies_have_verified_version_shape(self):
-        self.assertEqual(set(self.lock), {"qca", "qtkeychain", "android_openssl", "macos_openssl", "macos_qca_sdk"})
-        for name in ("qca", "qtkeychain"):
+        self.assertEqual(set(self.lock), {"qca", "android_static_qca", "qtkeychain", "android_openssl", "macos_openssl", "macos_qca_sdk"})
+        for name in ("qca", "android_static_qca", "qtkeychain"):
             entry = self.lock[name]
             with self.subTest(name=name):
                 self.assertEqual(set(entry), {"tag", "commit", "minimum_version"})
@@ -76,6 +76,7 @@ class DependencyLockContract(unittest.TestCase):
         cmake = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
         self.assertIn("include(cmake/MatterLeastDependencyLock.cmake)", cmake)
         self.assertIn("matterleast_load_dependency(qca MATTERLEAST_QCA_LOCK)", cmake)
+        self.assertIn("matterleast_load_dependency(android_static_qca MATTERLEAST_QCA_LOCK)", cmake)
         self.assertNotIn("matterleast_load_dependency(qca_windows", cmake)
         self.assertIn('set(QCA_VERSION "${MATTERLEAST_QCA_LOCK_TAG}"', cmake)
         self.assertIn("matterleast_load_dependency(qtkeychain MATTERLEAST_QTKEYCHAIN_LOCK)", cmake)
