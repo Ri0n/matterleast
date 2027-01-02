@@ -204,7 +204,9 @@ include_directories(BEFORE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 
 if(ANDROID)
     set(CMAKE_POSITION_INDEPENDENT_CODE ON)
-    set(MATTERLEAST_BUNDLED_QCA ON CACHE BOOL "Use native Android QCA" FORCE)
+    if(NOT MATTERLEAST_QCA_SDK_ROOT)
+        set(MATTERLEAST_BUNDLED_QCA ON)
+    endif()
     set(BUILD_TESTING OFF CACHE BOOL "Host-side tests are not Android executables")
 endif()
 
