@@ -39,4 +39,10 @@ python3 "$RUNNER_TEMP/sdk/package.py" "$RUNNER_TEMP/sdk" build-android build-and
 sed -i '/mavenCentral()/i\        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }' build-android/sources/mobile/android-build/build.gradle
 (cd build-android/sources/mobile/android-build && bash gradlew "assemble$ANDROID_BUILD_TYPE")
 apk="$ANDROID_APK_FILE"
-test "$(unzip -Z1 "$apk" | grep -E '\.so$')" = lib/arm64-v8a/libmatterleast-mobile_arm64-v8a.so
+# Firebase's AndroidX DataStore AAR can add its own native counter.
+unzip -Z1 "$apk" | grep -E '\.so$' | sort | tee native-libraries.txt
+main=lib/arm64-v8a/libmatterleast-mobile_arm64-v8a.so
+if [[ ${1:-} == --firebase ]]; then
+    sed -i '\|^lib/arm64-v8a/libdatastore_shared_counter\.so$|d' native-libraries.txt
+fi
+diff -u <(echo "$main") native-libraries.txt

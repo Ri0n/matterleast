@@ -379,7 +379,7 @@ jobs:
             -DMATTERLEAST_FCM_CONFIG="$RUNNER_TEMP/fcm-smoke.xml" \
             -DMATTERLEAST_FCM_GRADLE_TEMPLATE="$RUNNER_TEMP/qt-android-build.gradle"
           if [[ -f .github/scripts/package-static-android.sh ]]; then
-            bash .github/scripts/package-static-android.sh
+            bash .github/scripts/package-static-android.sh --firebase
           else
             cmake --build build-android --target matterleast-mobile_make_apk --parallel 4
           fi
