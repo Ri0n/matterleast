@@ -265,7 +265,7 @@ void avatars(SingleAccountTestSession& session, Server& server, QJsonObject& out
     out["image_requests"] = server.images;
     if (first != 500 || server.images != first)
         qFatal("Expected 500 peer images, saw %d on load and %d after reuse", first, server.images);
-    check(service->residentEncodedBytes() <= service->encodedByteBudget(), "Avatar budget exceeded");
+    check(service->residentEncodedBytes() <= AvatarService::DefaultEncodedByteBudget, "Avatar budget exceeded");
 }
 
 void search(Account& account, Server& server, QJsonObject& out)

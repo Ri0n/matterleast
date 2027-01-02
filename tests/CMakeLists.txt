@@ -1367,3 +1367,12 @@ if(TARGET matterleast-widgets)
     set_tests_properties(channel-member-invite-test PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
+
+# The timed workloads remain manual. Compile their source in Linux test builds
+# so a removed API breaks CI and the reachability audit sees these consumers.
+if(TARGET matterleast-widgets AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_library(desktop-scenarios-compile OBJECT performance/DesktopScenarios.cpp)
+    target_include_directories(desktop-scenarios-compile PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(desktop-scenarios-compile PRIVATE matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
+    set_target_properties(desktop-scenarios-compile PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+endif()
