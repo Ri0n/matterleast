@@ -51,6 +51,10 @@ jobs:
           printf 'tag=%s\nversion=%s\nsha=%s\nmissing=%s\n' "$tag" "$version" "$sha" "$missing" >> "$GITHUB_OUTPUT"
 
   android:
+    permissions:
+      actions: read
+      contents: read
+      packages: read
     needs: resolve
     if: needs.resolve.outputs.missing == 'true'
     uses: ./.github/workflows/android-debug.yml

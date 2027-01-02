@@ -50,6 +50,9 @@ concurrency:
   cancel-in-progress: true
 jobs:
   android:
+    permissions:
+      contents: read
+      packages: read
     runs-on: ubuntu-24.04
     env:
       ANDROID_BUILD_TYPE: ${{ inputs.build_type || 'Release' }}
@@ -66,8 +69,48 @@ jobs:
           fetch-depth: 2
           ref: ${{ inputs.source_ref || '' }}
           version: ${{ inputs.version }}
+      # Old release tags predate the static JNI bootstrap and packaging script.
+      - name: Select Android toolchain
+        id: mode
+        run: |
+          if [[ -f .github/scripts/package-static-android.sh ]]; then
+            echo "static=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "static=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: docker/login-action@v3
+        if: steps.mode.outputs.static == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # Static ARM64 SDK tested and published by Ri0n/ci-toolkit run 53296646068.
+      - uses: Ri0n/ci-toolkit/actions/setup-android-static@77a1f692c1c3ca350bea96257222cda5182d3e5e
+        id: kit
+        if: steps.mode.outputs.static == 'true'
+        with:
+          image-ref: ghcr.io/ri0n/ci-toolkit-android-static@sha256:c0fa9f6dda5dfb9cd55b346dff6e1712d9d90df2f3996843fdcf1cbc16825fb2
+      # Temporary integration test until the owner publishes the derived image.
+      - uses: actions/checkout@v4
+        if: steps.mode.outputs.static == 'true'
+        with:
+          repository: Ri0n/ci-toolkit
+          ref: 22a20396519890ae20e1e381b641af089c68e4d5
+          path: .android-toolkit
+          persist-credentials: false
+          sparse-checkout: android-deps
+      - name: Stage the candidate layers for integration testing
+        if: steps.mode.outputs.static == 'true'
+        env:
+          SDK: ${{ steps.kit.outputs.root }}
+          ANDROID_NDK_ROOT: ${{ steps.kit.outputs.ndk }}
+        run: |
+          export PATH="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+          bash .android-toolkit/android-deps/build.sh qtkeychain
+          bash .android-toolkit/android-deps/build.sh qca
       # The official Qt 6.12 binaries require the matching libc++_shared.so.
       - name: Install the Qt Android NDK
+        if: steps.mode.outputs.static == 'false'
         id: sdk-ndk
         run: |
           set -euo pipefail
@@ -80,13 +123,16 @@ jobs:
           test -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
           echo "ndk-path=$ndk" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
+        if: steps.mode.outputs.static == 'false'
         with:
           python-version: '3.12'
       - name: Install Android host build dependencies
+        if: steps.mode.outputs.static == 'false'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends extra-cmake-modules ninja-build ccache libgl1 libegl1 libxkbcommon0 libfontconfig1 libdbus-1-3
       - uses: jurplel/install-qt-action@v4
+        if: steps.mode.outputs.static == 'false'
         with:
           version: '6.12.1'
           target: android
@@ -98,9 +144,9 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: android-ccache-v2-${{ runner.os }}-${{ runner.arch }}-qt6.12.1-r30-${{ env.ANDROID_BUILD_TYPE }}-${{ hashFiles('dependencies.lock.json') }}-${{ github.sha }}
+          key: android-ccache-v3-${{ steps.kit.outputs.key || 'shared-r30' }}-${{ env.ANDROID_BUILD_TYPE }}-${{ hashFiles('dependencies.lock.json') }}-${{ github.sha }}
           restore-keys: |
-            android-ccache-v2-${{ runner.os }}-${{ runner.arch }}-qt6.12.1-r30-${{ env.ANDROID_BUILD_TYPE }}-${{ hashFiles('dependencies.lock.json') }}-
+            android-ccache-v3-${{ steps.kit.outputs.key || 'shared-r30' }}-${{ env.ANDROID_BUILD_TYPE }}-${{ hashFiles('dependencies.lock.json') }}-
       - name: Identify Java for Gradle cache
         id: gradle-cache-jdk
         shell: bash
@@ -122,7 +168,47 @@ jobs:
           key: gradle-deps-v3-${{ runner.os }}-${{ runner.arch }}-jdk${{ steps.gradle-cache-jdk.outputs.version }}-qt6.12.1-${{ env.ANDROID_BUILD_TYPE }}-fcm${{ inputs.firebase_apk == true }}-${{ hashFiles('sources/mobile/android/**/build.gradle*', 'sources/mobile/android/**/settings.gradle*', 'sources/mobile/android/**/gradle-wrapper.properties', 'sources/mobile/android/**/gradle.properties', 'sources/mobile/android/**/libs.versions.toml', 'sources/mobile/CMakeLists.txt') }}
           restore-keys: |
             gradle-deps-v3-${{ runner.os }}-${{ runner.arch }}-jdk${{ steps.gradle-cache-jdk.outputs.version }}-qt6.12.1-${{ env.ANDROID_BUILD_TYPE }}-fcm${{ inputs.firebase_apk == true }}-
+      - name: Configure and package static ARM64 APK
+        if: steps.mode.outputs.static == 'true'
+        env:
+          UPDATE_CHANNEL: ${{ inputs.update_channel || 'stable' }}
+          INSTALL_ID: ${{ inputs.install_id }}
+          ANDROID_NDK_ROOT: ${{ steps.kit.outputs.ndk }}
+        run: |
+          set -euo pipefail
+          ccache --zero-stats
+          sdk="$RUNNER_TEMP/sdk"
+          export PATH="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+          # QtQuick.Dialogs imports generic Controls. Limit its optional styles
+          # only in this build's local copy of the shared kit.
+          sed -i '/^optional import QtQuick\.Controls\.Material auto$/d' "$sdk/qml/QtQuick/Controls/qmldir"
+          sed -i '\|qml/+Material/|d' "$sdk/qml/QtQuick/Dialogs/quickimpl/qmldir"
+          "$sdk/bin/qt-cmake" -S . -B build-android -G Ninja \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DQT_HOST_PATH="$QT_ROOT_DIR" -DANDROID_STL=c++_static -DANDROID_PLATFORM=android-28 \
+            -DOPENSSL_ROOT_DIR="$sdk" -DFFMPEG_DIR="$sdk" -DOPENSSL_USE_STATIC_LIBS=ON \
+            -DMATTERLEAST_ENABLE_UPDATE_CHECKS=OFF -DBUILD_TESTING=OFF \
+            -DMATTERLEAST_QCA_SDK_ROOT="$sdk/qca" -DMATTERLEAST_QTKEYCHAIN_SDK_ROOT="$sdk/qtkeychain" \
+            -DMATTERLEAST_UPDATE_DEFAULT_CHANNEL="$UPDATE_CHANNEL" -DMATTERLEAST_ANDROID_INSTALL_ID="$INSTALL_ID" \
+            -DCMAKE_BUILD_TYPE="$ANDROID_BUILD_TYPE" -DCMAKE_CXX_FLAGS_RELEASE="-DNDEBUG -Os -ffunction-sections -fdata-sections"
+          bash .github/scripts/package-static-android.sh
+          aapt=$(find "$ANDROID_SDK_ROOT/build-tools" -name aapt | sort -V | tail -1)
+          args=(--aapt "$aapt")
+          if [[ "$ANDROID_BUILD_TYPE" == Release ]]; then
+            args+=(--release --readelf "$(command -v llvm-readelf)")
+          fi
+          python3 .github/scripts/report-android-apk.py "$ANDROID_APK_FILE" "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: steps.mode.outputs.static == 'true' && !inputs.package_release
+        with:
+          name: android-static-link
+          path: |
+            build-android/app.map
+            needed.txt
+            exports.txt
+          retention-days: 7
       - name: Fetch locked Android TLS libraries
+        if: steps.mode.outputs.static == 'false'
         run: |
           set -euo pipefail
           openssl_commit=$(python3 -c 'import json; print(json.load(open("dependencies.lock.json"))["android_openssl"]["commit"])')
@@ -133,6 +219,7 @@ jobs:
           git -C android-openssl fetch --depth=1 --filter=blob:none origin "$openssl_commit"
           git -C android-openssl checkout --detach FETCH_HEAD
       - name: Configure Android app
+        if: steps.mode.outputs.static == 'false'
         env:
           UPDATE_CHANNEL: ${{ inputs.update_channel || 'stable' }}
           INSTALL_ID: ${{ inputs.install_id }}
@@ -153,11 +240,13 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DBUILD_TESTING=OFF
       - name: Compile native Android app
+        if: steps.mode.outputs.static == 'false'
         env:
           ANDROID_NDK_ROOT: ${{ steps.sdk-ndk.outputs.ndk-path }}
           ANDROID_NDK_HOME: ${{ steps.sdk-ndk.outputs.ndk-path }}
         run: cmake --build build-android --target matterleast-mobile --parallel 4
       - name: Package Android APK
+        if: steps.mode.outputs.static == 'false'
         env:
           ANDROID_NDK_ROOT: ${{ steps.sdk-ndk.outputs.ndk-path }}
           ANDROID_NDK_HOME: ${{ steps.sdk-ndk.outputs.ndk-path }}
@@ -235,18 +324,23 @@ jobs:
         env:
           FCM_CLIENT_RESOURCES: ${{ github.event_name == 'workflow_dispatch' && inputs.firebase_apk && secrets.MATTERLEAST_FCM_RESOURCES_XML || '' }}
           PUBLISH_FCM: ${{ github.event_name == 'workflow_dispatch' && inputs.firebase_apk }}
-          ANDROID_NDK_ROOT: ${{ steps.sdk-ndk.outputs.ndk-path }}
-          ANDROID_NDK_HOME: ${{ steps.sdk-ndk.outputs.ndk-path }}
+          ANDROID_NDK_ROOT: ${{ steps.kit.outputs.ndk || steps.sdk-ndk.outputs.ndk-path }}
+          ANDROID_NDK_HOME: ${{ steps.kit.outputs.ndk || steps.sdk-ndk.outputs.ndk-path }}
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && git diff --quiet HEAD^1 HEAD -- \
               sources/mobile/android-fcm sources/mobile/AndroidPush.h sources/mobile/AndroidColdCallVerifier.* sources/mobile/main.cpp \
-              sources/mobile/CMakeLists.txt sources/mobile/android sources/plugins/IncomingCallState.h .github/workflows/android-debug.yml; then
+              sources/mobile/CMakeLists.txt sources/mobile/android sources/plugins/IncomingCallState.h .github/scripts/package-static-android.sh .github/workflows/android-debug.yml; then
             exit 0
           fi
-          qt_cmake=$(find "$QT_ROOT_DIR" -type f -name qt-cmake -print -quit)
-          test -x "$qt_cmake"
-          cp build-android/sources/mobile/android-build/build.gradle "$RUNNER_TEMP/qt-android-build.gradle"
+          if [[ -f .github/scripts/package-static-android.sh ]]; then
+            qt_cmake="$RUNNER_TEMP/sdk/bin/qt-cmake"
+            export PATH="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+            cp "$RUNNER_TEMP/sdk/src/android/templates/build.gradle" "$RUNNER_TEMP/qt-android-build.gradle"
+          else
+            qt_cmake=$(find "$QT_ROOT_DIR" -type f -name qt-cmake -print -quit)
+            cp build-android/sources/mobile/android-build/build.gradle "$RUNNER_TEMP/qt-android-build.gradle"
+          fi
           # Stop the first Gradle daemon before moving its project directory.
           # The second variant must not reuse AGP transform/daemon state:
           # mergeReleaseNativeLibs can fail with a null path after relocation.
@@ -284,7 +378,11 @@ jobs:
           "$qt_cmake" -S . -B build-android \
             -DMATTERLEAST_FCM_CONFIG="$RUNNER_TEMP/fcm-smoke.xml" \
             -DMATTERLEAST_FCM_GRADLE_TEMPLATE="$RUNNER_TEMP/qt-android-build.gradle"
-          cmake --build build-android --target matterleast-mobile_make_apk --parallel 4
+          if [[ -f .github/scripts/package-static-android.sh ]]; then
+            bash .github/scripts/package-static-android.sh
+          else
+            cmake --build build-android --target matterleast-mobile_make_apk --parallel 4
+          fi
           apk="$ANDROID_APK_FILE"
           test -s "$apk"
           # Verify actual merged manifest, not just a successful C++ build.

@@ -396,6 +396,12 @@ metadata with `--filter=tree:0`. Nightlies keep a separate unique build ID.
 
 The Android APK workflow (`android-debug.yml`, filename retained) produces a
 signed optimized ARM64 Release APK by default, including ordinary PR/master CI.
+PR, release, nightly and Firebase APKs use one native library with static Qt,
+FFmpeg, OpenSSL, QtKeychain and QCA. The pinned ci-toolkit image extends the
+Qt SDK with independently cached QtKeychain and QCA layers. Update the
+corresponding android-deps lock in ci-toolkit, publish the tested image and
+change its digest together with dependencies.lock.json. A source override
+for a tag without the static packaging script keeps the shared Qt toolchain.
 The manifest versionName includes the full CMake version. versionCode is
 `major * 1000000 + minor * 1000` regardless of the counter. This lets a test APK replace the current release with the same versionCode and
 signing certificate using `adb install -r` without clearing app data.

@@ -60,6 +60,10 @@ jobs:
           echo "build_id=$build_id" >> "$GITHUB_OUTPUT"
 
   packages:
+    permissions:
+      actions: read
+      contents: read
+      packages: read
     name: Build and test nightly packages
     needs: identity
     if: ${{ !inputs.run_id }}

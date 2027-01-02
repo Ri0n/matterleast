@@ -74,6 +74,10 @@ jobs:
           fi
 
   packages:
+    permissions:
+      actions: read
+      contents: read
+      packages: read
     name: Build release packages
     needs: version
     uses: ./.github/workflows/packages.yml

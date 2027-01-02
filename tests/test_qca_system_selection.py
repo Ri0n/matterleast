@@ -27,6 +27,8 @@ class SystemQcaSelectionTest(unittest.TestCase):
             "set(MATTERLEAST_QCA_LOCK_COMMIT aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)\n"
             "if(TEST_MACOS_SDK)\n  set(APPLE TRUE)\n  set(Qt6Core_VERSION 6.12.1)\nendif()\n"
             "if(TEST_WINDOWS_SDK)\n  set(WIN32 TRUE)\n  set(Qt6Core_VERSION 6.12.1)\nendif()\n"
+            "if(TEST_ANDROID_SDK)\n  set(ANDROID TRUE)\n  set(Qt6Core_VERSION 6.12.1)\n"
+            "  add_library(Qt6::Core STATIC IMPORTED)\nendif()\n"
             f'include("{selection}")\n'
             'file(WRITE "${CMAKE_BINARY_DIR}/static-provider.txt" "${MATTERLEAST_QCA_STATIC_PROVIDER_TARGET}")\n'
             'file(WRITE "${CMAKE_BINARY_DIR}/selection.txt" '
@@ -106,6 +108,12 @@ class SystemQcaSelectionTest(unittest.TestCase):
         self.assertIn("does not match selected Qt", run.stdout + run.stderr)
 
     def test_windows_sdk_requires_exact_static_core_and_wincrypto(self):
+        self.check_static_sdk("WINDOWS", "WinCrypto", "prebuilt-wincrypto-qca3")
+
+    def test_android_sdk_requires_exact_static_core_and_android(self):
+        self.check_static_sdk("ANDROID", "Android", "prebuilt-android-qca3")
+
+    def check_static_sdk(self, platform, provider, selection):
         self.package("Qca3-qt6", "3.5.2", "Qca3::Qca")
         self.package("Qca-qt6", "2.3.10", "qca-qt6")
         sdk = self.root / "sdk"
@@ -114,25 +122,25 @@ class SystemQcaSelectionTest(unittest.TestCase):
         (sdk / "QCA-SDK-COMMIT.txt").write_text("a" * 40 + "\n")
         shutil.copytree(self.prefix / "lib", sdk / "lib")
         config = sdk / "lib/cmake/Qca3-qt6/Qca3-qt6Config.cmake"
-        args = ("-DTEST_WINDOWS_SDK=ON", "-DMATTERLEAST_BUNDLED_QCA=OFF",
+        args = (f"-DTEST_{platform}_SDK=ON", "-DANDROID_ABI=arm64-v8a", "-DMATTERLEAST_BUNDLED_QCA=OFF",
                 f"-DMATTERLEAST_QCA_SDK_ROOT={sdk}")
         static_targets = ("add_library(Qca3::Qca STATIC IMPORTED)\n"
-                          "add_library(Qca3::WinCrypto STATIC IMPORTED)\n")
+                          f"add_library(Qca3::{provider} STATIC IMPORTED)\n")
         # Both archives must be available as static imported targets.
         config.write_text("add_library(Qca3::Qca STATIC IMPORTED)\n")
         run, _ = self.configure(*args)
         self.assertNotEqual(run.returncode, 0, run.stdout + run.stderr)
-        self.assertIn("must export Qca3::WinCrypto", run.stdout + run.stderr)
-        config.write_text(static_targets.replace("WinCrypto STATIC", "WinCrypto SHARED"))
+        self.assertIn(f"must export Qca3::{provider}", run.stdout + run.stderr)
+        config.write_text(static_targets.replace(f"{provider} STATIC", f"{provider} SHARED"))
         run, _ = self.configure(*args)
         self.assertNotEqual(run.returncode, 0, run.stdout + run.stderr)
-        self.assertIn("static core and WinCrypto", run.stdout + run.stderr)
+        self.assertIn(f"Expected a static QCA SDK target: Qca3::{provider}", run.stdout + run.stderr)
         config.write_text(static_targets)
         run, build = self.configure(*args)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         self.assertEqual((build / "selection.txt").read_text(),
-                         "prebuilt-wincrypto-qca3|Qca3::Qca")
-        self.assertEqual((build / "static-provider.txt").read_text(), "Qca3::WinCrypto")
+                         f"{selection}|Qca3::Qca")
+        self.assertEqual((build / "static-provider.txt").read_text(), f"Qca3::{provider}")
         (sdk / "QCA-SDK-COMMIT.txt").write_text("b" * 40 + "\n")
         run, _ = self.configure(*args)
         self.assertNotEqual(run.returncode, 0, run.stdout + run.stderr)

@@ -90,6 +90,10 @@ jobs:
       version: ${{ inputs.version }}
 
   android:
+    permissions:
+      actions: read
+      contents: read
+      packages: read
     needs: identity
     name: Signed Android ARM64 APK
     uses: ./.github/workflows/android-debug.yml
