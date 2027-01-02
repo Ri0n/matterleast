@@ -200,6 +200,34 @@ private slots:
         QVERIFY(!isStaleChannelUnreadTarget(99, 100, nullptr, id));
     }
 
+    void chatRetiresBufferedRowsAndCanRevisitThem()
+    {
+        struct FullSource : SparseFixtureSource {
+            FullSource() : SparseFixtureSource(0) {}
+            int itemCount() const override { return 100; }
+            bool isAvailable(int i) const override { return i >= 0 && i < itemCount(); }
+            int indexOfPost(const QString& id) const override {
+                bool ok = false;
+                const int i = id.toInt(&ok);
+                return ok && isAvailable(i) ? i : -1;
+            }
+        } source;
+        FixtureChatLog log;
+        log.resize(420, 300);
+        log.setSource(&source);
+        log.show();
+        log.scrollToIndex(0, LongListWidget::Alignment::Top);
+        QTRY_VERIFY(log.itemWidget(0));
+        QPointer<QWidget> first(log.itemWidget(0));
+        log.scrollToIndex(99, LongListWidget::Alignment::Bottom);
+        QTRY_VERIFY(log.itemWidget(99));
+        QTRY_VERIFY(first.isNull());
+        QVERIFY(log.isItemAvailable(0));
+        log.scrollToIndex(0, LongListWidget::Alignment::Top);
+        QTRY_VERIFY(log.itemWidget(0));
+        QTRY_VERIFY(!log.itemWidget(99));
+    }
+
     void equalCardinalitySourceReplacementDiscardsOldAvailabilityAndWidgets()
     {
         SparseFixtureSource first(0);

@@ -85,6 +85,7 @@ ChatLogWidget::ChatLogWidget(QWidget* parent)
 {
     _attentionFlashLifetime = std::make_unique<AttentionFlashLifetime>();
     setDefaultItemHeight(96);
+    setViewportResidencyEnabled(true);
     readProgressTimer_ = new QTimer(this);
     readProgressTimer_->setObjectName(
         QStringLiteral("unreadProgressSyncTimer"));

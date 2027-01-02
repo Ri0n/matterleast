@@ -52,10 +52,15 @@ SQLite or HTTP.
 ## Materialization and eviction
 
 The desired viewport window plus buffer defines what must be materialized **now** and which missing
-ranges should be requested. It is not the destruction boundary for already-created widgets.
+ranges should be requested. By default it is not the destruction boundary for existing widgets.
+
+Desktop channel and thread logs opt into viewport residency. They retire widgets outside this
+window even below the 200-row budget, keeping availability and measured geometry in the list.
+Revisiting a row may therefore rebuild its widget. During resize bursts the normal budget applies
+until the 1.5 s quiet timer expires. Other post collections keep the default policy.
 
 `maxMaterializedItems` is a resident widget budget (initially 200). Already-created widgets are kept
-while the total remains within that budget. Consequently a short chat with, for example, 21 posts can
+while the total remains within that budget. With this default policy a short list with, for example, 21 posts can
 remain fully materialized after the user has visited all of it instead of continually destroying and
 recreating rows just outside the current buffer.
 
