@@ -93,7 +93,7 @@ A Following click is **navigation**. It is never proof that a message was read.
 ## Semantic model and ownership
 
 `FollowingModel` is the single semantic owner. `ChannelQuickList` renders
-Following inside the Unread tab. The view may keep short-lived presentation state (selected key,
+Following inside the Activity tab. The view may keep short-lived presentation state (selected key,
 retained row geometry, last activated key), but must not own unread/resume truth.
 
 Stable row identity is:
@@ -422,8 +422,8 @@ Primary code:
   conversation activation policy.
 - `sources/channel-tree/FollowingNavigation.h` — backend-aware stale resume
   target protection.
-- `sources/channel-tree/AttentionList.cpp` — Attention projection of the same
-  model.
+- `sources/channel-tree/SidebarQueueSources.cpp` — Activity rows and attention
+  counts, plus the terminal's separate Attention list.
 - `sources/chat-area/ChatLogWidget.cpp` — viewport-derived read progress and
   Mark as unread entry point.
 - `sources/backend/ConversationsManager.cpp` — channel unread/server acknowledgement.

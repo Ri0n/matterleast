@@ -1,14 +1,13 @@
 /**
  * @file ChannelQuickList.h
- * @brief Followed conversation queue used by the Following sidebar tab.
+ * @brief Activity sidebar rows and navigation.
  */
 
 #pragma once
 
 #include <optional>
 
-#include <QMap>
-#include <QSet>
+#include <QPointer>
 #include "SidebarTreeView.h"
 
 #include "backend/FollowingModel.h"
@@ -21,9 +20,7 @@ class QShowEvent;
 
 namespace Mattermost {
 
-class Account;
 class Backend;
-class BackendChannel;
 class BackendUser;
 class ChannelPageHost;
 
@@ -31,15 +28,11 @@ class ChannelQuickList : public SidebarTreeView
 {
     Q_OBJECT
 public:
-    bool activateItem(SidebarTreeNode* item);
-    bool openItemInTab(SidebarTreeNode* item);
-    enum Mode {
-        Following,
-    };
-
     explicit ChannelQuickList(QWidget* parent = nullptr);
 
-    void initialize(Account& account, Mode mode = Following);
+    bool activateItem(SidebarTreeNode* item);
+    bool openItemInTab(SidebarTreeNode* item);
+
     void setAccounts(const SidebarQueueSources::Accounts& accounts);
     void setPageHost(ChannelPageHost& host);
     void setRowsActive(bool active);

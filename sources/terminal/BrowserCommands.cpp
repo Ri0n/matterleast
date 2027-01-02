@@ -129,9 +129,9 @@ void ConversationBrowser::rebuildChoices()
             });
         }
     } else if (panel == Panel::Activity || panel == Panel::Attention) {
-        const auto projection = panel == Panel::Activity ? queue.projectUnread(filters, {}, nullptr)
-                                                         : queue.projectAttention({}, nullptr);
-        for (const auto& item : projection.rows) {
+        const auto rows = panel == Panel::Activity ? queue.projectUnread(filters, {}, nullptr).rows
+                                                   : queue.attentionRows();
+        for (const auto& item : rows) {
             auto* owner = queue.account(item.accountId);
             if (!owner || !owner->record()) continue;
             const auto& entry = item.entry;

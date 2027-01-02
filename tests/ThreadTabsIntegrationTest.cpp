@@ -100,7 +100,6 @@
 #include "info-dialogs/UserProfileDialog.h"
 #include "widgets/LongListWidget.h"
 #include "channel-tree/ChannelQuickList.h"
-#include "channel-tree/AttentionList.h"
 #include "channel-tree/SidebarItem.h"
 #include "channel-tree/FollowingNavigation.h"
 #include "chat-area/ChatArea.h"
@@ -8495,7 +8494,8 @@ private slots:
         accountB.following().markPostUnread("channel", "same-thread", "second-post", 2000);
         QCOMPARE(monitor.aggregate().attentionCount, 2u);
 
-        AttentionList visible;
+        ChannelQuickList visible;
+        visible.setUnreadFilters({false, false, false});
         visible.setAccounts({{"a", &accountA}});
         QCOMPARE(visible.topLevelItemCount(), 1);
         QCOMPARE(monitor.aggregate().attentionCount, 2u);
@@ -8527,10 +8527,10 @@ private slots:
         QVERIFY(channel);
         auto& following = account.following();
         following.setPersonalMentionDetector(containsPersonalMention);
-        AttentionList attention;
-        attention.setAccounts({{account.id(), &account}});
+        ChannelQuickList activity;
+        activity.setAccounts({{account.id(), &account}});
         qRegisterMetaType<uint32_t>("uint32_t");
-        QSignalSpy counts(&attention, &AttentionList::attentionCountChanged);
+        QSignalSpy counts(&activity, &ChannelQuickList::attentionCountChanged);
         const auto addMention = [&](int number) {
             QJsonObject data = post(number);
             data.insert("user_id", "peer");
@@ -8556,8 +8556,8 @@ private slots:
         QVERIFY(broadcast && !following.hasPersonalMention(*broadcast));
         QCOMPARE(counts.last().at(0).toUInt(), 2u);
         const auto rowFor = [&](const QString& id) -> SidebarTreeNode* {
-            for (int i = 0; i < attention.topLevelItemCount(); ++i) {
-                auto* row = attention.topLevelItem(i);
+            for (int i = 0; i < activity.topLevelItemCount(); ++i) {
+                auto* row = activity.topLevelItem(i);
                 if (row->data(SidebarItem::ThreadIdRole).toString() == id)
                     return row;
             }
@@ -8565,7 +8565,8 @@ private slots:
         };
         auto* selected = rowFor(first->id);
         QVERIFY(selected && rowFor(second->id));
-        attention.setCurrentItem(selected);
+        activity.setCurrentItem(selected);
+        QVERIFY(activity.activateItem(selected));
         QVERIFY(selected->data(SidebarItem::MentionedRole).toBool());
         // The viewport's post-scoped acknowledgement removes just this
         // synthetic entry; the selected row must remain, but not in bold.
@@ -8576,9 +8577,9 @@ private slots:
         QTRY_VERIFY(rowFor(first->id) && !rowFor(first->id)->data(SidebarItem::MentionedRole).toBool());
         QCOMPARE(rowFor(first->id), selected);
         QVERIFY(!selected->data(SidebarItem::UnreadRole).toBool());
-        QCOMPARE(attention.currentItem(), selected);
+        QCOMPARE(activity.currentItem(), selected);
         QVERIFY(rowFor(second->id)->data(SidebarItem::MentionedRole).toBool());
-        attention.releaseSelectionRetention();
+        activity.releaseSelectionRetention();
         QTRY_VERIFY(!rowFor(first->id));
         QVERIFY(rowFor(second->id));
     }
@@ -8787,19 +8788,19 @@ private slots:
         for (auto& row : unreadProjection.rows) row.section = 0;
         projection.reconcile(unreadProjection);
         QCOMPARE(queueModel.rowCount(), 4);
-        const auto attentionProjection = projection.projectAttention({}, nullptr);
-        QCOMPARE(attentionProjection.count, 2u);
-        projection.reconcile(attentionProjection);
-        QCOMPARE(queueModel.rowCount(), 2);
+        const auto attention = projection.attentionRows();
+        QCOMPARE(attention.size(), 2);
+        QCOMPARE(attention[0].accountId, QStringLiteral("b"));
+        QCOMPARE(attention[1].accountId, QStringLiteral("a"));
+        QCOMPARE(attention[0].entry.threadId, QStringLiteral("same-thread"));
+        QCOMPARE(attention[1].entry.threadId, QStringLiteral("same-thread"));
         ChannelQuickList list;
         list.setUnreadFilters({true, false, false});
-        list.setAccounts({{"a", &accountA}, {"b", &accountB}});
-        AttentionList attention;
         qRegisterMetaType<uint32_t>("uint32_t");
-        QSignalSpy counts(&attention, &AttentionList::attentionCountChanged);
-        attention.setAccounts({{"a", &accountA}, {"b", &accountB}});
+        QSignalSpy counts(&list, &ChannelQuickList::attentionCountChanged);
+        list.setAccounts({{"a", &accountA}, {"b", &accountB}});
         QCOMPARE(list.topLevelItemCount(), 5);
-        QCOMPARE(attention.topLevelItemCount(), 2);
+        QVERIFY(!counts.isEmpty());
         QCOMPARE(counts.last().at(0).toUInt(), 2u);
         const auto findRow = [](const SidebarTreeView& queue, const QString& account) {
             for (int i = 0; i < queue.topLevelItemCount(); ++i) {
@@ -8811,12 +8812,8 @@ private slots:
         };
         auto* a = findRow(list, "a");
         auto* b = findRow(list, "b");
-        auto* attentionA = findRow(attention, "a");
-        auto* attentionB = findRow(attention, "b");
-        QVERIFY(attentionA && attentionB && attentionA != attentionB);
         QVERIFY(a && b && a != b);
         const QPersistentModelIndex unreadA(list.indexFromItem(a));
-        const QPersistentModelIndex attentionIndex(attention.indexFromItem(attentionA));
         list.setCurrentItem(a);
         auto* ordering = MLOptions::instance()->optionObject<bool>(
             ActivitySettings[2].enabled, true);
@@ -8847,35 +8844,27 @@ private slots:
         firstModel.markPostUnread("channel", "same-thread", "new-post", 3000);
         QCOMPARE(findRow(list, "a"), a);
         QCOMPARE(findRow(list, "b"), b);
-        QCOMPARE(findRow(attention, "a"), attentionA);
-        QCOMPARE(findRow(attention, "b"), attentionB);
         QCOMPARE(list.currentItem(), a);
         QCOMPARE(list.itemFromIndex(unreadA), a);
-        QCOMPARE(attention.itemFromIndex(attentionIndex), attentionA);
 
         // Suspending one account must preserve its queue rows, selection and
         // account-qualified model subscriptions even after session destruction.
         firstSession.reset();
         QVERIFY(!accountA.backend());
         QCOMPARE(findRow(list, "a"), a);
-        QCOMPARE(findRow(attention, "a"), attentionA);
         QCOMPARE(list.currentItem(), a);
         firstModel.markPostUnread("channel", "same-thread", "offline-post", 3500);
         QCOMPARE(findRow(list, "a"), a);
-        QCOMPARE(findRow(attention, "a"), attentionA);
         firstSession = AccountTestSession::create(accountA);
         QCOMPARE(findRow(list, "a"), a);
-        QCOMPARE(findRow(attention, "a"), attentionA);
         list.setAccounts({{"a", &accountA}});
-        attention.setAccounts({{"a", &accountA}});
-        QCOMPARE(attention.topLevelItemCount(), 1);
-        QCOMPARE(findRow(attention, "a"), attentionA);
         QCOMPARE(counts.last().at(0).toUInt(), 1u);
         QCOMPARE(list.topLevelItemCount(), 3);
         QCOMPARE(findRow(list, "a"), a);
+        const int notifications = counts.size();
         secondModel.markPostUnread("channel", "same-thread", "other-post", 4000);
         QCOMPARE(list.topLevelItemCount(), 3);
-        QCOMPARE(attention.topLevelItemCount(), 1);
+        QCOMPARE(counts.size(), notifications);
     }
 
     void permanentWindowOpensVisibleChatsFromSidebar_data()

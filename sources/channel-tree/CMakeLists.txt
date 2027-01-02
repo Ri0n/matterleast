@@ -15,7 +15,6 @@ endif()
 
 if(TARGET matterleast-widgets)
     target_sources(matterleast-widgets PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/AttentionList.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/ChannelItemDelegate.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/ChannelQuickList.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/ChannelTree.cpp"
