@@ -51,7 +51,7 @@ public:
     void clearTextSelections(const QWidget* receiver = nullptr);
 
 protected:
-    bool animateWheelSteps() const override { return true; }
+    WheelStep wheelStep() const override { return WheelStep::HalfRow; }
     void destroyItemWidget(int index, QWidget* widget) override;
     /** All post-based LongLists use the semantic post ID as their stable row key. */
     QString itemIdentity(const QWidget* widget) const override;

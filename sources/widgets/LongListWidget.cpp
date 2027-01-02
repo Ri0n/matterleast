@@ -43,8 +43,9 @@ int boundedHeight(int height)
 
 } // namespace
 
-LongListWidget::LongListWidget(QWidget* parent)
+LongListWidget::LongListWidget(QWidget* parent, std::function<int(int)> estimateHeight)
     : QAbstractScrollArea(parent)
+    , heightEstimator(std::move(estimateHeight))
 {
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
@@ -209,7 +210,9 @@ void LongListWidget::setItemCount(int count)
         core.setEndIntent(false);
         core.takeAvailabilityProgress();
     }
+    const int oldCount = core.size();
     core.resize(count, defaultHeight);
+    refreshEstimates(oldCount);
     reportPendingRequests();
 
     const QVector<int> current = materializedIndices();
@@ -264,6 +267,8 @@ void LongListWidget::insertItems(int first,
         leadingIndicator.clear();
     }
     core.insert(first, count, defaultHeight);
+    // Only a structural shift can change the mapping of existing estimates.
+    refreshEstimates(appending ? first : 0);
 
     if (!appending) {
         QHash<int, QWidget*> shiftedMaterialized;
@@ -405,7 +410,7 @@ void LongListWidget::replaceItem(int index)
         }
 
         core.forgetMeasurement(index);
-        core.setValue(index, defaultHeight);
+        core.setValue(index, estimatedHeight(index));
 
         updateScrollBarRange(oldOffset);
         restoreViewport(anchor);
@@ -589,6 +594,16 @@ void LongListWidget::commitReplacement(QWidget* previous,
     scheduleSync(core.hasSeek() ? RequestReason::Seek : RequestReason::Scroll);
 }
 
+void LongListWidget::refreshEstimates(int first)
+{
+    if (!heightEstimator)
+        return;
+    for (int index = first; index < core.size(); ++index) {
+        if (!core.isMeasured(index))
+            core.setValue(index, heightEstimator(index));
+    }
+}
+
 void LongListWidget::setDefaultItemHeight(int height)
 {
     height = boundedHeight(height);
@@ -598,7 +613,10 @@ void LongListWidget::setDefaultItemHeight(int height)
     defaultHeight = height;
     core.invalidateViewportSync();
 
-    core.reestimateUnmeasured(defaultHeight);
+    if (heightEstimator)
+        refreshEstimates(0);
+    else
+        core.reestimateUnmeasured(defaultHeight);
     commitGeometry(true);
     scheduleSync(RequestReason::Scroll);
 }
@@ -735,7 +753,7 @@ void LongListWidget::setRangeAvailable(int first, int last, bool isAvailable, Me
             }
             dirtyGeometry.remove(index);
             if (!preserveMeasurement && core.forgetMeasurement(index)) {
-                core.setValue(index, defaultHeight);
+                core.setValue(index, estimatedHeight(index));
                 geometryChanged = true;
             }
         }
@@ -1422,13 +1440,16 @@ void LongListWidget::wheelEvent(QWheelEvent* event)
 
     auto* bar = verticalScrollBar();
     const int before = bar->value();
+    const auto unit = wheelStep();
     int delta;
     {
         // Let Qt handle wheel lines, modifiers, fractional detents and page limits.
         // Commit only the resulting motion through the list's user-scroll path.
         const QSignalBlocker blocker(bar);
         const int step = bar->singleStep();
-        if (animateWheelSteps())
+        if (unit == WheelStep::TextLine)
+            bar->setSingleStep(std::max(1, fontMetrics().lineSpacing()));
+        else if (unit == WheelStep::HalfRow)
             bar->setSingleStep(std::max(24, defaultHeight / 2));
         QAbstractScrollArea::wheelEvent(event);
         delta = bar->value() - before;
@@ -1444,7 +1465,7 @@ void LongListWidget::wheelEvent(QWheelEvent* event)
             return;
         delta = direction;
     }
-    if (animateWheelSteps() && event->phase() == Qt::NoScrollPhase) {
+    if (unit != WheelStep::Native && event->phase() == Qt::NoScrollPhase) {
         animateScrollStep(delta);
     } else {
         noteUserScrollStarted();

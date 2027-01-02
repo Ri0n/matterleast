@@ -34,6 +34,7 @@
 #include <QTimer>
 #include <QVariantAnimation>
 #include <QVector>
+#include <functional>
 #include "long-list/LongListCore.h"
 #include "long-list/ScrollMomentum.h"
 
@@ -105,7 +106,9 @@ public:
 
     using Range = LongListCore::Range;
 
-    explicit LongListWidget(QWidget* parent = nullptr);
+    // An optional per-index estimate is consulted only for unmeasured rows.
+    // Without it, bulk changes use the core's uniform-height fast path.
+    explicit LongListWidget(QWidget* parent = nullptr, std::function<int(int)> estimateHeight = {});
     ~LongListWidget() override;
 
     int itemCount() const { return core.size(); }
@@ -347,7 +350,8 @@ protected:
     void wheelEvent(QWheelEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     ScrollMomentum::Plan scrollPlan() const;
-    virtual bool animateWheelSteps() const { return false; }
+    enum class WheelStep { Native, HalfRow, TextLine };
+    virtual WheelStep wheelStep() const { return WheelStep::Native; }
 
 private:
     using ViewAnchor = LongListCore::ViewAnchor;
@@ -433,6 +437,10 @@ private:
     void updateItemVisibilities(VisibilityChangeReason reason);
 
     QPointer<QWidget> leadingIndicator;
+    const std::function<int(int)> heightEstimator;
+    int estimatedHeight(int index) const { return heightEstimator ? heightEstimator(index) : defaultHeight; }
+    void refreshEstimates(int first);
+
     int defaultHeight = 96;
     int maxMaterializedItems = 200;
     int blockSize = 10;
