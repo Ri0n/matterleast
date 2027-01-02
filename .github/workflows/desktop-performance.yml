@@ -16,8 +16,10 @@ concurrency:
 
 jobs:
   compare:
-    # Bootstrap this suite on its own PR only. Normal use is manual.
-    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'perf/desktop-scenarios'
+    # Opt in only the chat experiments. Keep the full suite manual.
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'perf/chat-')
+    env:
+      CHAT_TRIAL: ${{ github.event_name == 'pull_request' && '1' || '0' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -34,23 +36,30 @@ jobs:
             qtbase5-dev qttools5-dev qttools5-dev-tools libqt5svg5-dev libqt5websockets5-dev \
             libqt5sql5-sqlite libqca-qt5-2-dev libqca-qt5-2-plugins libxss-dev fonts-dejavu-core
       - name: Resolve the latest published release
+        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name > "$RUNNER_TEMP/release-tag"
-      - name: Build only the scenario executable for three revisions
+      - name: Build only the scenario executable for each revision
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/desktop-perf"
           mkdir -p "$root" results
           export CCACHE_DIR="$root/ccache"
           ccache --max-size=2G
-          tag=$(cat "$RUNNER_TEMP/release-tag")
-          test -n "$tag"
-          echo "Latest stable release $tag"
-          for role in release master candidate; do
+          roles=(master candidate)
+          base=refs/remotes/origin/master
+          if [[ "$CHAT_TRIAL" == 1 ]]; then
+            base=$(git merge-base HEAD "$base")
+          else
+            roles=(release "${roles[@]}")
+            tag=$(cat "$RUNNER_TEMP/release-tag")
+            test -n "$tag"
+          fi
+          for role in "${roles[@]}"; do
             case "$role" in
               release) ref="refs/tags/$tag" ;;
-              master) ref=refs/remotes/origin/master ;;
+              master) ref="$base" ;;
               candidate) ref=HEAD ;;
             esac
             sha=$(git rev-parse --verify "$ref^{commit}")
@@ -74,7 +83,7 @@ jobs:
           done
           ccache --show-stats
           { qmake -query QT_VERSION; c++ --version; uname -a; } > results/environment.txt
-      - name: Run six scenarios and compare
+      - name: Run scenarios and compare
         run: python3 tests/performance/compare.py "$RUNNER_TEMP/desktop-perf" results
       - uses: actions/upload-artifact@v4
         if: always()
