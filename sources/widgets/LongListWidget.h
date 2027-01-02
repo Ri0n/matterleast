@@ -132,6 +132,7 @@ public:
     int defaultItemHeight() const { return defaultHeight; }
     void setDefaultItemHeight(int height);
 
+    // @test-support Bound peak live rows in the desktop scrolling workload.
     int materializationLimit() const { return maxMaterializedItems; }
     void setMaterializationLimit(int count);
     // Optional viewport-relative residency for clients with expensive rows.

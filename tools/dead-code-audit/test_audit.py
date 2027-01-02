@@ -78,6 +78,79 @@ int main() { tested(); }
         kept = self.audit("--exceptions", "keep.json")
         self.assertEqual([r["name"] for r in kept["candidates"] if r["cycle"]], [])
 
+    def test_support_tracks_overloads_and_lifecycle(self):
+        header = self.root / "meter.h"
+        header.write_text("""struct Meter {
+    // @test-support Observe the exact retained byte count.
+    int
+    bytes() const;
+    int bytes(int) const;
+    // @test-support
+    int invalid() const { return 0; }
+};
+// @test-support Missing adjacent declaration.
+
+void unrelated();
+""")
+        app = self.root / "app.cpp"
+        app.write_text("""#include "meter.h"
+int helper() { return 1; }
+int Meter::bytes() const { return helper(); }
+int Meter::bytes(int n) const { return n; }
+int main() {}
+""")
+        test = self.root / "tests/check.cpp"
+        test.write_text('#include "../meter.h"\nint main() { Meter m; return m.bytes() + m.invalid(); }')
+        report = self.audit()
+        support, = report["test_support"]
+        self.assertEqual(support["status"], "test-support")
+        self.assertEqual(support["annotation"]["path"], "meter.h")
+        self.assertEqual(support["annotation"]["line"], 2)
+        self.assertIn("exact retained", support["annotation"]["reason"])
+        self.assertTrue(support["test_callers"])
+        self.assertEqual({r["name"]: r["status"] for r in report["candidates"]},
+                         {"Meter": "test-only", "helper()": "test-only", "Meter::bytes(int)": "unreached",
+                          "Meter::invalid()": "test-only"})
+        self.assertEqual([r["problem"] for r in report["test_support_issues"]],
+                         ["missing-reason", "unbound"])
+        summary = (self.root / "out/summary.txt").read_text()
+        self.assertIn("test-support Meter::bytes()", summary)
+        self.assertIn("exact retained", summary)
+        test.write_text("int main() {}")
+        stale = self.audit()
+        self.assertFalse(stale["test_support"])
+        self.assertIn("no-test-path", [i["problem"] for i in stale["test_support_issues"]])
+        self.assertIn(support["id"], [r["id"] for r in stale["candidates"] if r["status"] == "unreached"])
+        app.write_text(app.read_text().replace("main() {}", "main() { return Meter().bytes(); }"))
+        live = self.audit()
+        self.assertFalse(live["test_support"])
+        self.assertIn("production-reachable", [i["problem"] for i in live["test_support_issues"]])
+        self.assertNotIn(support["id"], [r["id"] for r in live["candidates"]])
+
+    def test_support_is_not_a_root_or_an_exception(self):
+        app = self.root / "app.cpp"
+        app.write_text(app.read_text().replace("void tested()",
+            '/// @test-support Check "isolated" without Q_INVOKABLE.\nvoid tested()'))
+        report = self.audit()
+        probe, = report["test_support"]
+        self.assertNotIn(probe["id"], report["roots"][0])
+        self.assertIn("isolated()", [r["name"] for r in report["candidates"]])
+        (self.root / "tests/check.cpp").write_text('#include "missing.h"')
+        incomplete = self.audit(code=1)
+        self.assertFalse(incomplete["test_support"])
+        self.assertIn(probe["id"], [r["id"] for r in incomplete["candidates"]])
+
+    def test_ambiguous_marker_keeps_both_candidates(self):
+        app = self.root / "app.cpp"
+        app.write_text(app.read_text() + """
+// @test-support Cannot choose between declarations.
+void tested(); void isolated();
+""")
+        report = self.audit()
+        self.assertFalse(report["test_support"])
+        self.assertEqual([r["problem"] for r in report["test_support_issues"]], ["ambiguous"])
+        self.assertTrue({"tested()", "isolated()"} <= {r["name"] for r in report["candidates"]})
+
     def test_qobject_marker(self):
         (self.root / "app.cpp").write_text("""
 #define Q_OBJECT struct QPrivateSignal {};

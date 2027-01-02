@@ -26,6 +26,7 @@ public:
     static void remove(const QStringList& keys);
 
     // Explicit process-local test backend; never selected by application settings.
+    // @test-support Exercise credential-store availability without touching the system keyring.
     static void useInMemoryBackendForTests(bool available = true);
 };
 
