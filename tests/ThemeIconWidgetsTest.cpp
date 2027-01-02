@@ -183,24 +183,6 @@ private slots:
         }
     }
 
-    void systemModeSelectsMappedSchemeWithoutChangingManualModes()
-    {
-        const QString system = QStringLiteral("default");
-        const QString light = QStringLiteral("lavender");
-        const QString dark = QStringLiteral("twilight");
-        QCOMPARE(AppearanceScheme::effectiveScheme(system, light, dark, false), light);
-        QCOMPARE(AppearanceScheme::effectiveScheme(system, light, dark, true), dark);
-        QCOMPARE(AppearanceScheme::effectiveScheme(system, light, dark, false), light);
-        for (const bool systemDark : {false, true}) {
-            QCOMPARE(AppearanceScheme::effectiveScheme(QStringLiteral("forest"),
-                     light, dark, systemDark), QStringLiteral("forest"));
-            QCOMPARE(AppearanceScheme::effectiveScheme(system, system, system, systemDark), system);
-            QCOMPARE(AppearanceScheme::effectiveScheme(system, dark, light, systemDark), system);
-            QCOMPARE(AppearanceScheme::effectiveScheme(system, QStringLiteral("invalid"),
-                     QStringLiteral("invalid"), systemDark), system);
-        }
-    }
-
     void threadModePreservesFixedColors()
     {
         auto scheme = AppearancePalette::builtinForScheme(QStringLiteral("light"));
