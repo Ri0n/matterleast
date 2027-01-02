@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "SelectionColors.h"
 #include <cmath>
 #include <algorithm>
 
@@ -93,6 +94,83 @@ struct AppearancePalette {
     QColor sidebarHeader = window;
     QColor sidebarHeaderText = headerText;
 
+    SelectionColors selection{};
+    bool advancedSelection = false;
+    // Schemes predating the editor modes keep their own header and sidebar roles.
+    bool legacyDesktopColors = false;
+
+    AppearancePalette desktopColors() const
+    {
+        auto result = *this;
+        if (!advancedSelection && !legacyDesktopColors) {
+            result.header = result.sidebarHeader = window;
+            result.headerText = result.sidebarHeaderText = result.sidebarText = result.unreadChannel = text;
+            result.selection = {};
+        }
+        return result;
+    }
+
+    void completeSelection()
+    {
+        auto& s = selection;
+        s.destinationBackground = window;
+        s.composerBackground = window;
+        s.composerText = text;
+        s.composerPlaceholder = placeholder;
+        s.chatTextSelection = s.composerTextSelection = accent;
+        s.chatTextSelectionText = s.composerTextSelectionText = accentText;
+        s.menuBackground = window;
+        s.menuNormalText = s.menuHoverText = text;
+        initializeMuted();
+        s.sidebarHover = s.hoverFill(31);
+        s.sidebarHoverText = sidebarText;
+        s.sidebarSelected = s.menu;
+        s.sidebarSelectedText = s.menuText;
+        s.messageText = s.messageHoverText = s.messageSelectedText = text;
+        s.buttonHover = s.hoverFill(36);
+        s.buttonNormalText = s.buttonHoverText = text;
+        s.sidebarDivider = s.chatDivider = divider;
+        s.vimFocus = accent;
+        s.inheritButtons();
+    }
+
+    QColor secondaryText(const QColor& background) const
+    {
+        return contrastRatio(placeholder, background) >= 4.5
+            ? placeholder : receiptColor(QColor("#686c77"), background);
+    }
+
+    void initializeMuted()
+    {
+        selection.menuMuted = secondaryText(selection.menuBackground);
+        selection.sidebarMuted = secondaryText(sidebarBackground);
+        selection.chatMuted = secondaryText(chat.background);
+    }
+
+    void resetAdvanced()
+    {
+        header = sidebarHeader = window;
+        headerText = sidebarHeaderText = sidebarText = unreadChannel = text;
+        selection = {};
+        initializeSelection();
+    }
+
+    void initializeSelection()
+    {
+        if (selection.menu.isValid()) return;
+        selection.hover = selection.menu = selection.button = selection.message = selection.messageHover = accent;
+        selection.menuText = selection.buttonText = accentText;
+        selection.automaticHover = true;
+        completeSelection();
+        selection.message.setAlpha(34);
+        selection.messageHover.setAlpha(40);
+    }
+
+    static QString colorName(const QColor& color)
+    {
+        return color.name(color.alpha() == 255 ? QColor::HexRgb : QColor::HexArgb);
+    }
+
     QJsonObject toEntry(const QString& name, bool dark) const
     {
         QJsonObject colors, decoration;
@@ -100,6 +178,13 @@ struct AppearancePalette {
         AppearanceCatalog::visitColors([&](Group group, const char* key, const char*, auto field) {
             (group == Group::Chat ? decoration : colors).insert(key, field(*this).name());
         });
+        if (!legacyDesktopColors) colors.insert("advanced", advancedSelection);
+        if (selection.menu.isValid()) {
+            AppearanceCatalog::visitAdvanced([&](const char* key, bool, auto field) {
+                colors.insert(key, colorName(field(selection)));
+            });
+            colors.insert("automaticHover", selection.automaticHover);
+        }
         decoration.insert("patternOpacity", chat.patternOpacity);
         decoration.insert("randomThreadColors", threads.randomHues);
         if (!threads.accents.isEmpty() && threads.accents.front().isValid()) {
@@ -124,6 +209,8 @@ struct AppearancePalette {
             const auto& source = group == Group::Chat ? decoration : colors;
             field(result) = QColor(source.value(key).toString());
         });
+        result.legacyDesktopColors = !colors.contains("advanced") && !colors.contains("selection");
+        result.advancedSelection = colors.value("advanced").toBool(colors.contains("selection"));
         if (!result.sidebarBackground.isValid()) result.sidebarBackground = result.chat.background;
         if (!result.sidebarHeader.isValid()) result.sidebarHeader = result.header;
         if (!result.sidebarText.isValid())
@@ -131,6 +218,36 @@ struct AppearancePalette {
         if (!result.sidebarHeaderText.isValid())
             result.sidebarHeaderText = receiptColor(result.headerText, result.sidebarHeader);
         if (!result.unreadChannel.isValid()) result.unreadChannel = result.sidebarText;
+        if (result.advancedSelection || colors.contains("selection")) {
+            auto& s = result.selection;
+            const auto read = [&](const char* key, bool, auto field) {
+                if (colors.contains(key)) field(s) = QColor(colors.value(key).toString());
+            };
+            if (colors.contains("selection")) {
+                AppearanceCatalog::visitSharedFeedback(read);
+                s.automaticHover = colors.value("automaticHover").toBool();
+                if (!s.menuText.isValid()) s.menuText = result.text;
+                if (!s.button.isValid()) s.button = s.menu;
+                if (!s.buttonText.isValid()) s.buttonText = result.accent;
+                if (!s.message.isValid()) s.message = s.menu;
+                if (!s.messageHover.isValid()) s.messageHover = s.hover;
+                result.completeSelection();
+            } else {
+                result.initializeSelection();
+            }
+            AppearanceCatalog::visitInteractionColors(read);
+            if (!colors.contains("menuMuted") && s.menuBackground != result.window)
+                s.menuMuted = result.secondaryText(s.menuBackground);
+            s.inheritButtons();
+            AppearanceCatalog::visitRegionalButtons(read);
+            // Older schemes used the sidebar buttons for the destination bar.
+            auto& bar = s.destinationButtons;
+            if (!colors.contains("destinationButtonText")) bar.text = s.sidebarButtons.text;
+            if (!colors.contains("destinationButtonHover")) bar.hover = s.sidebarButtons.hover;
+            if (!colors.contains("destinationButtonHoverText")) bar.hoverText = s.sidebarButtons.hoverText;
+            if (!colors.contains("destinationButtonActive")) bar.active = s.sidebarButtons.active;
+            if (!colors.contains("destinationButtonActiveText")) bar.activeText = s.sidebarButtons.activeText;
+        }
         const auto accents = decoration.value("threadAccents").toArray();
         result.threads.accents.clear();
         result.threads.randomHues = decoration.value("randomThreadColors").toBool(accents.isEmpty());
@@ -144,7 +261,7 @@ struct AppearancePalette {
     static AppearancePalette forScheme(const QString& scheme)
     {
         const auto entry = AppearanceCatalog::current().entry(scheme);
-        return entry.isEmpty() ? builtinForScheme(scheme) : fromEntry(entry);
+        return (entry.isEmpty() ? builtinForScheme(scheme) : fromEntry(entry)).desktopColors();
     }
 
     static AppearancePalette mobileForScheme(const QString& scheme)
@@ -158,7 +275,10 @@ struct AppearancePalette {
         auto colors = preset(scheme);
         // Desktop joins document tabs and toolbars to the window. Quick keeps
         // its original header color. Explicit custom headers apply to both.
-        colors.header = colors.window;
+        if (!colors.advancedSelection) {
+            colors.header = colors.window;
+            colors.headerText = colors.sidebarHeaderText = colors.text;
+        }
         return colors;
     }
 
@@ -184,6 +304,39 @@ private:
                 {QColor("#0E1621"), QColor("#182533"), QColor("#2B5278"), 0.16}
             };
         }
+        if (scheme == QLatin1String("mattermostish")) {
+            const QColor white(Qt::white), ink("#3f4350"), blue("#1c58d9");
+            AppearancePalette colors{
+                QColor("#192a4d"), QColor("#1e325c"), white, ink, white, QColor("#9caeca"), QColor("#b4c2dc"),
+                QColor("#386fe5"), QColor("#5d89ea"), white, QColor("#475570"), blue,
+                {white, QColor("#f3f4f6"), QColor("#e7efff"), 0.16}
+            };
+            colors.advancedSelection = true;
+            colors.sidebarBackground = QColor("#1e325c");
+            colors.sidebarHeader = colors.surface;
+            colors.sidebarText = colors.sidebarHeaderText = colors.unreadChannel = white;
+            colors.initializeSelection();
+            auto& roles = colors.selection;
+            roles.sidebarHover = QColor("#335d89ea");
+            roles.sidebarSelected = QColor("#28427b");
+            roles.sidebarDivider = QColor("#4b5b7d");
+            roles.chatDivider = QColor("#dedfe3");
+            roles.menuBackground = roles.composerBackground = white;
+            colors.initializeMuted();
+            roles.composerPlaceholder = QColor("#686c77");
+            roles.menuNormalText = roles.menuHoverText = roles.menuText = ink;
+            roles.automaticHover = false;
+            roles.hover = QColor("#145d89ea");
+            roles.menu = QColor("#335d89ea");
+            roles.messageText = roles.messageHoverText = roles.messageSelectedText = roles.composerText = ink;
+            roles.chatTextSelection = QColor("#e85d89ea");
+            roles.button = QColor("#314a78");
+            roles.destinationBackground = colors.surface;
+            roles.destinationButtons = roles.sidebarButtons = {white, roles.buttonHover, white, roles.button, white};
+            roles.headerButtons = roles.chatButtons = roles.composerButtons =
+                ButtonColors{ink, roles.buttonHover, ink, roles.menu, ink};
+            return colors;
+        }
         if (scheme == QLatin1String("amber-dusk")) {
             AppearancePalette colors{
                 QColor("#1c1f26"), QColor("#313542"), QColor("#1c1f26"), QColor("#d9d1c9"), QColor("#d9d1c9"), QColor("#b3aca6"),
@@ -192,6 +345,17 @@ private:
             };
             colors.sidebarBackground = colors.window;
             colors.unreadChannel = QColor("#92bf8e");
+            colors.advancedSelection = true;
+            const QColor hoverFill("#1a9cadd6");
+            auto& roles = colors.selection;
+            roles.hover = roles.messageHover = hoverFill;
+            roles.menu = roles.button = roles.message = colors.surface;
+            roles.menuText = colors.text;
+            roles.buttonText = colors.accent;
+            colors.completeSelection();
+            // Keep the sidebar and menu on Base 1 after deriving their defaults.
+            colors.window = colors.accentText;
+            roles.composerBackground = colors.chat.background;
             colors.threads.randomHues = false;
             colors.threads.opacity = 0.07;
             colors.threads.accents = {
@@ -276,12 +440,32 @@ public:
         return target;
     }
 
+    // The timeline paints its own background. Let rows, including collection
+    // titles and quotes, inherit foregrounds for that surface.
+    QPalette chatWidgetPalette() const
+    {
+        QPalette result;
+        if (!advancedSelection || !selection.messageText.isValid()) return result;
+        const auto ink = selection.messageText;
+        for (auto role : {QPalette::Window, QPalette::Base, QPalette::Button})
+            result.setColor(role, chat.background);
+        for (auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
+            result.setColor(role, ink);
+        const auto secondary = selection.chatMuted;
+        result.setColor(QPalette::PlaceholderText, secondary);
+        result.setColor(QPalette::Mid, selection.chatDivider);
+        for (auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
+            result.setColor(QPalette::Disabled, role, secondary);
+        return result;
+    }
+
     QPalette widgetPalette() const
     {
         QPalette result(window);
         result.setColor(QPalette::Window, window);
         result.setColor(QPalette::Base, surface);
-        result.setColor(QPalette::AlternateBase, chat.incoming);
+        const bool mixed = advancedSelection && contrastRatio(text, chat.incoming) < 4.5;
+        result.setColor(QPalette::AlternateBase, mixed ? window : chat.incoming);
         result.setColor(QPalette::Button, surface);
         result.setColor(QPalette::ToolTipBase, header);
         for (auto role : {QPalette::Text, QPalette::WindowText, QPalette::ButtonText})

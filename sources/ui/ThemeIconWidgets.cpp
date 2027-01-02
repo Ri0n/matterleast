@@ -237,10 +237,24 @@ void ThemeToolButton::paintEvent(QPaintEvent*)
 {
     QPainter painter(this);
     const bool tabClose = property(ThemeTabCloseProperty).toBool();
-    paintButtonFeedback(painter, *this, property(ThemeIconToolbarProperty).toBool()
+    const auto feedback = buttonColors(*this);
+    paintButtonFeedback(painter, *this, feedback, property(ThemeIconToolbarProperty).toBool()
         ? ButtonSelection::Solid : ButtonSelection::Tinted, tabClose);
     QStyleOptionToolButton option;
     initStyleOption(&option);
+    if (!tabClose) {
+        const auto ink = buttonInk(*this, feedback, option.palette.color(QPalette::ButtonText));
+        option.palette.setColor(QPalette::ButtonText, ink);
+        const auto resource = property(ThemeIconResourceProperty).toString();
+        if (!resource.isEmpty()) {
+            if (resource != renderedResource_ || ink != renderedInk_) {
+                renderedResource_ = resource;
+                renderedInk_ = ink;
+                renderedIcon_ = IconUtils::tintedSymbolicIcon(resource, ink);
+            }
+            option.icon = renderedIcon_;
+        }
+    }
     option.state &= ~(QStyle::State_MouseOver | QStyle::State_Sunken | QStyle::State_Raised);
     if (menu() && !text().isEmpty() && icon().isNull()) {
         const int extent = style()->pixelMetric(QStyle::PM_MenuButtonIndicator, &option, this);
@@ -387,13 +401,16 @@ void ThemeIconButton::paintEvent(QPaintEvent* event)
     const QPalette::ColorGroup group = isEnabled() || toolbarAction
         ? QPalette::Active : QPalette::Disabled;
     const bool checkedToolbarAction = toolbarAction && isChecked();
+    const auto feedback = buttonColors(*this);
+    const bool inverted = checkedToolbarAction && !feedback.activeText.isValid();
     const bool subtext = property(ThemeIconSubtextProperty).toBool();
     QColor color = currentPalette.color(group, subtext ? QPalette::PlaceholderText : QPalette::ButtonText);
     if (checkedToolbarAction) {
-        color = currentPalette.color(QPalette::HighlightedText);
+        color = inverted ? currentPalette.color(QPalette::HighlightedText) : feedback.activeText;
     } else if (isChecked() && isEnabled()) {
         color = currentPalette.color(QPalette::Highlight);
     }
+    color = buttonInk(*this, feedback, color);
     if (toolbarAction) {
         // Checked toolbar toggles use a persistent, contrasting selection
         // background. Mouse focus must not look like another checked toggle.
@@ -402,9 +419,9 @@ void ThemeIconButton::paintEvent(QPaintEvent* event)
         color.setAlphaF(color.alphaF() * RestingOpacity);
     }
 
-    const auto selection = checkedToolbarAction && property(ThemeIconFullSelectionProperty).toBool()
+    const auto selection = toolbarAction && property(ThemeIconFullSelectionProperty).toBool()
         ? ButtonSelection::FullRect : ButtonSelection::Solid;
-    paintButtonFeedback(painter, *this, toolbarAction ? selection : ButtonSelection::None);
+    paintButtonFeedback(painter, *this, feedback, toolbarAction ? selection : ButtonSelection::None);
 
     const QString resource = symbolicResource();
     // Some toolbar glyphs are already supplied as symbolic QIcons by the
@@ -461,10 +478,10 @@ void ThemeIconButton::paintEvent(QPaintEvent* event)
                 const QRect badge(qMin(width() - w, width() / 2 + 5),
                                   qMin(height() - h, height() / 2 + 4), w, h);
                 painter.setPen(Qt::NoPen);
-                painter.setBrush(currentPalette.brush(checkedToolbarAction
+                painter.setBrush(currentPalette.brush(inverted
                     ? QPalette::HighlightedText : QPalette::Highlight));
                 painter.drawRoundedRect(badge, h / 2., h / 2.);
-                painter.setPen(currentPalette.color(checkedToolbarAction
+                painter.setPen(currentPalette.color(inverted
                     ? QPalette::Highlight : QPalette::HighlightedText));
                 if (textWidth > w - 6 && textWidth > 0) {
                     painter.translate(badge.x() + w / 2., badge.y());

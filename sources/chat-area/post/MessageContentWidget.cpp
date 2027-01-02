@@ -1659,6 +1659,25 @@ bool MessageContentWidget::intersectsContent(const QRect& area) const
     return false;
 }
 
+void MessageContentWidget::setProseColors(const QColor& ink, const QColor& selection, const QColor& selectedText)
+{
+    QPalette colors;
+    if (ink.isValid()) {
+        colors = palette();
+        colors.setColor(QPalette::Text, ink);
+        if (selection.isValid()) {
+            colors.setColor(QPalette::Highlight, selection);
+            colors.setColor(QPalette::HighlightedText, selectedText);
+        }
+    }
+    for (int i = 0; i < contentLayout->count(); ++i) {
+        auto* prose = dynamic_cast<WrappedRichText*>(contentLayout->itemAt(i)->widget());
+        if (!prose) continue;
+        if (ink.isValid() ? prose->palette() != colors : prose->testAttribute(Qt::WA_SetPalette))
+            prose->setPalette(colors);
+    }
+}
+
 void MessageContentWidget::clearContent()
 {
     previewRequests->clear();

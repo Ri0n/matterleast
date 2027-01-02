@@ -12,7 +12,7 @@ namespace Mattermost {
 
 const QStringList& AppearanceCatalog::builtinIds()
 {
-    static const QStringList values{"light", "dark", "nordic", "forest", "twilight", "lagoon", "sandstone", "lavender", "amber-dusk"};
+    static const QStringList values{"light", "dark", "nordic", "forest", "twilight", "lagoon", "sandstone", "lavender", "mattermostish", "amber-dusk"};
     return values;
 }
 
@@ -24,6 +24,7 @@ QString AppearanceCatalog::builtinName(const QString& id)
     if (id == QLatin1String("nordic")) return tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Nordic"));
     if (id == QLatin1String("forest")) return tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Forest"));
     if (id == QLatin1String("twilight")) return tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Twilight"));
+    if (id == QLatin1String("mattermostish")) return tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Mattermostish"));
     if (id == QLatin1String("amber-dusk")) return tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Amber Dusk"));
     if (id == QLatin1String("lagoon")) return tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Lagoon"));
     if (id == QLatin1String("sandstone")) return tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Sandstone"));
@@ -33,7 +34,7 @@ QString AppearanceCatalog::builtinName(const QString& id)
 
 bool AppearanceCatalog::builtinDark(const QString& id)
 {
-    return id != QLatin1String("light") && id != QLatin1String("lagoon")
+    return id != QLatin1String("mattermostish") && id != QLatin1String("light") && id != QLatin1String("lagoon")
         && id != QLatin1String("sandstone") && id != QLatin1String("lavender");
 }
 
@@ -53,13 +54,53 @@ bool AppearanceCatalog::validEntry(const QJsonObject& entry)
         if (value.size() != 7 || !color.match(value).hasMatch()) valid = false;
     });
     if (!valid) return false;
+    if (colors.contains("advanced") && !colors.value("advanced").isBool()) return false;
+    const auto automatic = colors.value("automaticHover");
+    if (!automatic.isUndefined() && !automatic.isBool()) return false;
+    static const QRegularExpression highlight(QStringLiteral("^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?\\z"));
+    visitAdvanced([&](const char* key, bool alpha, auto) {
+        if (!colors.contains(key)) return;
+        const auto value = colors.value(key).toString();
+        if (!(alpha ? highlight : color).match(value).hasMatch() || (!alpha && value.size() != 7)) valid = false;
+    });
+    if (!valid) return false;
+    if (colors.contains("hover") != colors.contains("selection")
+        || (!automatic.isUndefined() && !colors.contains("hover"))) return false;
     const auto randomColors = chat.value("randomThreadColors");
     if (!randomColors.isUndefined() && !randomColors.isBool()) return false;
     if (chat.contains("threadAccents")) {
+        if (!chat.value("threadAccents").isArray()) return false;
         const auto accents = chat.value("threadAccents").toArray();
         if (accents.size() > 64) return false;
         for (const auto& accent : accents)
             if (!color.match(accent.toString()).hasMatch()) return false;
+    }
+    if (entry.contains("palette") || entry.contains("links")) {
+        if (!entry.value("palette").isArray() || !entry.value("links").isObject()) return false;
+        QHash<QString, QString> rgb;
+        for (const auto& item : entry.value("palette").toArray()) {
+            const auto row = item.toObject();
+            const auto id = row.value("id").toString();
+            const auto value = row.value("rgb").toString();
+            if (row.size() != 3 || id.isEmpty() || rgb.contains(id)
+                || row.value("name").toString().trimmed().isEmpty()
+                || value.size() != 7 || !color.match(value).hasMatch()) return false;
+            rgb.insert(id, value.mid(1));
+        }
+        QHash<QString, QString> roles;
+        visitColors([&](ColorGroup group, const char* key, const char*, auto) {
+            roles.insert(key, (group == ColorGroup::Chat ? chat : colors).value(key).toString());
+        });
+        visitAdvanced([&](const char* key, bool, auto) { roles.insert(key, colors.value(key).toString()); });
+        int index = 0;
+        for (const auto& accent : chat.value("threadAccents").toArray())
+            roles.insert(QStringLiteral("thread%1").arg(index++), accent.toString());
+        const auto links = entry.value("links").toObject();
+        for (auto it = links.begin(); it != links.end(); ++it) {
+            const auto id = it.value().toString();
+            if (!rgb.contains(id) || roles.value(it.key()).right(6).compare(rgb.value(id), Qt::CaseInsensitive))
+                return false;
+        }
     }
     const auto tint = chat.value("threadBackgroundOpacity");
     if (!tint.isUndefined() && (tint.toDouble(-1) < 0 || tint.toDouble() > 1)) return false;
@@ -154,12 +195,22 @@ bool AppearanceCatalog::setEntry(const QString& id, const QJsonObject& entry)
         else if (sourceColors.contains(key))
             colors.insert(key, sourceColors.value(key));
     });
+    if (sourceColors.contains("automaticHover")) colors.insert("automaticHover", sourceColors.value("automaticHover"));
+    if (sourceColors.contains("advanced")) colors.insert("advanced", sourceColors.value("advanced"));
+    visitAdvanced([&](const char* key, bool, auto) {
+        if (sourceColors.contains(key)) colors.insert(key, sourceColors.value(key));
+    });
     chat.insert("patternOpacity", source.value("patternOpacity"));
     for (const auto& key : {QStringLiteral("threadAccents"), QStringLiteral("threadBackgroundOpacity"),
                             QStringLiteral("randomThreadColors")})
         if (source.contains(key)) chat.insert(key, source.value(key));
-    entries_.insert(id, QJsonObject{{"name", entry.value("name").toString().trimmed()},
-        {"dark", entry.value("dark")}, {"colors", colors}, {"chat", chat}});
+    QJsonObject normalized{{"name", entry.value("name").toString().trimmed()},
+        {"dark", entry.value("dark")}, {"colors", colors}, {"chat", chat}};
+    if (entry.contains("palette")) {
+        normalized.insert("palette", entry.value("palette"));
+        normalized.insert("links", entry.value("links"));
+    }
+    entries_.insert(id, normalized);
     return true;
 }
 

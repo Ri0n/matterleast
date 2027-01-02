@@ -42,6 +42,7 @@ class QTabWidget;
 class QToolButton;
 
 namespace Mattermost {
+class WindowCorners;
 
 class ChatArea;
 class Backend;
@@ -178,6 +179,7 @@ private:
     QPointer<Backend> _profileBackend;
     QObject* _profileSubscriptions = nullptr;
 	QSplitter*							sidebarSplitter = nullptr;
+    WindowCorners* windowCorners = nullptr;
 	QTabWidget*							channelTabs = nullptr;
 	QWidget*							channelsPage = nullptr;
     ServersSidebarPage*                  serversPage = nullptr;

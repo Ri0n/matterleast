@@ -50,6 +50,75 @@ public:
 #undef ML_COLOR
     }
 
+    template <typename Visitor>
+    static void visitAdvanced(Visitor visit)
+    {
+        visitSharedFeedback(visit);
+        visitInteractionColors(visit);
+        visitRegionalButtons(visit);
+    }
+
+    template <typename Visitor>
+    static void visitSharedFeedback(Visitor visit)
+    {
+        visit("hover", true, [](auto& p) -> auto& { return p.hover; });
+        visit("selection", true, [](auto& p) -> auto& { return p.menu; });
+        visit("selectedMenuText", false, [](auto& p) -> auto& { return p.menuText; });
+        visit("activeButton", true, [](auto& p) -> auto& { return p.button; });
+        visit("activeButtonText", false, [](auto& p) -> auto& { return p.buttonText; });
+        visit("selectedChatMessage", true, [](auto& p) -> auto& { return p.message; });
+        visit("hoveredChatMessage", true, [](auto& p) -> auto& { return p.messageHover; });
+    }
+
+    template <typename Visitor>
+    static void visitRegionalButtons(Visitor visit)
+    {
+#define ML_BUTTONS(zone) \
+        visit(#zone "ButtonText", false, [](auto& p) -> auto& { return p.zone##Buttons.text; }); \
+        visit(#zone "ButtonHover", true, [](auto& p) -> auto& { return p.zone##Buttons.hover; }); \
+        visit(#zone "ButtonHoverText", false, [](auto& p) -> auto& { return p.zone##Buttons.hoverText; }); \
+        visit(#zone "ButtonActive", true, [](auto& p) -> auto& { return p.zone##Buttons.active; }); \
+        visit(#zone "ButtonActiveText", false, [](auto& p) -> auto& { return p.zone##Buttons.activeText; })
+        ML_BUTTONS(sidebar);
+        ML_BUTTONS(destination);
+        ML_BUTTONS(header);
+        ML_BUTTONS(chat);
+        ML_BUTTONS(composer);
+#undef ML_BUTTONS
+    }
+
+    template <typename Visitor>
+    static void visitInteractionColors(Visitor visit)
+    {
+        visit("menuMuted", false, [](auto& p) -> auto& { return p.menuMuted; });
+        visit("sidebarMuted", false, [](auto& p) -> auto& { return p.sidebarMuted; });
+        visit("chatMuted", false, [](auto& p) -> auto& { return p.chatMuted; });
+        visit("vimFocus", false, [](auto& p) -> auto& { return p.vimFocus; });
+        visit("destinationBackground", false, [](auto& p) -> auto& { return p.destinationBackground; });
+        visit("sidebarDivider", false, [](auto& p) -> auto& { return p.sidebarDivider; });
+        visit("chatDivider", false, [](auto& p) -> auto& { return p.chatDivider; });
+        visit("menuBackground", false, [](auto& p) -> auto& { return p.menuBackground; });
+        visit("menuNormalText", false, [](auto& p) -> auto& { return p.menuNormalText; });
+        visit("menuHoverText", false, [](auto& p) -> auto& { return p.menuHoverText; });
+        visit("sidebarHover", true, [](auto& p) -> auto& { return p.sidebarHover; });
+        visit("sidebarHoverText", false, [](auto& p) -> auto& { return p.sidebarHoverText; });
+        visit("sidebarSelected", true, [](auto& p) -> auto& { return p.sidebarSelected; });
+        visit("sidebarSelectedText", false, [](auto& p) -> auto& { return p.sidebarSelectedText; });
+        visit("chatTextSelection", true, [](auto& p) -> auto& { return p.chatTextSelection; });
+        visit("chatTextSelectionText", false, [](auto& p) -> auto& { return p.chatTextSelectionText; });
+        visit("composerBackground", false, [](auto& p) -> auto& { return p.composerBackground; });
+        visit("composerText", false, [](auto& p) -> auto& { return p.composerText; });
+        visit("composerPlaceholder", false, [](auto& p) -> auto& { return p.composerPlaceholder; });
+        visit("composerTextSelection", true, [](auto& p) -> auto& { return p.composerTextSelection; });
+        visit("composerTextSelectionText", false, [](auto& p) -> auto& { return p.composerTextSelectionText; });
+        visit("messageText", false, [](auto& p) -> auto& { return p.messageText; });
+        visit("messageHoverText", false, [](auto& p) -> auto& { return p.messageHoverText; });
+        visit("messageSelectedText", false, [](auto& p) -> auto& { return p.messageSelectedText; });
+        visit("buttonNormalText", false, [](auto& p) -> auto& { return p.buttonNormalText; });
+        visit("buttonHover", true, [](auto& p) -> auto& { return p.buttonHover; });
+        visit("buttonHoverText", false, [](auto& p) -> auto& { return p.buttonHoverText; });
+    }
+
     static bool validEntry(const QJsonObject& entry);
     static bool validId(const QString& id);
     static AppearanceCatalog fromJson(const QString& json);

@@ -1,4 +1,6 @@
 #include <QTextDocument>
+#include <QTextBrowser>
+#include "Settings.h"
 #include <QTextBlock>
 #include <QtTest>
 
@@ -8,6 +10,11 @@
 #include <QTimer>
 #include <QKeySequenceEdit>
 #include <QScopeGuard>
+#include <QWidgetAction>
+#include "ui/FocusColor.h"
+#include "ui/IconUtils.h"
+#include <QPainter>
+#include <QStyleOptionMenuItem>
 #include "ui/ContextMenus.h"
 #include <QActionGroup>
 #include <QApplication>
@@ -229,6 +236,74 @@ private slots:
         copy->trigger();
         QCOMPARE(QApplication::clipboard()->text(),
                  ConversationReference::webUrl(backend, *channel));
+    }
+
+    void composerPreviewColors()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("composer-preview"));
+        auto* channel = addTeamChannel(fixture.backend, QStringLiteral("channel-a"));
+        QVERIFY(channel);
+        auto* root = channel->addPost(QJsonObject {
+            {"id", "root-a"}, {"user_id", "user-a"}, {"channel_id", channel->id},
+            {"message", "Message A"}, {"create_at", 1000}});
+        QVERIFY(root);
+        fixture.account.setThreadMode(channel->id, ThreadDisplayMode::Inline);
+
+        auto* options = MLOptions::instance();
+        auto* mode = options->optionObject<QString>(APPEARANCE_DESKTOP_MODE);
+        auto* light = options->optionObject<QString>(APPEARANCE_SYSTEM_LIGHT_SCHEME);
+        auto* schemes = options->optionObject<QString>(APPEARANCE_CUSTOM_SCHEMES);
+        const auto restore = qScopeGuard([&, m = mode->value(), l = light->value(), s = schemes->value(),
+                original = QApplication::palette(), colors = selectionColors(),
+                scheme = qApp->property("_matterleast_effectiveColorScheme")] {
+            mode->setValue(m);
+            light->setValue(l);
+            schemes->setValue(s);
+            qApp->setProperty("_matterleast_effectiveColorScheme", scheme);
+            selectionColors() = colors;
+            QApplication::setPalette(original);
+        });
+        mode->setValue(QStringLiteral("light"));
+        light->setValue(QStringLiteral("mattermostish"));
+        QScopedPointer<QObject> owner(initializeApplicationAppearance(*qApp));
+        ChatArea chat(&fixture.account, *channel, QStringLiteral("team"), false);
+        chat.resize(480, 600);
+        chat.show();
+        auto* editor = chat.findChild<OutgoingPostCreator*>();
+        QVERIFY(editor);
+        QuotedReplyController::instance(chat).begin(*root);
+        auto* row = chat.findChild<QWidget*>("composerContextPreviewRow");
+        auto* inlineRow = chat.findChild<QWidget*>("inlineThreadPreview");
+        QVERIFY(row && inlineRow);
+        auto* card = row->findChild<QuotedPostPreview*>();
+        QVERIFY(card);
+        QTRY_VERIFY(card->isVisible());
+        auto* excerpt = inlineRow->layout()->itemAt(0)->widget();
+        QCOMPARE(card->textBrowser()->palette().color(QPalette::Text), QColor("#686c77"));
+        QCOMPARE(excerpt->palette().color(QPalette::PlaceholderText), QColor("#686c77"));
+
+        // Change only the footer while the same previews remain open.
+        auto theme = AppearancePalette::builtinForScheme(QStringLiteral("mattermostish"));
+        theme.selection.composerBackground = QColor("#293145");
+        theme.selection.composerText = QColor("#fafbfc");
+        theme.selection.composerPlaceholder = QColor("#c4c5ce");
+        AppearanceCatalog catalog;
+        QVERIFY(catalog.setEntry("custom-preview", theme.toEntry("Theme A", false)));
+        schemes->setValue(catalog.toJson());
+        light->setValue(QStringLiteral("custom-preview"));
+        const auto& colors = theme.selection;
+        QTRY_COMPARE(card->palette().color(QPalette::Base), colors.composerBackground);
+        QCOMPARE(card->palette().color(QPalette::Text), colors.composerText);
+        QCOMPARE(card->textBrowser()->palette().color(QPalette::Text), colors.composerPlaceholder);
+        QCOMPARE(excerpt->palette().color(QPalette::PlaceholderText), colors.composerPlaceholder);
+        const int tone = (9 * qGray(colors.composerBackground.rgb()) + qGray(colors.composerText.rgb())) / 10;
+        QCOMPARE(card->grab().toImage().pixelColor(5, 2), QColor(tone, tone, tone));
+        chat.replyInline({});
+        editor->postEditInitiated(*root);
+        QVERIFY(editor->editingPost());
+        QTRY_VERIFY(card->isVisible());
+        QCOMPARE(card->textBrowser()->palette().color(QPalette::Text), colors.composerPlaceholder);
+        editor->cancelPostEdit();
     }
 
     void inlineQuoteComposer()
@@ -840,6 +915,18 @@ private slots:
             QCoreApplication::processEvents();
             auto* arrow = menu.actions().last();
             QCOMPARE(arrow->objectName(), QStringLiteral("showHiddenActions"));
+            auto* expand = qobject_cast<QWidgetAction*>(arrow);
+            QVERIFY(expand && expand->defaultWidget());
+            const auto savedColors = selectionColors();
+            const auto restoreColors = qScopeGuard([savedColors] { selectionColors() = savedColors; });
+            auto& roles = selectionColors();
+            roles.menuBackground = QColor("#fdfdfd");
+            roles.menuNormalText = roles.menuHoverText = roles.menuText = QColor("#203040");
+            roles.menuHoverText = QColor("#eb2943");
+            roles.hover = QColor("#abcdef");
+            roles.menu = QColor("#6789ab");
+            menu.setActiveAction(combo);
+            QCOMPARE(expand->defaultWidget()->grab().toImage().pixelColor(1, 1), roles.menuBackground);
             const auto rect = menu.actionGeometry(arrow);
             QVERIFY(rect.height() > 0 && rect.height() < menu.actionGeometry(combo).height());
             if (mask < 2) {
@@ -847,6 +934,7 @@ private slots:
                 QTest::mouseMove(&menu, menu.actionGeometry(combo).center());
                 QTest::mouseMove(&menu, rect.center());
                 QTRY_COMPARE_WITH_TIMEOUT(menu.activeAction(), arrow, 500);
+                QCOMPARE(expand->defaultWidget()->grab().toImage().pixelColor(1, 1), roles.hover);
                 const auto hovered = menu.grab(rect).toImage();
                 bool tinted = false;
                 for (int y = 0; y < hovered.height(); ++y)
@@ -862,6 +950,7 @@ private slots:
                 QTest::keyClick(&menu, Qt::Key_Down);
                 QCOMPARE(menu.activeAction(), arrow);
                 QVERIFY(menu.grab(rect).toImage() != idle);
+                QCOMPARE(expand->defaultWidget()->grab().toImage().pixelColor(1, 1), roles.menu);
                 QTest::keyClick(&menu, mask == 2 ? Qt::Key_Return : Qt::Key_Space);
                 QCOMPARE(menu.activeAction(), mask == 2 ? normal : current);
             }
@@ -1474,6 +1563,33 @@ private slots:
     {
         initializeApplicationAppearance(*qApp);
         QMenu menu;
+        menu.ensurePolished();
+        {
+            const auto saved = selectionColors();
+            const auto restore = qScopeGuard([saved] { selectionColors() = saved; });
+            auto& colors = selectionColors();
+            colors.menuBackground = colors.menu = Qt::white;
+            colors.menuNormalText = Qt::red;
+            colors.menuText = Qt::blue;
+            QStyleOptionMenuItem item;
+            item.initFrom(&menu);
+            item.rect = QRect(0, 0, 180, 32);
+            item.maxIconWidth = 20;
+            item.icon = IconUtils::menuIcon(QStringLiteral(":/icons/edit"));
+            item.state |= QStyle::State_Selected;
+            QImage row(item.rect.size(), QImage::Format_ARGB32);
+            row.fill(Qt::white);
+            QPainter painter(&row);
+            menu.style()->drawControl(QStyle::CE_MenuItem, &item, &painter, &menu);
+            painter.end();
+            int blue = 0;
+            for (int y = 5; y < row.height() - 5; ++y)
+                for (int x = 5; x < row.width() - 5; ++x) {
+                    const auto pixel = row.pixelColor(x, y);
+                    if (pixel.blue() - pixel.red() > 80) ++blue;
+                }
+            QVERIFY(blue > 5);
+        }
         ContextMenus::install(menu, ContextMenus::Message);
         auto* single = menu.addAction("Action\tT");
         auto* pair = menu.addAction(QStringLiteral("Action\tt │ T"));

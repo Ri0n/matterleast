@@ -111,6 +111,7 @@ public:
     void attachFileFromKeyboard();
     QRect composerFocusBounds() const;
     ChatLogWidget* chatLog() const;
+    QWidget* composerPanel() const;
     OutgoingPostCreator* composer() const;
     enum class HintMode { Follow, FollowTab };
     void openLinkHints(HintMode mode);

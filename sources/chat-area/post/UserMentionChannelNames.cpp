@@ -42,8 +42,14 @@ QString pendingSlug(const QTextFragment& fragment, const QString& prefix)
 void linkify(QTextDocument& document, const QHash<QString, QString>& groupMentionIds,
              const QString& teamName)
 {
-    const auto* widget = qobject_cast<const QWidget*>(document.parent());
-    linkifyWithPalette(document, widget ? widget->palette() : QApplication::palette(), groupMentionIds, teamName);
+    // QTextEdit can own its document through an internal text control.
+    for (auto* owner = document.parent(); owner; owner = owner->parent()) {
+        if (const auto* widget = qobject_cast<const QWidget*>(owner)) {
+            linkifyWithPalette(document, widget->palette(), groupMentionIds, teamName);
+            return;
+        }
+    }
+    linkifyWithPalette(document, QApplication::palette(), groupMentionIds, teamName);
 }
 
 void resolveUserDisplayNames(QTextDocument& document, Account& account,

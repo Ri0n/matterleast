@@ -1,5 +1,6 @@
 #include "ContextMenus.h"
 #include "ThemeIconWidgets.h"
+#include "FocusColor.h"
 #include <QToolTip>
 #include "navigation/VimOptions.h"
 #include <QAction>
@@ -199,6 +200,8 @@ ThreadCombo threadCombo()
 class ExpandArrow final : public QWidget {
     QMenu& menu;
 public:
+    bool pointer = false;
+    bool pressed = false;
     explicit ExpandArrow(QMenu& parent) : QWidget(&parent), menu(parent)
     {
         setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -222,7 +225,17 @@ public:
         QPainter painter(this);
         QStyleOption option;
         option.initFrom(this);
-        if (menu.activeAction() == menu.actionAt(geometry().center())) {
+        const bool active = menu.activeAction() == menu.actionAt(geometry().center());
+        const auto& roles = selectionColors();
+        if (roles.menuBackground.isValid()) {
+            const bool hover = active && pointer && !pressed;
+            const auto fill = roles.menuFill(active && !hover, hover, roles.menuBackground);
+            const auto ink = roles.menuInk(active && !hover, hover);
+            painter.fillRect(rect(), fill);
+            if (active && !pointer && !pressed) paintMenuFocus(painter, rect(), fill, ink);
+            for (auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
+                option.palette.setColor(role, ink);
+        } else if (active) {
             painter.fillRect(rect(), palette().highlight());
             // Native arrow primitives use different foreground roles across styles.
             for (auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
@@ -399,11 +412,21 @@ class MenuKeys final : public QObject {
 
     bool eventFilter(QObject*, QEvent* event) override
     {
+        if (arrow && !expanded && (event->type() == QEvent::KeyPress
+            || event->type() == QEvent::Leave || event->type() == QEvent::Hide)) {
+            auto* widget = static_cast<ExpandArrow*>(arrow->defaultWidget());
+            widget->pointer = widget->pressed = false;
+            widget->update();
+        }
         if (arrow && !expanded && (event->type() == QEvent::MouseMove
             || event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonRelease
             || event->type() == QEvent::MouseButtonDblClick)) {
             auto* mouse = static_cast<QMouseEvent*>(event);
-            if (menu.actionAt(mouse->pos()) == arrow
+            auto* widget = static_cast<ExpandArrow*>(arrow->defaultWidget());
+            widget->pointer = menu.actionAt(mouse->pos()) == arrow;
+            widget->pressed = mouse->buttons() & Qt::LeftButton;
+            widget->update();
+            if (widget->pointer
                 && (event->type() == QEvent::MouseMove || mouse->button() == Qt::LeftButton)) {
                 if (event->type() == QEvent::MouseButtonRelease) expand(false);
                 else if (menu.activeAction() != arrow) menu.setActiveAction(arrow);

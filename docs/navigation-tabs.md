@@ -20,7 +20,9 @@ limits painting to the bottom strip. A zero overlap uses the full row, as
 required by the Windows 11 style.
 Only the tabs scroll. The profile avatar fits the compact row and custom status
 text appears on the emoji tooltip or the avatar for text-only statuses.
-The splitter stays draggable through the row, with its line starting below it.
+The sidebar splitter stays draggable without a visible line. The docked
+thread splitter occupies one pixel. The adjacent conversation edges have
+no outer gutter, so the line keeps its width from header to composer.
 
 In both layouts Channels and Activity share one filter below their respective
 controls. The filter uses a subtle fill and a focus-only outline. Its bottom

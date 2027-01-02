@@ -3,6 +3,7 @@
 #include <QObject>
 #include <functional>
 #include "graphics/AppearancePalette.h"
+class QWidget;
 class QApplication;
 class QString;
 class QJsonArray;
@@ -25,6 +26,7 @@ QString serverAppearanceMode(const QJsonArray& preferences);
 void updateServerAppearance(const QJsonArray& preferences);
 QObject* initializeApplicationAppearance(QApplication& app);
 void followApplicationAppearance(QObject* context, std::function<void()> refresh);
+void followMenuAppearance(QWidget* popup);
 QString effectiveApplicationColorScheme();
 QPalette::ColorRole documentHeaderRole();
 QPalette documentHeaderPalette(const QPalette& source);

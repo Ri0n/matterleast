@@ -154,6 +154,9 @@ public:
     bool authorRunContinuation() const { return authorRunContinuation_; }
 
     bool wholeMessageSelectionMode() const { return wholeMessageSelectionMode_; }
+    bool hasMessageHighlight() const;
+    void refreshMessageInk();
+    QList<QPointer<MessageContentWidget>> structuredContent_;
     // @test-support Check drag selection across thread boundaries independently of theme colors.
     bool wholeMessageSelected() const { return wholeMessageSelected_; }
 

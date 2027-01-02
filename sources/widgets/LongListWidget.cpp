@@ -1,3 +1,4 @@
+#include "ui/FocusColor.h"
 #include "LongListWidget.h"
 
 #include <algorithm>
@@ -672,6 +673,8 @@ void LongListWidget::setSeekDebounceMs(int milliseconds)
 
 QColor LongListWidget::hoverHighlightOverlayColor() const
 {
+    const auto hover = selectionColors().hoverFill(HoverHighlightAlpha);
+    if (hover.isValid()) return hover;
     QColor highlight = palette().color(QPalette::Highlight);
     highlight.setAlpha(HoverHighlightAlpha);
     return highlight;

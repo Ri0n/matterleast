@@ -1,5 +1,7 @@
+#include "ui/FocusColor.h"
 #include <QSet>
 #include <QScopeGuard>
+#include <QScopedValueRollback>
 #include "Settings.h"
 #include "options/MLOptions.h"
 #include <QtTest>
@@ -24,6 +26,8 @@
 #include "ui/SvgRasterCache.h"
 #include "ui/IconUtils.h"
 #include "ui/TrayBadgePainter.h"
+#include "ui/ButtonFeedback.h"
+#include <QToolButton>
 #include "ui/TrayBadgePolicy.h"
 #include "ui/ThemeIconWidgets.h"
 #include "graphics/AppearancePalette.h"
@@ -120,6 +124,32 @@ private slots:
         QVERIFY(IconUtils::tintedSymbolicIcon(QString(), Qt::red).isNull());
     }
 
+    void mixedSidebarButtonContrast()
+    {
+        const auto colors = AppearancePalette::builtinForScheme(QStringLiteral("mattermostish"));
+        const QScopedValueRollback<SelectionColors> restore(selectionColors(), colors.selection);
+        QToolButton button;
+        auto palette = colors.widgetPalette();
+        button.setPalette(palette);
+        setButtonZone(&button, ButtonZone::Chat);
+        QCOMPARE(buttonInk(button, buttonColors(button), colors.text), colors.selection.messageText);
+        setButtonZone(&button, ButtonZone::Sidebar);
+        palette.setColor(QPalette::Window, colors.sidebarHeader);
+        palette.setColor(QPalette::ButtonText, colors.sidebarHeaderText);
+        button.setPalette(palette);
+        QCOMPARE(buttonInk(button, buttonColors(button), colors.sidebarHeaderText), QColor(Qt::white));
+        button.setAttribute(Qt::WA_UnderMouse);
+        QCOMPARE(buttonInk(button, buttonColors(button), colors.sidebarHeaderText), QColor(Qt::white));
+        button.setDown(true);
+        QCOMPARE(buttonInk(button, buttonColors(button), colors.text), colors.selection.sidebarButtons.activeText);
+        setButtonZone(&button, ButtonZone::Composer);
+        QCOMPARE(buttonInk(button, buttonColors(button), colors.text), colors.selection.composerButtons.activeText);
+        setButtonZone(&button, ButtonZone::Header);
+        QCOMPARE(buttonColors(button).active, QColor("#335d89ea"));
+        button.setProperty(MenuFeedbackProperty, true);
+        QCOMPARE(buttonInk(button, buttonColors(button), colors.text), colors.selection.menuText);
+    }
+
     void highlightedMenuIconsFollowPalette()
     {
         const auto saved = qApp->palette();
@@ -127,11 +157,11 @@ private slots:
         auto* action = menu.addMenu(QStringLiteral("Group A"))->addAction(QStringLiteral("Action A"));
         const auto path = QStringLiteral(":/icons/edit");
         IconUtils::setMenuActionIcon(*action, path);
+        const auto retained = action->icon();
         for (const auto& id : {QStringLiteral("light"), QStringLiteral("dark")}) {
             auto palette = AppearancePalette::builtinForScheme(id).widgetPalette();
             palette.setColor(QPalette::HighlightedText, id == "light" ? Qt::red : Qt::green);
             qApp->setPalette(palette);
-            IconUtils::refreshMenuActionIcons(menu);
             for (auto mode : {QIcon::Normal, QIcon::Active, QIcon::Selected}) {
                 const auto expected = palette.color(mode == QIcon::Normal
                     ? QPalette::WindowText : QPalette::HighlightedText);
@@ -140,6 +170,18 @@ private slots:
             }
             QVERIFY(!action->icon().pixmap(16, 16, QIcon::Disabled).isNull());
 
+            {
+                const QScopedValueRollback<SelectionColors> restoreSelection(selectionColors());
+                const QColor customInk("#ece123");
+                selectionColors().menuText = customInk;
+                selectionColors().menuHoverText = QColor("#123456");
+                QCOMPARE(action->icon().cacheKey(), retained.cacheKey());
+                QCOMPARE(retained.pixmap(16, 16, QIcon::Active).toImage(),
+                         IconUtils::tintedSymbolicIcon(path, QColor("#123456")).pixmap(16, 16).toImage());
+                const auto expected = IconUtils::tintedSymbolicIcon(path, customInk).pixmap(16, 16).toImage();
+                QCOMPARE(IconUtils::menuIcon(path).pixmap(16, 16, QIcon::Selected).toImage(), expected);
+                QCOMPARE(action->icon().pixmap(16, 16, QIcon::Selected).toImage(), expected);
+            }
             // Render an icon-only item so text cannot satisfy the color check.
             QScopedPointer<QStyle> style(QStyleFactory::create(QStringLiteral("Fusion")));
             if (style) {
@@ -804,6 +846,46 @@ private slots:
                 QVERIFY(hover.red() > idle.pixelColor(5, 12).red() + 50);
         }
         qApp->setPalette(saved);
+    }
+
+    void lowContrastToggle()
+    {
+        ThemeIconButton button;
+        button.setFixedSize(40, 28);
+        button.setProperty(ThemeIconToolbarProperty, true);
+        button.setCheckable(true);
+        button.setChecked(true);
+        const QColor focus("#708090");
+        const QScopedValueRollback<SelectionColors> restoreSelection(selectionColors());
+        selectionColors().button = focus;
+        const QColor hover("#dfedfe");
+        selectionColors().hover = hover;
+        button.setChecked(false);
+        button.setAttribute(Qt::WA_UnderMouse);
+        const auto hovered = renderButton(button);
+        button.setDown(true);
+        const auto pressed = renderButton(button);
+        button.setDown(false);
+        button.setAttribute(Qt::WA_UnderMouse, false);
+        button.setChecked(true);
+        const auto toggle = renderButton(button);
+        button.setProperty(ThemeIconFullSelectionProperty, true);
+        const auto destination = renderButton(button);
+        selectionColors().button = QColor(100, 30, 80, 0);
+        const auto transparent = renderButton(button);
+        button.setChecked(false);
+        const auto idle = renderButton(button);
+        button.setAttribute(Qt::WA_UnderMouse);
+        const auto destinationHover = renderButton(button);
+        QCOMPARE(transparent.pixelColor(5, 14), idle.pixelColor(5, 14));
+        QCOMPARE(hovered.pixelColor(5, 14), hover);
+        QCOMPARE(hovered.pixelColor(0, 0), idle.pixelColor(0, 0));
+        QCOMPARE(destinationHover.pixelColor(0, 0), hover);
+        QCOMPARE(destinationHover.pixelColor(39, 27), hover);
+        QCOMPARE(pressed.pixelColor(5, 14), focus);
+        QCOMPARE(toggle.pixelColor(5, 14), focus);
+        QCOMPARE(toggle.pixelColor(1, 14), focus);
+        QCOMPARE(destination.pixelColor(0, 14), focus);
     }
 
     void compactButtonFeedback()

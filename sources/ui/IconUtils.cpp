@@ -20,6 +20,7 @@
  */
 
 #include "IconUtils.h"
+#include "FocusColor.h"
 #include "SvgRasterCache.h"
 #include "TrayBadgePainter.h"
 #include "graphics/SymbolicPixmap.h"
@@ -34,7 +35,6 @@
 #include <QGuiApplication>
 #include <QIcon>
 #include <QPainter>
-#include <QMenu>
 #include <QPalette>
 #include <QPixmap>
 
@@ -62,14 +62,18 @@ QPixmap IconUtils::tintedSymbolicPixmap(const QString& path, const QColor& color
 
 namespace {
 
-// A retained channel page owns many menu actions. Keep only the palette
-// snapshot on each action and share the bounded SVG mask cache.
+// Explicit tints are snapshots. Menu glyphs resolve the current appearance at raster time.
 template <class Source>
 class SymbolicIconEngine final : public QIconEngine
 {
 public:
-    SymbolicIconEngine(const Source& source, const QColor& normal, const QColor& highlight)
-        : source_(source), normal_(normal), highlight_(highlight) {}
+    SymbolicIconEngine(const Source& source, const QColor& normal)
+        : source_(source), normal_(normal) {}
+
+    QString iconName() override
+    {
+        return normal_.isValid() ? QString() : QString::fromLatin1(SymbolicMenuIconName);
+    }
 
     QIconEngine* clone() const override
     {
@@ -84,9 +88,16 @@ public:
 
     QPixmap pixmap(const QSize& size, QIcon::Mode mode, QIcon::State state) override
     {
-        const bool highlighted = highlight_.isValid()
-            && (mode == QIcon::Active || mode == QIcon::Selected);
-        const auto& ink = highlighted ? highlight_ : normal_;
+        QColor ink = normal_;
+        const bool menu = !ink.isValid();
+        const bool highlighted = menu && (mode == QIcon::Active || mode == QIcon::Selected);
+        if (menu) {
+            const auto& roles = selectionColors();
+            ink = mode == QIcon::Active && roles.menuHoverText.isValid() ? roles.menuHoverText
+                : highlighted ? roles.menuText : roles.menuNormalText;
+            if (!ink.isValid())
+                ink = QGuiApplication::palette().color(highlighted ? QPalette::HighlightedText : QPalette::WindowText);
+        }
         const auto extent = actualSize(size, mode, state);
         QPixmap glyph;
         if constexpr (std::is_same_v<Source, QIcon>)
@@ -119,15 +130,14 @@ public:
 private:
     Source source_;
     QColor normal_;
-    QColor highlight_;
 };
 
-QIcon makeSymbolicIcon(const QString& path, const QColor& normal, const QColor& highlight = {})
+QIcon makeSymbolicIcon(const QString& path, const QColor& normal)
 {
     // Validate through QtSvg so callers can still fall back for non-SVG paths.
-    if (!normal.isValid() || SvgRasterCache::instance().raster(path, QSize(16, 16), 1.0).isNull())
+    if (SvgRasterCache::instance().raster(path, QSize(16, 16), 1.0).isNull())
         return {};
-    return QIcon(new SymbolicIconEngine(path, normal, highlight));
+    return QIcon(new SymbolicIconEngine(path, normal));
 }
 
 } // namespace
@@ -136,12 +146,12 @@ QIcon IconUtils::tintedIcon(const QIcon& source, const QColor& color)
 {
     if (source.isNull() || !color.isValid())
         return {};
-    return QIcon(new SymbolicIconEngine(source, color, QColor{}));
+    return QIcon(new SymbolicIconEngine(source, color));
 }
 
 QIcon IconUtils::tintedSymbolicIcon(const QString& path, const QColor& color)
 {
-    return makeSymbolicIcon(path, color);
+    return color.isValid() ? makeSymbolicIcon(path, color) : QIcon();
 }
 
 QIcon IconUtils::symbolicIcon(const QString& path)
@@ -153,9 +163,7 @@ QIcon IconUtils::symbolicIcon(const QString& path)
 
 QIcon IconUtils::menuIcon(const QString& path)
 {
-    const auto palette = QGuiApplication::palette();
-    const auto icon = makeSymbolicIcon(path, palette.color(QPalette::WindowText),
-                                       palette.color(QPalette::HighlightedText));
+    const auto icon = makeSymbolicIcon(path, {});
     return icon.isNull() ? QIcon(path) : icon;
 }
 
@@ -163,20 +171,6 @@ void IconUtils::setMenuActionIcon(QAction& action, const QString& path)
 {
     action.setProperty("matterleastMenuIconPath", path);
     action.setIcon(menuIcon(path));
-}
-
-void IconUtils::refreshMenuActionIcons(QMenu& menu)
-{
-    for (QAction* action : menu.actions()) {
-        const QString iconPath = action->property(
-            "matterleastMenuIconPath").toString();
-        if (!iconPath.isEmpty()) {
-            action->setIcon(menuIcon(iconPath));
-        }
-        if (QMenu* submenu = action->menu()) {
-            refreshMenuActionIcons(*submenu);
-        }
-    }
 }
 
 QIcon IconUtils::applicationIcon(uint32_t notificationCount,

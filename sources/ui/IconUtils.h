@@ -30,7 +30,6 @@ class QIcon;
 class QPixmap;
 class QSize;
 class QAction;
-class QMenu;
 class QStyle;
 
 namespace Mattermost {
@@ -47,9 +46,8 @@ public:
     static QIcon tintedSymbolicIcon(const QString& path, const QColor& color);
     static QIcon symbolicIcon(const QString& path);
     static QIcon menuIcon(const QString& path);
-    // Keep the menu resource path on persistent actions for palette changes.
+    // Retain the resource identity while the icon follows live menu colors.
     static void setMenuActionIcon(QAction& action, const QString& path);
-    static void refreshMenuActionIcons(QMenu& menu);
     static QIcon applicationIcon(uint32_t notificationCount = 0,
                                  bool hasUnreadChannel = false);
 };

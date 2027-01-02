@@ -127,12 +127,13 @@ protected:
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        paintButtonFeedback(p, *this, ButtonSelection::Tinted);
+        const auto feedback = buttonColors(*this);
+        paintButtonFeedback(p, *this, feedback, ButtonSelection::Tinted);
         QFont f = font();
         f.setBold(isChecked());
         p.setFont(f);
         const auto tint = property("teamColor").value<QColor>();
-        p.setPen(tint.isValid() ? tint : palette().color(QPalette::Text));
+        p.setPen(buttonInk(*this, feedback, tint.isValid() ? tint : palette().color(QPalette::Text)));
         p.drawText(rect().adjusted(9, 0, -8, 0),
                    Qt::AlignLeft | Qt::AlignVCenter, text());
     }

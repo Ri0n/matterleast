@@ -14,6 +14,8 @@
 #include "options/MLOptions.h"
 #include "post-collection/PostCollectionView.h"
 #include "ui/ApplicationAppearance.h"
+#include "ui/FocusColor.h"
+#include "ui/ServersSidebarPage.h"
 #include "ui/ThemeIconWidgets.h"
 
 #include <QApplication>
@@ -99,11 +101,14 @@ QWidget* MainWindow::createDestinationBar(QWidget* parent)
     auto* layout = new QVBoxLayout(bar);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
-    auto* divider = new QWidget(bar);
-    divider->setFixedHeight(1);
-    divider->setBackgroundRole(QPalette::Mid);
-    divider->setAutoFillBackground(true);
-    layout->addWidget(divider);
+    setButtonZone(bar, ButtonZone::Destination);
+    followApplicationAppearance(bar, [bar] {
+        const auto& background = selectionColors().destinationBackground;
+        QPalette palette;
+        if (background.isValid()) palette.setColor(QPalette::Window, background);
+        bar->setPalette(palette);
+        bar->setAutoFillBackground(background.isValid());
+    });
     auto* buttons = new QHBoxLayout;
     buttons->setSpacing(0);
     layout->addLayout(buttons);
@@ -202,10 +207,12 @@ void MainWindow::refreshSidebarBackground()
         if (!AppearanceScheme::desktopChatUsesBase(scheme, AppearanceCatalog::current()))
             surface.setColor(QPalette::Base, colors.sidebarBackground);
         surface.setColor(QPalette::Text, colors.sidebarText);
+        if (colors.advancedSelection) surface.setColor(QPalette::Mid, colors.selection.sidebarDivider);
     }
     channelTabs->tabBar()->setPalette(tab);
     const auto header = documentHeaderPalette(channelTabs->tabBar()->palette());
     sidebarFilterRow->setPalette(header);
+    if (serversPage) serversPage->applySidebarPalette(header, surface);
     QPalette filter;
     filter.setColor(QPalette::Base, Qt::transparent);
     for (auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {

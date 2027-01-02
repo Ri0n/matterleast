@@ -71,6 +71,7 @@
 #include "chat-area/ThreadPostSource.h"
 #include "chat-area/ChatArea.h"
 #include "chat-area/BookmarkBar.h"
+#include "ui/ButtonFeedback.h"
 #include "choose-emoji-dialog/EmojiPickerWidget.h"
 #include <QDialogButtonBox>
 #include <QMenu>
@@ -80,6 +81,7 @@
 #include <QPlainTextEdit>
 #include <QTextBrowser>
 #include <QTabWidget>
+#include <QScopeGuard>
 #include <QToolButton>
 #include "chat-area/OutboxPostSource.h"
 #include "chat-area/post/PostPermalinkService.h"
@@ -152,6 +154,21 @@ private slots:
         for (auto* item : bar.findChildren<QToolButton*>())
             if (item->accessibleName() == "Page A") button = item;
         QVERIFY(button);
+        {
+            const auto saved = selectionColors();
+            const auto restoreColors = qScopeGuard([saved] { selectionColors() = saved; });
+            auto& colors = selectionColors();
+            colors.sidebarButtons.active = QColor("#123456");
+            colors.headerButtons.text = QColor("#384152");
+            colors.headerButtons.hoverText = colors.headerButtons.text;
+            colors.headerButtons.activeText = QColor("#254679");
+            for (auto* control : bar.findChildren<QToolButton*>(QString(), Qt::FindDirectChildrenOnly)) {
+                QCOMPARE(buttonInk(*control, buttonColors(*control), Qt::black), colors.headerButtons.text);
+                control->setDown(true);
+                QCOMPARE(buttonInk(*control, buttonColors(*control), Qt::black), colors.headerButtons.activeText);
+                control->setDown(false);
+            }
+        }
         button->click();
         QTRY_VERIFY(host.findChild<MessageContentWidget*>("bookmarkPagePreview"));
         auto* preview = host.findChild<MessageContentWidget*>("bookmarkPagePreview");

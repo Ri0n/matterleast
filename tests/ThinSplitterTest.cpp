@@ -73,8 +73,10 @@ private slots:
     void handleRemainsDraggableAfterLayoutChanges_data()
     {
         QTest::addColumn<int>("orientation");
-        QTest::newRow("horizontal") << int(Qt::Horizontal);
-        QTest::newRow("vertical") << int(Qt::Vertical);
+        QTest::addColumn<int>("extent");
+        QTest::newRow("horizontal") << int(Qt::Horizontal) << 1;
+        QTest::newRow("sidebar") << int(Qt::Horizontal) << 0;
+        QTest::newRow("vertical") << int(Qt::Vertical) << 1;
     }
 
     void handleRemainsDraggableAfterLayoutChanges()
@@ -82,6 +84,8 @@ private slots:
         QFETCH(int, orientation);
         const bool horizontal = orientation == int(Qt::Horizontal);
         ThinSplitter splitter(static_cast<Qt::Orientation>(orientation));
+        QFETCH(int, extent);
+        splitter.setHandleWidth(extent);
         splitter.resize(420, 420);
         auto* first = new QWidget;
         auto* second = new QWidget;
@@ -96,6 +100,7 @@ private slots:
             auto* handle = splitter.handle(1);
             QVERIFY(handle);
             QVERIFY(handle->isVisible());
+            QCOMPARE(horizontal ? handle->contentsRect().width() : handle->contentsRect().height(), extent);
             // Start inside the invisible trailing hit area, not on the
             // one-pixel painted separator. Check widget hit testing as well
             // as QSplitterHandle's drag implementation.
@@ -137,6 +142,15 @@ private slots:
         splitter.show();
         QCoreApplication::processEvents();
         drag(30);
+        if (horizontal) {
+            splitter.setLayoutDirection(Qt::RightToLeft);
+            QCoreApplication::processEvents();
+            auto* handle = splitter.handle(1);
+            QCOMPARE(handle->contentsMargins().left(), ThinSplitter::TrailingHitPadding);
+            QCOMPARE(handle->contentsMargins().right(), 0);
+            QCOMPARE(handle->contentsRect().width(), extent);
+            QCOMPARE(splitter.childAt(handle->mapTo(&splitter, QPoint(1, 8))), static_cast<QWidget*>(handle));
+        }
     }
 
     void separatorStaysVisibleInDarkTheme()
@@ -162,6 +176,14 @@ private slots:
         QVERIFY2(darkColor.lightness() > dark.color(QPalette::Mid).lightness() + 25,
                  "Dark theme separator should be more visible than QPalette::Mid");
         QCOMPARE(handle->contentsRect().width(), ThinSplitter::VisibleHandleExtent);
+
+        // A deliberately subtle Chat divider must bypass the native contrast fallback.
+        QPalette explicitDivider;
+        explicitDivider.setColor(QPalette::Mid, QColor(30, 31, 32));
+        handle->setPalette(explicitDivider);
+        const auto custom = handle->grab(handle->contentsRect()).toImage();
+        QCOMPARE(custom.pixelColor(0, custom.height() / 2), explicitDivider.color(QPalette::Mid));
+        handle->setPalette(QPalette());
 
         dark.setColor(QPalette::Mid, QColor(48, 64, 80));
         splitter.setPalette(dark);

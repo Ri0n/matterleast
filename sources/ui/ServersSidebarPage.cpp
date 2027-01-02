@@ -19,6 +19,7 @@
 #include <QStyleOptionViewItem>
 #include <functional>
 #include "ui/IconUtils.h"
+#include "ui/FocusColor.h"
 #include <QPointer>
 #include <QComboBox>
 #include <QDialog>
@@ -46,6 +47,60 @@
 
 namespace Mattermost {
 namespace {
+
+class ServersTree final : public QTreeView
+{
+public:
+    using QTreeView::QTreeView;
+
+protected:
+    bool viewportEvent(QEvent* event) override
+    {
+        // Qt sets MouseOver on individual cells after drawRow begins.
+        if (event->type() == QEvent::MouseMove)
+            _mouseY = static_cast<QMouseEvent*>(event)->pos().y();
+        else if (event->type() == QEvent::Leave)
+            _mouseY = -1;
+        return QTreeView::viewportEvent(event);
+    }
+
+    void drawRow(QPainter* painter, const QStyleOptionViewItem& option,
+                 const QModelIndex& index) const override
+    {
+        auto row = option;
+        row.state &= ~QStyle::State_HasFocus;
+        row.palette = viewport()->palette();
+        const auto& colors = selectionColors();
+        QColor fill, ink;
+        const bool selected = selectionModel()->isSelected(index);
+        if (selected) {
+            fill = colors.sidebarSelected.isValid() ? colors.sidebarSelected : colors.menu;
+            ink = colors.sidebarSelectedText.isValid() ? colors.sidebarSelectedText : colors.menuText;
+            if (!fill.isValid()) {
+                fill = row.palette.highlight().color();
+                ink = row.palette.highlightedText().color();
+            }
+        } else if (isEnabled() && _mouseY >= row.rect.top() && _mouseY <= row.rect.bottom() && _mouseY >= 0) {
+            fill = colors.sidebarHover.isValid() ? colors.sidebarHover : colors.hoverFill(31);
+            ink = colors.sidebarHoverText;
+            if (!fill.isValid()) {
+                fill = row.palette.highlight().color();
+                fill.setAlphaF(0.12f);
+            }
+        }
+        const QRect bounds(0, row.rect.top(), viewport()->width(), row.rect.height());
+        if (selected && colors.sidebarSelected.isValid())
+            paintSidebarSelection(*painter, bounds, fill, row.palette.highlight().color());
+        else if (fill.isValid())
+            painter->fillRect(bounds, fill);
+        if (ink.isValid())
+            row.palette.setColor(QPalette::Text, ink);
+        QTreeView::drawRow(painter, row, index);
+    }
+
+private:
+    int _mouseY = -1;
+};
 
 // Keep the QtCore model independent of the Widgets presentation. Its
 // ConnectionStateRole also lets a future QML tree render the same state.
@@ -90,6 +145,7 @@ public:
     {
         QStyleOptionViewItem decorated(option);
         initStyleOption(&decorated, index);
+        decorated.state &= ~(QStyle::State_Selected | QStyle::State_MouseOver | QStyle::State_HasFocus);
         const int kind = index.data(WorkspaceTreeModel::NodeKindRole).toInt();
         const bool account = kind == WorkspaceTreeModel::AccountNode;
         if (account) {
@@ -597,23 +653,32 @@ private:
 
 } // namespace
 
+void ServersSidebarPage::applySidebarPalette(const QPalette& header, const QPalette& surface)
+{
+    _toolbar->setPalette(header);
+    _tree->viewport()->setAutoFillBackground(true);
+    _tree->viewport()->setPalette(surface);
+    _tree->viewport()->update();
+}
+
 ServersSidebarPage::ServersSidebarPage(AccountManager& accounts, QWidget* parent)
     : QWidget(parent), _accounts(accounts)
 {
     setObjectName(QStringLiteral("serversSidebarPage"));
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(4, 5, 4, 4);
-    layout->setSpacing(5);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
 
     // Let the tallest action determine the row height during live font previews.
-    auto* toolbar = new QWidget(this);
-    toolbar->setObjectName(QStringLiteral("serversToolbar"));
-    auto* toolbarLayout = new QHBoxLayout(toolbar);
-    toolbarLayout->setContentsMargins(4, 3, 4, 3);
-    toolbarLayout->setSpacing(3);
+    _toolbar = new QWidget(this);
+    _toolbar->setAutoFillBackground(true);
+    _toolbar->setObjectName(QStringLiteral("serversToolbar"));
+    auto* toolbarLayout = new QHBoxLayout(_toolbar);
+    toolbarLayout->setContentsMargins(4, 3, 3, 3);
+    toolbarLayout->setSpacing(4);
     // The tab already names this surface; keep its toolbar icon-only.
     toolbarLayout->addStretch();
-    auto* add = new ThemeIconButton(toolbar);
+    auto* add = new ThemeIconButton(_toolbar);
     add->setObjectName(QStringLiteral("serversAdd"));
     add->setProperty(ThemeIconToolbarProperty, true);
     add->setAttribute(Qt::WA_LayoutUsesWidgetRect);
@@ -622,7 +687,7 @@ ServersSidebarPage::ServersSidebarPage(AccountManager& accounts, QWidget* parent
     add->setToolTip(tr("Add server"));
     add->setAccessibleName(tr("Add server"));
     toolbarLayout->addWidget(add);
-    auto* editLayout = new ThemeIconButton(toolbar);
+    auto* editLayout = new ThemeIconButton(_toolbar);
     editLayout->setObjectName(QStringLiteral("serversEditLayout"));
     editLayout->setProperty(ThemeIconToolbarProperty, true);
     editLayout->setAttribute(Qt::WA_LayoutUsesWidgetRect);
@@ -631,14 +696,15 @@ ServersSidebarPage::ServersSidebarPage(AccountManager& accounts, QWidget* parent
     editLayout->setToolTip(tr("Edit layout"));
     editLayout->setAccessibleName(tr("Edit layout"));
     toolbarLayout->addWidget(editLayout);
-    layout->addWidget(toolbar);
+    layout->addWidget(_toolbar);
 
-    _tree = new QTreeView(this);
+    _tree = new ServersTree(this);
     _tree->setObjectName(QStringLiteral("serversWorkspaceTree"));
     _tree->setModel(_accounts.workspaceTreeModel());
     _tree->setHeaderHidden(true);
     _tree->setFrameShape(QFrame::NoFrame);
     _tree->setMouseTracking(true);
+    _tree->viewport()->setAttribute(Qt::WA_Hover);
     _tree->setItemDelegate(new ServerStatusDelegate(
         [this](const QModelIndex& index) {
             const QString id = index.data(

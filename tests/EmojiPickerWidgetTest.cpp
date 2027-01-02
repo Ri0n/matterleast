@@ -3,6 +3,10 @@
 
 #include <QApplication>
 #include <QImage>
+#include <QLineEdit>
+#include <QScopeGuard>
+#include "ui/ButtonFeedback.h"
+#include "graphics/AppearancePalette.h"
 #include <QPointer>
 #include <QTemporaryDir>
 #include <QPushButton>
@@ -71,12 +75,20 @@ private slots:
                     return true;
             return false;
         };
+        const auto savedColors = selectionColors();
+        const auto restoreColors = qScopeGuard([savedColors] { selectionColors() = savedColors; });
+        selectionColors() = AppearancePalette::builtinForScheme(QStringLiteral("mattermostish")).selection;
         ChooseEmojiDialog::showFor(first.emojiRegistry(), firstSession.get(), firstRequester,
                                     [&firstCalls](Emoji) { ++firstCalls; });
         auto* dialog = chooser();
         QVERIFY(dialog);
         auto* picker = dialog->findChild<EmojiPickerWidget*>();
         QVERIFY(picker);
+        auto* search = picker->findChild<QLineEdit*>();
+        QVERIFY(search);
+        QCOMPARE(search->palette().color(QPalette::Base), selectionColors().menuBackground);
+        QCOMPARE(search->palette().color(QPalette::PlaceholderText), selectionColors().menuMuted);
+        QCOMPARE(dialog->palette().color(QPalette::WindowText), selectionColors().menuNormalText);
         auto* smileys = picker->findChild<QWidget*>("tab0");
         QVERIFY(smileys);
         auto* stack = picker->findChild<QStackedWidget*>();

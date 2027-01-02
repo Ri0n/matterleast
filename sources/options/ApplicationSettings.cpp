@@ -177,6 +177,14 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
             QT_TRANSLATE_NOOP("ApplicationSettings", "Light color scheme"), "systemLightScheme", false);
         addSystemScheme(APPEARANCE_SYSTEM_DARK_SCHEME,
             QT_TRANSLATE_NOOP("ApplicationSettings", "Dark color scheme"), "systemDarkScheme", true);
+        add(APPEARANCE_ROUNDED_CORNERS, QT_TRANSLATE_NOOP("ApplicationSettings", "Rounded corners"),
+            "boolean", false, {{"preview", true}, {"objectName", "roundedCorners"}});
+        integer(APPEARANCE_CORNER_RADIUS, QT_TRANSLATE_NOOP("ApplicationSettings", "Corner radius"),
+            CORNER_RADIUS_DEFAULT, 1, CORNER_RADIUS_MAX, " px",
+            {{"preview", true}, {"objectName", "cornerRadius"}, {"enabledKey", APPEARANCE_ROUNDED_CORNERS}});
+        integer(APPEARANCE_WINDOW_OFFSET, QT_TRANSLATE_NOOP("ApplicationSettings", "Window offset"),
+            WINDOW_OFFSET_DEFAULT, 0, WINDOW_OFFSET_MAX, " px",
+            {{"preview", true}, {"objectName", "windowOffset"}, {"enabledKey", APPEARANCE_ROUNDED_CORNERS}});
         add(APPEARANCE_CUSTOM_SCHEMES, "", "string", QString(),
             {{"hidden", true}, {"preview", true}});
     } else {

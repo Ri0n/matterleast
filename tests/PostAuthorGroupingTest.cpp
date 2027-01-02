@@ -23,8 +23,10 @@
 #include <QFileInfo>
 #include <QImage>
 #include <QTextBrowser>
+#include "ui/FocusColor.h"
 #include <QToolButton>
 #include "chat-area/QuotedPostPreview.h"
+#include "chat-area/post/UserMentionLinkifier.h"
 #include <QTextCursor>
 #include "backend/AttachmentService.h"
 #include "backend/types/BackendFile.h"
@@ -468,9 +470,16 @@ private slots:
             QStringLiteral("uuuuuuuuuuuuuuuuuuuuuuuuuu"),
             localMs(QDate(2026, 9, 29), QTime(12, 0))));
         auto& post = *postOwner;
+        const auto originalInk = selectionColors();
+        const auto restoreInk = qScopeGuard([originalInk] { selectionColors() = originalInk; });
+        selectionColors() = AppearancePalette::builtinForScheme(QStringLiteral("mattermostish")).selection;
         PostWidget widget(account, post, nullptr, nullptr);
         auto* author = widget.findChild<QLabel*>(QStringLiteral("authorName"));
         QVERIFY(author);
+        QCOMPARE(author->palette().color(QPalette::WindowText), selectionColors().messageText);
+        auto* clockLabel = widget.findChild<QLabel*>(QStringLiteral("time"));
+        QVERIFY(clockLabel);
+        QCOMPARE(clockLabel->palette().color(QPalette::WindowText), selectionColors().chatMuted);
 
         const QString configured = MLOptions::instance()->optionObject<QString>(
             CHAT_FONT, QApplication::font().toString())->value().toString();
@@ -847,6 +856,10 @@ private slots:
             QJsonObject{{QStringLiteral("color"), QStringLiteral("#245196")},
                         {QStringLiteral("text"), QStringLiteral("[A :wave:](https://example.invalid/a) :custom_a:")}}
         }}};
+        const auto savedInk = selectionColors();
+        const auto restoreInk = qScopeGuard([savedInk] { selectionColors() = savedInk; });
+        selectionColors().messageText = QColor("#124578");
+        selectionColors().messageSelectedText = QColor("#456789");
         PostWidget botWidget(account, *bot, nullptr, nullptr);
         botWidget.resize(1000, 200);
         botWidget.show();
@@ -863,6 +876,10 @@ private slots:
                  card->palette().color(QPalette::Mid).rgba());
         auto* browser = card->findChild<QTextBrowser*>();
         QVERIFY(browser);
+        botWidget.setWholeMessageSelected(true);
+        QCOMPARE(browser->palette().color(QPalette::Text), selectionColors().messageSelectedText);
+        botWidget.setWholeMessageSelected(false);
+        QCOMPARE(browser->palette().color(QPalette::Text), selectionColors().messageText);
         QVERIFY(!browser->toPlainText().contains(QStringLiteral(":wave:")));
         account.emojiRegistry().addCustomEmoji(QStringLiteral("custom_a"), QStringLiteral("/tmp/custom-emoji/a.png"));
         QTRY_VERIFY(card->findChild<QTextBrowser*>()->toPlainText().contains(QChar::ObjectReplacementCharacter));
@@ -907,6 +924,30 @@ private slots:
             const auto image = viewport->grab().toImage();
             return image.pixelColor(image.rect().center());
         };
+        const auto mixed = AppearancePalette::builtinForScheme(QStringLiteral("mattermostish"));
+        scheme->setValue(QStringLiteral("mattermostish"));
+        chat.setPalette(mixed.widgetPalette());
+        QLabel title(QStringLiteral("Channel A"), chat.viewport());
+        QCOMPARE(title.palette().color(QPalette::WindowText), mixed.selection.messageText);
+        QCOMPARE(chat.viewport()->palette().color(QPalette::PlaceholderText), QColor("#686c77"));
+        QCOMPARE(chat.viewport()->palette().color(QPalette::Base), mixed.chat.background);
+        QCOMPARE(center(chat.viewport()), mixed.chat.background);
+        {
+            QTextBrowser body(chat.viewport());
+            body.setPlainText(QStringLiteral("@all @user_a"));
+            UserMentionLinkifier::linkify(*body.document());
+            QTextCursor cursor(body.document());
+            cursor.setPosition(2);
+            QCOMPARE(cursor.charFormat().foreground().color(), mixed.selection.messageText);
+            cursor.setPosition(8);
+            QCOMPARE(cursor.charFormat().foreground().color(), mixed.link);
+            QuotedPostPreview quote(chat.viewport());
+            quote.setPreview(QStringLiteral("User A"), QStringLiteral("Message A"));
+            auto* author = quote.findChild<QLabel*>();
+            QVERIFY(author);
+            QCOMPARE(author->palette().color(QPalette::WindowText), QColor("#686c77"));
+            QCOMPARE(quote.textBrowser()->palette().color(QPalette::Text), QColor("#686c77"));
+        }
         for (const auto* name : {"light", "default", "twilight", "dark"}) {
             const auto id = QString::fromLatin1(name);
             scheme->setValue(id);
@@ -914,6 +955,7 @@ private slots:
             const auto palette = colors.widgetPalette();
             sidebar.setPalette(palette);
             chat.setPalette(palette);
+            QCOMPARE(title.palette().color(QPalette::WindowText), palette.color(QPalette::WindowText));
             QCOMPARE(center(sidebar.viewport()), palette.color(QPalette::Base));
             QCOMPARE(composer.viewport()->backgroundRole(), QPalette::Window);
             QCOMPARE(center(chat.viewport()), id == QLatin1String("twilight")
@@ -932,6 +974,8 @@ private slots:
     void bubbleWallpaperChangesLiveAndFallsBack()
     {
         auto* options = MLOptions::instance();
+        auto* scheme = options->optionObject<QString>(APPEARANCE_SCHEME, QStringLiteral("default"));
+        const auto savedScheme = scheme->value();
         const auto theme = QString::fromLatin1(CHAT_THEME);
         const auto mode = QString::fromLatin1(CHAT_BUBBLE_WALLPAPER_MODE);
         const auto path = QString::fromLatin1(CHAT_BUBBLE_WALLPAPER_FILE);
@@ -939,10 +983,12 @@ private slots:
         const auto savedMode = options->value<QString>(mode, QString::fromLatin1(CHAT_BUBBLE_WALLPAPER_MODE_DEFAULT));
         const auto savedPath = options->value<QString>(path);
         const auto restore = qScopeGuard([&] {
+            scheme->setValue(savedScheme);
             options->setValue(theme, savedTheme);
             options->setValue(mode, savedMode);
             options->setValue(path, savedPath);
         });
+        scheme->setValue(QStringLiteral("mattermostish"));
         QTemporaryDir folder;
         QVERIFY(folder.isValid());
         const auto file = folder.filePath(QStringLiteral("test-wallpaper.png"));

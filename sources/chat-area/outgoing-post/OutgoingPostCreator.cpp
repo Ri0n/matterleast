@@ -49,6 +49,10 @@
 #include <QFileInfo>
 #include <QUrl>
 #include <QPalette>
+#include "ui/ApplicationAppearance.h"
+#include "ui/CompactPushButton.h"
+#include <QListView>
+#include <QStyledItemDelegate>
 #include <QPainter>
 #include <QPointer>
 #include <QPixmap>
@@ -104,6 +108,32 @@ constexpr int EmbeddedPickerTargetHeight = 320;
 constexpr int EmbeddedPickerDestroyDelayMs = 15000;
 constexpr int EmbeddedPickerAnimationMs = 240;
 constexpr qreal RankedEmojiPopupRadius = 7.0;
+
+class ComposerCompletionDelegate final : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        const auto& colors = selectionColors();
+        if (!colors.menuBackground.isValid()) {
+            QStyledItemDelegate::paint(painter, option, index);
+            return;
+        }
+        auto item = option;
+        const bool selected = item.state & QStyle::State_Selected;
+        const bool hover = item.state & QStyle::State_MouseOver;
+        const auto fill = colors.menuFill(selected, hover, colors.menuBackground);
+        const auto ink = colors.menuInk(selected, hover);
+        painter->fillRect(item.rect, fill);
+        item.palette.setColor(QPalette::Text, ink);
+        item.state &= ~(QStyle::State_Selected | QStyle::State_MouseOver | QStyle::State_HasFocus);
+        QStyledItemDelegate::paint(painter, item, index);
+        // The composer keeps keyboard focus while this row is the Enter target.
+        if (selected) paintMenuFocus(*painter, item.rect, fill, ink);
+    }
+};
 
 class RankedEmojiPopupFrame final : public QFrame
 {
@@ -277,6 +307,13 @@ OutgoingPostCreator::OutgoingPostCreator(QWidget* parent)
     , postToEdit(nullptr)
     , attachmentList(nullptr)
 {
+    auto* suggestions = completionList();
+    followMenuAppearance(suggestions);
+    suggestions->setMouseTracking(true);
+    suggestions->setItemDelegate(new ComposerCompletionDelegate(suggestions));
+    followApplicationAppearance(this, [this] {
+        setPalette(composerPalette(selectionColors()));
+    });
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     setMinimumWidth(100);
     setContextMenuPolicy(Qt::NoContextMenu);
@@ -1365,6 +1402,15 @@ void OutgoingPostCreator::createAttachmentList(QStringList& files)
 	if (!attachmentList) {
 		attachmentList = new OutgoingAttachmentList(this);
 		attachmentParent->insertWidget(0, attachmentList);
+        followApplicationAppearance(attachmentList, [list = attachmentList] {
+            QPalette colors;
+            const auto ink = selectionColors().composerText;
+            if (ink.isValid()) {
+                colors.setColor(QPalette::Text, ink);
+                colors.setColor(QPalette::WindowText, ink);
+            }
+            list->setPalette(colors);
+        });
 
         connect(attachmentList,
                 &OutgoingAttachmentList::fileAdded,
@@ -1760,6 +1806,7 @@ void OutgoingPostCreator::showRankedEmojiPopup()
 
     if (!rankedEmojiPopup) {
         auto* popup = new RankedEmojiPopupFrame(host);
+        followMenuAppearance(popup);
         rankedEmojiPopup = popup;
         popup->installEventFilter(this);
 
@@ -1860,7 +1907,8 @@ void OutgoingPostCreator::rebuildRankedEmojiButtons()
     prepared.reserve(names.size());
 
     for (const QString& name : names) {
-        auto* emojiButton = new QPushButton(flowHost);
+        auto* emojiButton = new CompactPushButton(flowHost);
+        emojiButton->setProperty(MenuFeedbackProperty, true);
         emojiButton->hide();
         emojiButton->setFlat(true);
         emojiButton->setFixedSize(

@@ -15,6 +15,7 @@
 #include <QVBoxLayout>
 
 #include "EmojiPickerWidget.h"
+#include "ui/ApplicationAppearance.h"
 #include "backend/Backend.h"
 #include "backend/emoji/EmojiRegistry.h"
 
@@ -29,6 +30,7 @@ ChooseEmojiDialog::ChooseEmojiDialog()
     setModal(true);
     resize(483, 345);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    followMenuAppearance(this);
     setBackgroundRole(QPalette::Base);
     setAutoFillBackground(true);
 

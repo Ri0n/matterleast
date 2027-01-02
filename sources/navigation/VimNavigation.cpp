@@ -2,6 +2,9 @@
 #include "NavigationTabBar.h"
 #include "VimOptions.h"
 #include "ui/ShortcutBindings.h"
+#include "ui/FocusColor.h"
+#include "ui/ApplicationAppearance.h"
+#include "ui/WindowCorners.h"
 #include "ui/ThemeIconWidgets.h"
 #include "LinkHints.h"
 #include "backend/PostProps.h"
@@ -22,6 +25,7 @@
 #include <QLayout>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QScrollBar>
 #include <QStackedWidget>
 #include <QTabWidget>
@@ -46,8 +50,8 @@ public:
         }
         return target;
     }
-    ZoneFrame(QWidget* target, QWidget* container)
-        : QWidget(container ? container : outlineParent(target)), zone(target)
+    ZoneFrame(QWidget* target, QWidget* sidebarContainer, WindowCorners* corners)
+        : QWidget(sidebarContainer ? sidebarContainer : outlineParent(target)), zone(target), rounding(corners)
     {
         if (auto* editor = qobject_cast<OutgoingPostCreator*>(target)) {
             caretWidth = editor->cursorWidth();
@@ -73,6 +77,8 @@ public:
                 composerBadge->hide();
             }
         }
+        if (rounding) rounding->watchFocusFrame(this);
+        followApplicationAppearance(this, [this] { update(); });
         setObjectName(QStringLiteral("vimZone"));
         setAttribute(Qt::WA_TransparentForMouseEvents);
         updateBounds();
@@ -96,6 +102,7 @@ public:
 
     // Keep keyboard focus on the actual editor or timeline.
     QPointer<QWidget> zone;
+    QPointer<WindowCorners> rounding;
     QPointer<ChatArea> composerArea;
     QPointer<QWidget> formattingPanel;
     QPointer<QLabel> composerBadge;
@@ -142,8 +149,23 @@ public:
     void paintEvent(QPaintEvent*) override
     {
         QPainter p(this);
-        p.setPen(QPen(palette().highlight(), 2, typing ? Qt::DashLine : Qt::SolidLine));
-        p.drawRect(rect().adjusted(1, 1, -1, -1));
+        const auto& stroke = selectionColors().vimFocus;
+        p.setPen(QPen(stroke.isValid() ? QBrush(stroke) : palette().highlight(),
+                      VimOptions::ZoneBorderWidth, typing ? Qt::DashLine : Qt::SolidLine));
+        constexpr int inset = VimOptions::ZoneBorderWidth / 2;
+        const auto radii = rounding ? rounding->focusRadii(this, zone) : WindowCorners::Radii{};
+        if (!radii.topLeft && !radii.topRight && !radii.bottomLeft && !radii.bottomRight) {
+            p.drawRect(rect().adjusted(inset, inset, -inset, -inset));
+        } else {
+            p.save();
+            p.setRenderHint(QPainter::Antialiasing);
+            auto pen = p.pen();
+            pen.setJoinStyle(Qt::MiterJoin);
+            p.setPen(pen);
+            const QRectF box = QRectF(rect()).adjusted(inset, inset, -inset, -inset);
+            p.drawPath(WindowCorners::outline(box, radii, inset));
+            p.restore();
+        }
         if (!composerBadge && (!pending.isEmpty() || (typing && qobject_cast<OutgoingPostCreator*>(zone.data())))) {
             const int top = zone && zone != parentWidget() ? zone->mapTo(parentWidget(), QPoint()).y() - y() : 0;
             const auto text = modeText();
@@ -282,7 +304,7 @@ class VimNavigation final : public QObject {
             delete frame.data();
             // Outline the page stack below the sidebar tabs, including its toolbar and filter.
             auto* container = contains(win.channelTabs, zone) ? win.channelsPage->parentWidget() : nullptr;
-            frame = new ZoneFrame(zone, container);
+            frame = new ZoneFrame(zone, container, win.windowCorners);
         }
         frame->setTyping(typing);
         frame->raise();

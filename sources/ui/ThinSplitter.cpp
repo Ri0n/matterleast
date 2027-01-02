@@ -12,7 +12,6 @@
 #include <QRegion>
 #include <QResizeEvent>
 #include <QSplitterHandle>
-#include <QVariant>
 
 namespace Mattermost {
 namespace {
@@ -49,19 +48,25 @@ public:
 
     QSize sizeHint() const override
     {
-        // The layout must reserve exactly one pixel regardless of desktop
-        // style. The extra mouse target comes exclusively from contents
-        // margins that QSplitter lays over the following pane.
-        return QSize(ThinSplitter::VisibleHandleExtent,
-                     ThinSplitter::VisibleHandleExtent);
+        const int extent = splitter()->handleWidth() == 0 ? 0 : ThinSplitter::VisibleHandleExtent;
+        return QSize(extent, extent);
     }
 
 protected:
+    void changeEvent(QEvent* event) override
+    {
+        QSplitterHandle::changeEvent(event);
+        if (event->type() == QEvent::LayoutDirectionChange) {
+            updateInteractionMargins();
+            setMask(QRegion(contentsRect()));
+        }
+    }
+
     void resizeEvent(QResizeEvent* event) override
     {
         updateInteractionMargins();
 
-        // Only the one-pixel contents rect is visible. WA_MouseNoMask makes
+        // Only the contents rect is visible. WA_MouseNoMask makes
         // the complete (larger) handle geometry remain interactive.
         setMask(QRegion(contentsRect()));
 
@@ -73,11 +78,12 @@ protected:
 
     void paintEvent(QPaintEvent*) override
     {
+        if (contentsRect().isEmpty()) return;
         QPainter painter(this);
-        auto line = contentsRect();
-        if (orientation() == Qt::Horizontal)
-            line.setTop(splitter()->property(ThinSplitter::DividerTopProperty).toInt());
-        painter.fillRect(line, separatorColor(palette()));
+        // A handle with an explicit divider color uses it even on dark themes.
+        const auto colors = palette();
+        painter.fillRect(contentsRect(), colors.isBrushSet(QPalette::Active, QPalette::Mid)
+            ? colors.color(QPalette::Mid) : separatorColor(colors));
     }
 
 private:

@@ -32,6 +32,7 @@
 #include "post/attachments/PostAttachmentList.h"
 
 #include "LinkHover.h"
+#include "ui/FocusColor.h"
 #include "ui/TextLinkButton.h"
 
 namespace Mattermost {
@@ -356,7 +357,7 @@ void QuotedPostPreview::refreshPalette()
     const QColor textColor = palette().color(QPalette::Text);
     QColor mutedColor = palette().color(QPalette::PlaceholderText);
 
-    if (!mutedColor.isValid() || mutedColor.rgba() == textColor.rgba()) {
+    if (!mutedColor.isValid() || (!selectionColors().chatMuted.isValid() && mutedColor == textColor)) {
         mutedColor = textColor;
         mutedColor.setAlphaF(mutedColor.alphaF() * 0.65);
     }

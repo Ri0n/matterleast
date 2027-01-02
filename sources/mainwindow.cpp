@@ -17,6 +17,7 @@
  * along with Mattermost-QT. if not, see https://www.gnu.org/licenses/.
  */
 
+#include "ui/FocusColor.h"
 #include "ui/ShortcutBindings.h"
 #include "mainwindow.h"
 #include "ui/HeaderMetrics.h"
@@ -100,6 +101,7 @@
 #include "reactions/ReactionUsageTracker.h"
 #include "ui/TeamSelectorLabel.h"
 #include "ui/ThinSplitter.h"
+#include "ui/WindowCorners.h"
 
 namespace Mattermost {
 
@@ -268,7 +270,7 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
 
     if (sidebarSplitter) {
         sidebarSplitter->setSizes({280, std::max(360, width() - 280)});
-        sidebarSplitter->setHandleWidth(ThinSplitter::VisibleHandleExtent);
+        sidebarSplitter->setHandleWidth(0);
         connect(sidebarSplitter, &QSplitter::splitterMoved, this, [this](int, int) {
             if (!sidebarSplitter->isVisible()) return;
             const auto sizes = sidebarSplitter->sizes();
@@ -559,7 +561,7 @@ void MainWindow::restoreSidebarState()
         QStringLiteral("sidebar_splitter_state"));
     const bool restored = !state.isEmpty() && sidebarSplitter->restoreState(state);
     sidebarSplitter->setChildrenCollapsible(false);
-    sidebarSplitter->setHandleWidth(ThinSplitter::VisibleHandleExtent);
+    sidebarSplitter->setHandleWidth(0);
     const auto sizes = sidebarSplitter->sizes();
     if (!restored || sizes.size() != 2 || sizes[0] <= 0 || sizes[1] <= 1)
         sidebarSplitter->setSizes({280, std::max(360, sidebarSplitter->width() - 280)});
@@ -685,6 +687,8 @@ void MainWindow::installServersSidebar(AccountManager& manager)
     });
     synchronizeCatalog();
     serversPage = new ServersSidebarPage(manager, channelTabs);
+    windowCorners->setToolbar(serversPage, serversPage->toolbar());
+    refreshSidebarBackground();
     // One icon, no caption, immediately before Channels. The server manager
     // is a navigation surface, not another button in the avatar header.
     const int index = channelTabs->insertTab(0, serversPage,
@@ -759,6 +763,8 @@ void MainWindow::setupChannelTabs()
 	ui->gridLayout_2->removeWidget(ui->chatAreaStackedWidget);
 
 	channelTabs = new SidebarTabWidget(ui->centralwidget);
+    setButtonZone(channelTabs, ButtonZone::Sidebar);
+    setButtonZone(ui->lefttop_frame, ButtonZone::Sidebar);
 	channelTabs->setObjectName(QStringLiteral("sidebarTabs"));
     followInterfaceFont(channelTabs, [this](const QFont& font) {
         channelTabs->setFont(font);
@@ -950,6 +956,7 @@ void MainWindow::setupChannelTabs()
                               tr("Priority activity, unread conversations and recent read conversations"));
 
 	auto* leftSidebar = new QWidget(ui->centralwidget);
+    setButtonZone(leftSidebar, ButtonZone::Sidebar);
 	auto* leftLayout = new QVBoxLayout(leftSidebar);
 	leftLayout->setContentsMargins(0, 0, 0, 0);
 	leftLayout->setSpacing(0);
@@ -1067,8 +1074,9 @@ void MainWindow::setupChannelTabs()
     }
 #endif
 
-    leftLayout->addWidget(createDestinationBar(leftSidebar));
-    followApplicationAppearance(this, [this] { refreshSidebarBackground(); });
+    auto* destinationBar = createDestinationBar(leftSidebar);
+    leftLayout->addWidget(destinationBar);
+    followApplicationAppearance(this, [this] { refreshSidebarBackground(); refreshUnreadFilterIcon(); });
 
 	sidebarSplitter = new ThinSplitter(Qt::Horizontal, ui->centralwidget);
 	sidebarSplitter->setChildrenCollapsible(false);
@@ -1078,6 +1086,9 @@ void MainWindow::setupChannelTabs()
 	sidebarSplitter->setStretchFactor(0, 0);
 	sidebarSplitter->setStretchFactor(1, 1);
 	ui->gridLayout_2->addWidget(sidebarSplitter, 0, 0, 2, 2);
+    windowCorners = WindowCorners::create(sidebarSplitter, channelTabs, ui->channelList->viewport(), destinationBar);
+    windowCorners->setToolbar(channelsPage, teamToolbar);
+    windowCorners->setToolbar(_unreadPage, unreadFilterRow);
 	ui->gridLayout_2->setRowStretch(0, 1);
 	ui->gridLayout_2->setRowStretch(1, 0);
 	ui->gridLayout_2->setColumnStretch(0, 1);
@@ -1572,9 +1583,6 @@ void MainWindow::createMenu()
 {
     mainMenu = new QMenu(ui->toolButton);
     mainMenu->setObjectName(QStringLiteral("sidebarMainMenu"));
-    connect(mainMenu, &QMenu::aboutToShow, mainMenu, [this] {
-        IconUtils::refreshMenuActionIcons(*mainMenu);
-    });
 
     QAction* groupsAction = mainMenu->addAction(tr("User groups…"), [this] {
         auto* session = backendOrNull();
@@ -1828,9 +1836,6 @@ void MainWindow::refreshSidebarHeaderIcons()
     const QColor tint = ui->lefttop_frame->palette().color(QPalette::ButtonText);
     ui->toolButton->setIcon(IconUtils::tintedSymbolicIcon(QStringLiteral(":/icons/burger"), tint));
     ui->searchButton->setIcon(IconUtils::tintedSymbolicIcon(QStringLiteral(":/icons/search"), tint));
-    if (QMenu* menu = ui->toolButton->menu()) {
-        IconUtils::refreshMenuActionIcons(*menu);
-    }
 }
 
 void MainWindow::refreshUnreadFilterIcon()
@@ -1849,7 +1854,7 @@ void MainWindow::refreshUnreadFilterIcon()
     // Match the explicit checked background instead of relying on native
     // styles to choose a contrasting foreground for a pre-tinted icon.
     const QColor color = unreadFilterButton->isChecked()
-        ? palette.color(QPalette::HighlightedText)
+        ? (selectionColors().sidebarButtons.activeText.isValid() ? selectionColors().sidebarButtons.activeText : palette.color(QPalette::HighlightedText))
         : palette.color(QPalette::ButtonText);
     unreadFilterButton->setIcon(IconUtils::tintedSymbolicIcon(
         QStringLiteral(":/icons/filter-variant"), color));

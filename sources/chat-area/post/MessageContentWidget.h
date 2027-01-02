@@ -51,6 +51,7 @@ public:
     QSet<QString> inlineAttachmentFileIds() const;
     InlineImage inlineImageAt(const QPoint& globalPos) const;
     void setMessage(const QString& message);
+    void setProseColors(const QColor& ink, const QColor& selection, const QColor& selectedText);
     void clear();
     QString selectedText() const;
     static int bubbleTextWidth(const QFont& font, const QPaintDevice* device, int columns);
