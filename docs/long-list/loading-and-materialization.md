@@ -54,8 +54,10 @@ SQLite or HTTP.
 The desired viewport window plus buffer defines what must be materialized **now** and which missing
 ranges should be requested. It is not the destruction boundary for already-created widgets.
 
-`maxMaterializedItems` is a resident widget budget (initially 200). Already-created widgets are kept
-while the total remains within that budget. Consequently a short chat with, for example, 21 posts can
+Desktop channel and thread logs set `maxMaterializedItems` to 128. Other post lists keep 200.
+This is a retention budget after synchronization. New rows materialize before eviction and the
+desired window is always protected. It does not cap the cumulative number of widgets created
+over a scroll session. Already-created widgets stay while the total remains within the budget. Consequently a short chat with, for example, 21 posts can
 remain fully materialized after the user has visited all of it instead of continually destroying and
 recreating rows just outside the current buffer.
 

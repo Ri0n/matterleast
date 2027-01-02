@@ -200,6 +200,43 @@ private slots:
         QVERIFY(!isStaleChannelUnreadTarget(99, 100, nullptr, id));
     }
 
+    void chatRetainsRecentRowsAndEvictsDistantOnes()
+    {
+        struct FullSource : SparseFixtureSource {
+            FullSource() : SparseFixtureSource(0) {}
+            int itemCount() const override { return 240; }
+            bool isAvailable(int i) const override { return i >= 0 && i < itemCount(); }
+            int indexOfPost(const QString& id) const override {
+                bool ok = false;
+                const int i = id.toInt(&ok);
+                return ok && isAvailable(i) ? i : -1;
+            }
+        } source;
+        FixtureChatLog log;
+        log.resize(420, 300);
+        log.setSource(&source);
+        log.show();
+        QCOMPARE(log.materializationLimit(), 128);
+        log.scrollToIndex(0, LongListWidget::Alignment::Top);
+        QTRY_VERIFY(log.itemWidget(0));
+        QPointer<QWidget> first(log.itemWidget(0));
+        for (int i = 5; i < source.itemCount(); i += 5) {
+            log.scrollToIndex(i, LongListWidget::Alignment::Top);
+            QCoreApplication::processEvents();
+            QTRY_VERIFY(log.itemWidget(i));
+            QVERIFY(log.materializedCount() <= log.materializationLimit());
+        }
+        QTRY_VERIFY(first.isNull());
+        QVERIFY(log.isItemAvailable(0));
+        QPointer<QWidget> recent(log.itemWidget(150));
+        QVERIFY(recent);
+        log.scrollToIndex(150, LongListWidget::Alignment::Top);
+        QCoreApplication::processEvents();
+        QVERIFY(recent && recent.data() == log.itemWidget(150));
+        log.scrollToIndex(0, LongListWidget::Alignment::Top);
+        QTRY_VERIFY(log.itemWidget(0));
+    }
+
     void equalCardinalitySourceReplacementDiscardsOldAvailabilityAndWidgets()
     {
         SparseFixtureSource first(0);
