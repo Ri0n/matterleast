@@ -75,7 +75,11 @@ endif()
 # Both system-version minimums and fetched-source SHAs come from one lock.
 include(cmake/MatterLeastDependencyLock.cmake)
 # Keep the bundled QCA source revision in the dependency lock.
-matterleast_load_dependency(qca MATTERLEAST_QCA_LOCK)
+if(ANDROID AND MATTERLEAST_QCA_SDK_ROOT)
+  matterleast_load_dependency(android_static_qca MATTERLEAST_QCA_LOCK)
+else()
+  matterleast_load_dependency(qca MATTERLEAST_QCA_LOCK)
+endif()
 matterleast_load_dependency(qtkeychain MATTERLEAST_QTKEYCHAIN_LOCK)
 
 if(WIN32)

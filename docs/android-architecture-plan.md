@@ -201,6 +201,11 @@ The remaining implementation sequence and acceptance evidence are maintained in 
 
 ### B7 — release readiness
 
+The ARM64 image shares QCA archives with AnyKeep. The Android SDK pin is
+independent of the desktop release archives. MatterLeast imports only
+qca-android and checks the application link map for accidental inclusion
+of qca-ossl, qca-cyrus-sasl and libsasl2. Qt still supplies TLS.
+
 The experimental static SDK builds PIC archives for the Android target and uses the matching Linux Qt tools. Keep the stock release kit available until the single-DSO app passes packaging and device tests. Core must initialize the JVM before Quick, Multimedia and the Android plugins. The SDK generator renames each known JNI hook and rejects unreviewed registrations. Verify the stripped application exports, system-only ELF imports and linker map before APK assembly. The Java launch metadata must select the ABI and load the application without referring to old Qt DSOs. With static Qt, global constructors run before the single JNI entry point. The bundled QtKeychain 0.17 patch uses Android's public Cipher mode constants instead of querying Java during library load. Recheck this patch on dependency upgrades.
 
 Both signed APK variants run the same API 35 emulator check. It force-stops and launches the app twice, waits for non-blank content away from system bars and verifies activity focus. Inspect the captured frames if startup fails. Changes to the static workflow also run on master to seed the SDK cache for subsequent PRs. A cache miss still builds the SDK from source. Check TLS, account storage, file pickers, playback, recording and Calls on Android before switching releases.
