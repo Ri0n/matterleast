@@ -141,8 +141,12 @@ void PostCacheStoreTest::tailWindowRequiresProvenanceAndKeepsCompleteSuffix()
     QVERIFY(cache.recordChannelOpened(QStringLiteral("c1"),
                                       QDateTime::currentMSecsSinceEpoch()));
 
+    QVERIFY(cache.recordChannelOpened("c2", QDateTime::currentMSecsSinceEpoch()));
     QJsonObject posts;
-    insertPost(posts, makePost(QStringLiteral("r1"), QStringLiteral("c1"), QString(), 10));
+    auto root = makePost("r1", "c1", {}, 10);
+    root.remove("root_id");
+    insertPost(posts, root);
+    insertPost(posts, makePost("foreign", "c2", {}, 15));
     insertPost(posts, makePost(QStringLiteral("r2"), QStringLiteral("c1"), QString(), 20));
     insertPost(posts, makePost(QStringLiteral("r3"), QStringLiteral("c1"), QString(), 30));
     insertPost(posts, makePost(QStringLiteral("t1"), QStringLiteral("c1"),
@@ -174,6 +178,16 @@ void PostCacheStoreTest::tailWindowRequiresProvenanceAndKeepsCompleteSuffix()
                                     QStringLiteral("r3") }));
     QJsonObject roots = cache.loadTailWindow(QStringLiteral("c1"), QString(), 10);
     QCOMPARE(roots.size(), 3);
+    QCOMPARE(roots.value("r1").toObject(), root);
+    const QJsonObject newest{{"r2", posts.value("r2")}, {"r3", posts.value("r3")}};
+    QCOMPARE(cache.loadTailWindow("c1", {}, 2), newest);
+
+    // A foreign channel or a reply in a collapsed root window breaks adjacency.
+    for (const auto& invalid : {QStringLiteral("foreign"), QStringLiteral("t1")}) {
+        QVERIFY(cache.storeTailWindow("c1", {}, {"r1", invalid, "r2", "r3"}));
+        QCOMPARE(cache.loadTailWindow("c1", {}, 10), newest);
+    }
+    QVERIFY(cache.storeTailWindow("c1", {}, {"r1", "r2", "r3"}));
 
     QVERIFY(cache.storeTailWindow(QStringLiteral("c1"), QString(),
                                   { QStringLiteral("r2"), QStringLiteral("t1"),

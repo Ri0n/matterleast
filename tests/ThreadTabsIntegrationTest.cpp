@@ -9598,9 +9598,22 @@ private slots:
         QCOMPARE(window.backendOrNull(), &first);
         // Only the displayed account's channel can suppress a notification.
         auto& visibility = NavigationUiController::instance(window);
+        window.activateWindow();
+        QTRY_VERIFY(window.isActiveWindow());
+        QVERIFY(visibility.isConversationVisible(second, QStringLiteral("channel"), {}));
         QVERIFY(!visibility.isConversationVisible(first, QStringLiteral("channel"), {}));
-        QCOMPARE(visibility.isConversationVisible(second, QStringLiteral("channel"), {}),
-                 window.isActiveWindow());
+        QVERIFY(!visibility.isConversationVisible(second, QStringLiteral("other"), {}));
+
+        QWidget otherWindow;
+        otherWindow.show();
+        otherWindow.activateWindow();
+        QTRY_VERIFY(otherWindow.isActiveWindow());
+        QVERIFY(!window.isActiveWindow());
+        QVERIFY(secondPage && secondPage->isVisible());
+        QVERIFY(!visibility.isConversationVisible(second, QStringLiteral("channel"), {}));
+        otherWindow.hide();
+        window.activateWindow();
+        QTRY_VERIFY(window.isActiveWindow());
 
         window.setVisibleAccounts({"a"}, {}, "recent");
         window.bindViewNavigation(&onlyA);
@@ -9628,6 +9641,8 @@ private slots:
         QPointer<PostCollectionView> retainedDrafts(
             qobject_cast<PostCollectionView*>(stack->currentWidget()));
         QVERIFY(retainedDrafts);
+        QVERIFY(window.isActiveWindow());
+        QVERIFY(secondPage && !secondPage->isVisible());
         QVERIFY(!visibility.isConversationVisible(second, QStringLiteral("channel"), {}));
         QCOMPARE(retainedDrafts->viewMode(), PostCollectionView::Mode::Drafts);
         window.releaseSessionViews(accountB, second, true);

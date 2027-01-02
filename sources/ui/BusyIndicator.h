@@ -55,6 +55,8 @@ public:
     int phase() const { return phase_; }
 
 private:
+    // The fixture drives the real timeout connection without a wall-clock race.
+    friend struct AnimationTestAccess;
     Animation();
     void updateRunningState();
 

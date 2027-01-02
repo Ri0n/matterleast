@@ -380,6 +380,7 @@ private slots:
 
         // Both accounts perform normal Backend API operations. They must
         // retrieve different server-local profiles, not just use different headers.
+        serverOne.heldProfileId = "shared-profile-id";
         QString firstProfile;
         QString secondProfile;
         backendOne->retrieveUser(QStringLiteral("shared-profile-id"),
@@ -390,8 +391,18 @@ private slots:
                                 [&](const BackendUser& user) {
             secondProfile = user.id;
         });
-        QTRY_COMPARE(firstProfile, QStringLiteral("user-one-profile"));
+        QTRY_COMPARE(serverOne.heldProfiles.size(), 1);
         QTRY_COMPARE(secondProfile, QStringLiteral("user-two-profile"));
+        QVERIFY(firstProfile.isEmpty());
+        QVERIFY(backendTwo->getStorage().getUserById(secondProfile));
+        QVERIFY(!backendOne->getStorage().getUserById(secondProfile));
+
+        serverOne.releaseProfiles();
+        QTRY_COMPARE(firstProfile, QStringLiteral("user-one-profile"));
+        QVERIFY(backendOne->getStorage().getUserById(firstProfile));
+        QVERIFY(!backendTwo->getStorage().getUserById(firstProfile));
+        QVERIFY(!backendOne->getStorage().getUserById(secondProfile));
+        QCOMPARE(secondProfile, QStringLiteral("user-two-profile"));
         QCOMPARE(serverOne.profileRequests, 1);
         QCOMPARE(serverTwo.profileRequests, 1);
         checkCookies(serverOne.profileCookies, "token-one", "token-two");

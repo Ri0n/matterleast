@@ -598,6 +598,11 @@ public:
                         heldCategoryOrderResponse = response;
                         return;
                     }
+                    if (!heldProfileId.isEmpty()
+                        && requestLine.startsWith("GET /api/v4/users/" + heldProfileId + " ")) {
+                        heldProfiles.append(qMakePair(QPointer<QTcpSocket>(socket), response));
+                        return;
+                    }
                     if (holdPreferenceSnapshot && requestLine.startsWith("GET /api/v4/users/")
                         && requestLine.contains("/preferences ")) {
                         heldPreferenceSnapshots.append(qMakePair(QPointer<QTcpSocket>(socket), response));
@@ -615,11 +620,23 @@ public:
         return QStringLiteral("http://127.0.0.1:%1/").arg(serverPort());
     }
 
+    using Responses = QVector<QPair<QPointer<QTcpSocket>, QByteArray>>;
+
+    void releaseProfiles()
+    {
+        heldProfileId.clear();
+        releaseResponses(heldProfiles);
+    }
+
     void releasePreferenceSnapshots()
     {
         holdPreferenceSnapshot = false;
-        const auto held = std::move(heldPreferenceSnapshots);
-        heldPreferenceSnapshots.clear();
+        releaseResponses(heldPreferenceSnapshots);
+    }
+
+    static void releaseResponses(Responses& pending)
+    {
+        const auto held = std::exchange(pending, Responses{});
         for (const auto& item : held) {
             if (item.first) {
                 item.first->write(item.second);
@@ -739,7 +756,9 @@ public:
     QByteArray transientIdentityStatus = QByteArrayLiteral("503 Service Unavailable");
     bool rejectPreferences = false;
     bool holdPreferenceSnapshot = false;
-    QVector<QPair<QPointer<QTcpSocket>, QByteArray>> heldPreferenceSnapshots;
+    Responses heldPreferenceSnapshots;
+    QByteArray heldProfileId;
+    Responses heldProfiles;
     bool directVisibilityFixture = false;
     bool bookmarkPreferenceFixture = false;
     bool rejectBookmarkWrites = false;

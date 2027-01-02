@@ -242,11 +242,15 @@ private slots:
         const QString id = QStringLiteral("shared-post-id");
         NetworkRequest firstDelete(firstContext, QStringLiteral("posts/") + id);
         NetworkRequest secondDelete(secondContext, QStringLiteral("posts/") + id);
-        int completed = 0;
-        const auto deleted = [&](QByteArray) { ++completed; };
-        first.del(firstDelete, QByteArrayCreator(QByteArray()), HttpResponseCallback(deleted));
-        second.del(secondDelete, QByteArrayCreator(QByteArray()), HttpResponseCallback(deleted));
-        QTRY_COMPARE(completed, 2);
+        int firstCompleted = 0;
+        int secondCompleted = 0;
+        first.del(firstDelete, QByteArrayCreator(QByteArray()),
+                  HttpResponseCallback([&](QByteArray) { ++firstCompleted; }));
+        second.del(secondDelete, QByteArrayCreator(QByteArray()),
+                   HttpResponseCallback([&](QByteArray) { ++secondCompleted; }));
+        QTRY_VERIFY(firstCompleted && secondCompleted);
+        QCOMPARE(firstCompleted, 1);
+        QCOMPARE(secondCompleted, 1);
         QCOMPARE(server.received.size(), 2);
 
         // Reset one transport before consuming its websocket delete event.

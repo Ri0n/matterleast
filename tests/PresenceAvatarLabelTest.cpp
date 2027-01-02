@@ -10,6 +10,14 @@
 
 using namespace Mattermost;
 
+namespace Mattermost::BusyIndicator {
+
+struct AnimationTestAccess {
+    static QTimer& timer() { return Animation::instance().timer_; }
+};
+
+} // namespace Mattermost::BusyIndicator
+
 namespace {
 
 QImage renderLabel(PresenceAvatarLabel& label)
@@ -31,26 +39,36 @@ private slots:
     void sharedBusyAnimationRunsOnlyWhileRequested()
     {
         auto& animation = BusyIndicator::Animation::instance();
+        auto& timer = BusyIndicator::AnimationTestAccess::timer();
+        QVERIFY(!timer.isActive());
         QWidget host;
         BusyIndicatorWidget first(&host), second(&host);
         host.show();
         QVERIFY(!first.isVisible() && !second.isVisible());
         first.setAnimating(true);
         QVERIFY(first.isVisible());
+        QVERIFY(timer.isActive());
         QTRY_VERIFY_WITH_TIMEOUT(animation.phase() != 0, 1500);
 
         second.setAnimating(true);
         const int phase = animation.phase();
         first.setAnimating(false);
         QVERIFY(!first.isVisible() && second.isVisible());
+        QVERIFY(timer.isActive());
         QCOMPARE(animation.phase(), phase);
         QTRY_VERIFY_WITH_TIMEOUT(animation.phase() != phase, 1500);
 
         second.setAnimating(false);
         QVERIFY(!second.isVisible());
+        QVERIFY(!timer.isActive());
         QCOMPARE(animation.phase(), 0);
-        QTest::qWait(2 * BusyIndicator::AnimationIntervalMs);
-        QCOMPARE(animation.phase(), 0);
+
+        {
+            BusyIndicatorWidget temporary(&host);
+            temporary.setAnimating(true);
+            QVERIFY(timer.isActive());
+        }
+        QVERIFY(!timer.isActive());
     }
 
     void compactProfileBadge()
@@ -72,22 +90,16 @@ private slots:
     {
         PresenceAvatarLabel label;
         label.setFixedSize(48, 48);
-        label.setConnectionIndicatorState(
-            PresenceAvatarLabel::ConnectionIndicatorState::Connecting);
         label.show();
         QCoreApplication::processEvents();
-
-        const QImage image = renderLabel(label);
-        bool hasPaintedPixel = false;
-        for (int y = 12; y < 36 && !hasPaintedPixel; ++y) {
-            for (int x = 12; x < 36; ++x) {
-                if (image.pixelColor(x, y).alpha() != 0) {
-                    hasPaintedPixel = true;
-                    break;
-                }
-            }
-        }
-        QVERIFY(hasPaintedPixel);
+        const QRect center(12, 12, 24, 24);
+        const auto empty = renderLabel(label).copy(center);
+        label.setConnectionIndicatorState(
+            PresenceAvatarLabel::ConnectionIndicatorState::Connecting);
+        QVERIFY(renderLabel(label).copy(center) != empty);
+        label.setConnectionIndicatorState(
+            PresenceAvatarLabel::ConnectionIndicatorState::None);
+        QCOMPARE(renderLabel(label).copy(center), empty);
     }
 
     void connectionIndicatorAnimatesAndRestoresPresence()
@@ -132,18 +144,20 @@ private slots:
         }
         QCoreApplication::processEvents();
         QSignalSpy reconnectSpy(&label, &PresenceAvatarLabel::reconnectRequested);
-        const auto& clock = BusyIndicator::Animation::instance();
-        const auto phase = [start = clock.phase()](int step) {
-            return (start + step) % BusyIndicator::AnimationSteps;
+        // Test real ticks above. Here deliver exactly one timeout at a time,
+        // even if rendering or a mouse event takes longer than a full frame.
+        auto& timer = BusyIndicator::AnimationTestAccess::timer();
+        QVERIFY(timer.isActive());
+        timer.stop();
+        const auto tick = [&] {
+            return QMetaObject::invokeMethod(&timer, "timeout", Qt::DirectConnection);
         };
-
-        // Capture normal frames at known phases instead of guessing the timer delay.
         const QImage initial = renderLabel(other);
         QCOMPARE(renderLabel(label), initial);
-        QTRY_COMPARE_WITH_TIMEOUT(clock.phase(), phase(1), 2500);
+        QVERIFY(tick());
         const QImage next = renderLabel(other);
         QVERIFY(next != initial);
-        QTRY_COMPARE_WITH_TIMEOUT(clock.phase(), phase(2), 2500);
+        QVERIFY(tick());
         const QImage forward = renderLabel(other);
         const auto retry = [&] {
             QTest::mouseClick(&label, Qt::LeftButton, Qt::NoModifier, QPoint(125, 125), 0);
@@ -154,7 +168,7 @@ private slots:
         QCOMPARE(renderLabel(other), forward);
 
         label.setConnectionIndicatorState(State::WaitingForReconnect);
-        QTRY_COMPARE_WITH_TIMEOUT(clock.phase(), phase(3), 2500);
+        QVERIFY(tick());
         QCOMPARE(renderLabel(label), initial);
         QVERIFY(renderLabel(other) != initial);
         retry();
@@ -162,8 +176,12 @@ private slots:
         QCOMPARE(renderLabel(label), next);
 
         retry();
+        QCOMPARE(reconnectSpy.count(), 3);
+        QCOMPARE(renderLabel(label), initial);
         label.setConnectionIndicatorState(State::None);
         label.setConnectionIndicatorState(State::Connecting);
+        QCOMPARE(renderLabel(label), renderLabel(other));
+        QVERIFY(tick());
         QCOMPARE(renderLabel(label), renderLabel(other));
     }
 
