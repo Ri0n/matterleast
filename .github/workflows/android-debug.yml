@@ -72,11 +72,16 @@ jobs:
       # Old release tags predate the static JNI bootstrap and packaging script.
       - name: Select Android toolchain
         id: mode
+        env:
+          SOURCE_REF: ${{ inputs.source_ref }}
         run: |
           if [[ -f .github/scripts/package-static-android.sh ]]; then
             echo "static=true" >> "$GITHUB_OUTPUT"
-          else
+          elif [[ -n "$SOURCE_REF" ]]; then
             echo "static=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Missing static Android packaging script"
+            exit 1
           fi
       - uses: docker/login-action@v3
         if: steps.mode.outputs.static == 'true'
@@ -84,30 +89,12 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      # Static ARM64 SDK tested and published by Ri0n/ci-toolkit run 53296646068.
-      - uses: Ri0n/ci-toolkit/actions/setup-android-static@77a1f692c1c3ca350bea96257222cda5182d3e5e
+      # Static ARM64 SDK tested and published by Ri0n/ci-toolkit run 53306868686.
+      - uses: Ri0n/ci-toolkit/actions/setup-android-static@22a20396519890ae20e1e381b641af089c68e4d5
         id: kit
         if: steps.mode.outputs.static == 'true'
         with:
-          image-ref: ghcr.io/ri0n/ci-toolkit-android-static@sha256:c0fa9f6dda5dfb9cd55b346dff6e1712d9d90df2f3996843fdcf1cbc16825fb2
-      # Temporary integration test until the owner publishes the derived image.
-      - uses: actions/checkout@v4
-        if: steps.mode.outputs.static == 'true'
-        with:
-          repository: Ri0n/ci-toolkit
-          ref: 22a20396519890ae20e1e381b641af089c68e4d5
-          path: .android-toolkit
-          persist-credentials: false
-          sparse-checkout: android-deps
-      - name: Stage the candidate layers for integration testing
-        if: steps.mode.outputs.static == 'true'
-        env:
-          SDK: ${{ steps.kit.outputs.root }}
-          ANDROID_NDK_ROOT: ${{ steps.kit.outputs.ndk }}
-        run: |
-          export PATH="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
-          bash .android-toolkit/android-deps/build.sh qtkeychain
-          bash .android-toolkit/android-deps/build.sh qca
+          image-ref: ghcr.io/ri0n/ci-toolkit-android-static@sha256:43bf46ca703228189b4ecadb72ff2a519423e27c55f5381f8d7c4b65ef31b1a6
       # The official Qt 6.12 binaries require the matching libc++_shared.so.
       - name: Install the Qt Android NDK
         if: steps.mode.outputs.static == 'false'
