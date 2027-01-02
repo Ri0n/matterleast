@@ -460,8 +460,6 @@ void ConversationActionsMenu::populate(
         const BackendChannel* channel = activeChannel();
         return channel ? menuTeamId(*channel, teamId) : QString();
     };
-    QObject::connect(&menu, &QMenu::aboutToShow, &menu,
-                     [&menu] { IconUtils::refreshMenuActionIcons(menu); });
 
     if (!thread) {
         addAction(menu, QStringLiteral("openConversationInTabAction"),

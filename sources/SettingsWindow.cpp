@@ -17,6 +17,8 @@
  * along with Mattermost-QT. if not, see https://www.gnu.org/licenses/.
  */
 
+#include "ui/ApplicationAppearance.h"
+#include "ui/FocusColor.h"
 #include "options/ConversationAliases.h"
 #include "ui/ContextMenus.h"
 #include "ui/WorkProfileEditor.h"
@@ -155,13 +157,21 @@ public:
         const int padding = item.fontMetrics.horizontalAdvance(QLatin1Char('M')) / 2;
         const QRect textRect = item.rect.adjusted(padding, 0, -padding, 0);
 
-        // Selection covers the complete row; padding belongs to the text,
-        // not the selection background.
+        const auto& roles = selectionColors();
+        const bool hover = !selected && item.state.testFlag(QStyle::State_MouseOver)
+            && item.state.testFlag(QStyle::State_Enabled) && roles.sidebarHover.isValid();
         painter->save();
-        if (selected)
-            painter->fillRect(item.rect, item.palette.brush(QPalette::Highlight));
-        else
-            painter->fillRect(item.rect, item.palette.brush(QPalette::AlternateBase));
+        // Composite translucent interaction colors once over the same surface as the viewport.
+        painter->fillRect(item.rect, item.palette.brush(QPalette::AlternateBase));
+        if (selected) {
+            if (roles.sidebarSelected.isValid())
+                paintSidebarSelection(*painter, item.rect, roles.sidebarSelected, QApplication::palette().highlight().color());
+            else
+                painter->fillRect(item.rect, item.palette.color(QPalette::Highlight));
+        } else if (hover) {
+            painter->fillRect(item.rect, roles.sidebarHover);
+            item.palette.setColor(QPalette::Text, roles.sidebarHoverText);
+        }
 
         painter->setFont(item.font);
         const auto alignment = QStyle::visualAlignment(item.direction, Qt::AlignLeft | Qt::AlignVCenter);
@@ -182,7 +192,7 @@ public:
             focus.state = item.state | QStyle::State_Item;
             focus.direction = item.direction;
             focus.palette = item.palette;
-            focus.backgroundColor = item.palette.color(selected ? QPalette::Highlight : QPalette::AlternateBase);
+            focus.backgroundColor = selected ? item.palette.color(QPalette::Highlight) : item.palette.color(QPalette::AlternateBase);
             style->drawPrimitive(QStyle::PE_FrameFocusRect, &focus, painter, item.widget);
         }
         painter->restore();
@@ -217,6 +227,7 @@ SettingsWindow::SettingsWindow(QWidget *parent, bool messageSoundControl, const 
     QDialog(parent),
     ui(new Ui::SettingsWindow)
 {
+    setButtonZone(this, ButtonZone::Settings);
     OverlayScrollBarManager::useNativeScrollBars(*this);
     ui->setupUi(this);
     ApplicationSettingsFeatures features;
@@ -246,6 +257,18 @@ SettingsWindow::SettingsWindow(QWidget *parent, bool messageSoundControl, const 
     sections_->setAutoFillBackground(true);
     sections_->viewport()->setBackgroundRole(QPalette::AlternateBase);
     sections_->viewport()->setAutoFillBackground(true);
+    followApplicationAppearance(sections_, [sections = sections_] {
+        const auto colors = AppearancePalette::forScheme(effectiveApplicationColorScheme());
+        QPalette navigation;
+        if (colors.advancedSelection) {
+            navigation.setColor(QPalette::AlternateBase, colors.sidebarBackground);
+            navigation.setColor(QPalette::WindowText, colors.sidebarText);
+            navigation.setColor(QPalette::Text, colors.sidebarText);
+            navigation.setColor(QPalette::Highlight, colors.selection.sidebarSelected);
+            navigation.setColor(QPalette::HighlightedText, colors.selection.sidebarSelectedText);
+        }
+        sections->setPalette(navigation);
+    });
     pages_ = new QStackedWidget(body);
     pages_->setObjectName(QStringLiteral("settingsPages"));
     columns->addWidget(sections_);

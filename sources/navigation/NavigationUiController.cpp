@@ -4,6 +4,8 @@
 #include "ui/ThemeIconWidgets.h"
 #include "ui/DocumentTabBar.h"
 #include "ui/ApplicationAppearance.h"
+#include "ui/FocusColor.h"
+#include "ui/WindowCorners.h"
 #include "NavigationUiController.h"
 
 #include <algorithm>
@@ -37,8 +39,6 @@
 #include <QStackedWidget>
 #include <QStyle>
 #include <QTabBar>
-#include <QStyleOptionTab>
-#include <QStyleOptionTabBarBase>
 #include <QTabWidget>
 #include <QTimer>
 #include <QToolButton>
@@ -198,6 +198,8 @@ void NavigationUiController::setupMainWindow()
         }
     });
 
+    connect(MLOptions::instance()->optionObject<bool>(APPEARANCE_ROUNDED_CORNERS, false),
+            &MLOptionObject::changed, this, &NavigationUiController::syncSplitterEdgeGutters);
     if (mainStack) {
         connect(mainStack, &QStackedWidget::currentChanged, this,
                 [this](int index) {
@@ -336,8 +338,8 @@ void NavigationUiController::setupThreadPane()
     // Keep the action group outside the scrollable tab strip.
     class NavigationRow final : public QWidget {
     public:
-        NavigationRow(QWidget* host, QTabBar* bar, QSplitter* splitter, QWidget* stack)
-            : QWidget(host), tabs(bar), panes(splitter)
+        NavigationRow(QWidget* host, QTabBar* bar, QWidget* stack)
+            : QWidget(host), tabs(bar)
         {
             stack->installEventFilter(this);
             auto* option = MLOptions::instance()->optionObject<bool>(TOP_RIGHT_TOOLBAR, false);
@@ -349,14 +351,11 @@ void NavigationUiController::setupThreadPane()
         {
             const bool compact = MLOptions::instance()->value<bool>(TOP_RIGHT_TOOLBAR, false);
             const int top = compact ? stack->y() : 0;
-            if (panes->property(ThinSplitter::DividerTopProperty).toInt() == top) return;
             if (top > 0) setFixedHeight(top);
             else {
                 setMinimumHeight(0);
                 setMaximumHeight(QWIDGETSIZE_MAX);
             }
-            panes->setProperty(ThinSplitter::DividerTopProperty, top);
-            if (auto* handle = panes->handle(1)) handle->update();
         }
 
     protected:
@@ -364,23 +363,10 @@ void NavigationUiController::setupThreadPane()
         {
             // Continue the native tab base through the toolbar. Leave the
             // selected tab and its join with the header to QTabBar itself.
-            QStyleOptionTabBarBase base;
-            base.initFrom(tabs);
-            base.shape = tabs->shape();
-            base.documentMode = tabs->documentMode();
-            base.tabBarRect = rect();
-            // Match QTabBar: styles query the overlap with a tab option.
-            // Zero overlap (Windows 11) paints the full base, not an empty strip.
-            QStyleOptionTab tab;
-            tab.shape = base.shape;
-            const int overlap = tabs->style()->pixelMetric(QStyle::PM_TabBarBaseOverlap, &tab, tabs);
-            base.rect = rect();
-            if (overlap > 0)
-                base.rect.setTop(height() - overlap);
             QPainter painter(this);
             if (!tabs->isHidden())
                 painter.setClipRegion(QRegion(rect()).subtracted(tabs->geometry()));
-            tabs->style()->drawPrimitive(QStyle::PE_FrameTabBarBase, &base, &painter, tabs);
+            DocumentTabBar::drawBaseStrip(painter, tabs, rect());
         }
 
         bool eventFilter(QObject* stack, QEvent* event) override
@@ -394,9 +380,8 @@ void NavigationUiController::setupThreadPane()
 
     private:
         QTabBar* tabs;
-        QSplitter* panes;
     };
-    auto* row = new NavigationRow(contentHost, navigationTabs, sidebarSplitter, window.channelsPage->parentWidget());
+    auto* row = new NavigationRow(contentHost, navigationTabs, window.channelsPage->parentWidget());
     auto* rowLayout = new QHBoxLayout(row);
     rowLayout->setContentsMargins(0, 0, 0, 0);
     rowLayout->setSpacing(0);
@@ -440,6 +425,13 @@ void NavigationUiController::setupThreadPane()
     threadStack->setMinimumWidth(280);
     threadStack->hide();
     contentSplitter->addWidget(threadStack);
+    auto* divider = contentSplitter->handle(1);
+    followApplicationAppearance(divider, [divider] {
+        QPalette colors;
+        const auto line = selectionColors().chatDivider;
+        if (line.isValid()) colors.setColor(QPalette::Mid, line);
+        divider->setPalette(colors);
+    });
     contentSplitter->setStretchFactor(0, 2);
     contentSplitter->setStretchFactor(1, 1);
 
@@ -2452,12 +2444,17 @@ void NavigationUiController::syncSplitterEdgeGutters()
     const bool threadDocked = threadStack && !threadStack->isHidden()
         && threadArea && !threadArea->property("threadDetached").toBool();
 
+    if (window.windowCorners)
+        window.windowCorners->setPanes(navigationTabs, centralArea, threadDocked ? threadArea : nullptr);
+
+    // Rounded windows already reserve their outer offset around the entire
+    // splitter. A second gutter would inset only the timeline and composer.
+    const bool rounded = MLOptions::instance()->value<bool>(APPEARANCE_ROUNDED_CORNERS, false);
     if (centralArea) {
-        // Keep central content geometry independent of dock visibility.
-        centralArea->setSplitterEdgeGutters(true, false);
+        centralArea->setSplitterEdgeGutters(true, threadDocked || rounded);
     }
     if (threadArea && threadDocked) {
-        threadArea->setSplitterEdgeGutters(true, false);
+        threadArea->setSplitterEdgeGutters(true, rounded);
     }
 }
 

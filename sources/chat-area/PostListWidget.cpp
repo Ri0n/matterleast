@@ -9,6 +9,7 @@
  * (at your option) any later version.
  */
 
+#include "ui/FocusColor.h"
 #include "ui/ContextMenus.h"
 #include "options/MLOptions.h"
 #include "PostListWidget.h"
@@ -54,6 +55,8 @@ PostListWidget::PostListWidget(QWidget* parent)
     setMidLineWidth(0);
     setViewportMargins(0, 0, 0, 0);
     viewport()->setBackgroundRole(QPalette::Base);
+    setButtonZone(viewport(), ButtonZone::Chat);
+    followApplicationAppearance(this, [this] { viewport()->update(); });
 
     setMaterializationLimit(200);
     setRequestBlockSize(10);
@@ -217,8 +220,14 @@ void PostListWidget::noteMouseActivity(QWidget* receiver, const QPoint& local, b
 QRect PostListWidget::hoverHighlightRect(const QWidget* row) const
 {
     QRect area = LongListWidget::hoverHighlightRect(row);
-    if (const auto* post = qobject_cast<const PostWidget*>(row))
+    const auto* post = qobject_cast<const PostWidget*>(row);
+    if (selectionColors().message.isValid()) {
+        const auto* target = post ? post : row->findChild<PostWidget*>(QString(), Qt::FindDirectChildrenOnly);
+        if (target && target->hasMessageHighlight()) return {};
+    }
+    if (post) {
         area.setTop(area.top() + post->presentationHeaderHeight());
+    }
     return area;
 }
 
@@ -231,6 +240,8 @@ QColor PostListWidget::hoverHighlightOverlayColor() const
 
 QColor PostListWidget::postHoverOverlay(const QPalette& palette)
 {
+    const auto hover = selectionColors().messageHover;
+    if (hover.isValid()) return hover;
     QColor highlight = palette.color(QPalette::Highlight);
     // Keep the theme's selection hue, but use a slightly stronger overlay
     // than ordinary LongList rows without changing message text colors.
@@ -296,6 +307,7 @@ void PostListWidget::refreshChatWallpaper()
     const bool manual = AppearanceScheme::isManualScheme(scheme);
     const auto colors = AppearancePalette::forScheme(scheme);
     chatBackground_ = desktopChatBackground(scheme, colors);
+    viewport()->setPalette(colors.chatWidgetPalette());
     {
         const auto mode = bubbleTheme_
             ? MLOptions::instance()->value<QString>(CHAT_BUBBLE_WALLPAPER_MODE,
@@ -306,7 +318,8 @@ void PostListWidget::refreshChatWallpaper()
             customWallpaper_ = !chatWallpaper_.isNull();
         }
         if (mode != QLatin1String("solid") && !customWallpaper_) {
-            const QColor tint = manual ? colors.text : palette().color(QPalette::Text);
+            const QColor tint = manual ? (colors.advancedSelection ? colors.selection.messageText : colors.text)
+                                       : palette().color(QPalette::Text);
             const int opacity = manual ? qRound(colors.chat.patternOpacity * 255) : 46;
             chatWallpaper_ = chatWallpaperTile(tint, opacity);
         }
@@ -671,19 +684,26 @@ void PostListWidget::updatePostHoverActionsPalette(const PostWidget& post)
     if (!toolbar_ || toolbarPost_ != &post) {
         return;
     }
-    const QColor background = viewport()->palette().color(viewport()->backgroundRole());
-    const QColor outline = post.palette().color(QPalette::Mid);
+    styleHoverActions(*toolbar_, viewport()->palette().color(viewport()->backgroundRole()),
+                      post.palette().color(QPalette::Mid));
+}
 
-    QPalette barPalette = toolbar_->palette();
+void PostListWidget::styleHoverActions(QWidget& toolbar, const QColor& base, const QColor& divider)
+{
+    const auto& roles = selectionColors();
+    const bool custom = roles.menuBackground.isValid();
+    const QColor background = custom ? roles.menuBackground : base;
+    const QColor outline = custom ? roles.menuSeparator() : divider;
+    QPalette barPalette;
     barPalette.setColor(QPalette::Window, background);
     barPalette.setColor(QPalette::Button, background);
-    toolbar_->setPalette(barPalette);
+    toolbar.setPalette(barPalette);
 
     const auto rgba = [](const QColor& c) {
         return QStringLiteral("rgba(%1,%2,%3,%4)")
             .arg(c.red()).arg(c.green()).arg(c.blue()).arg(c.alpha());
     };
-    toolbar_->setStyleSheet(QStringLiteral(
+    toolbar.setStyleSheet(QStringLiteral(
         "QFrame#postHoverActions { background-color: %1;"
         " border: 1px solid %2; border-radius: 5px; }")
         .arg(rgba(background), rgba(outline)));

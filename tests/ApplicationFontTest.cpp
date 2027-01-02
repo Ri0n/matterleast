@@ -3,12 +3,17 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QMenu>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QStyleOptionMenuItem>
+#include "ui/FocusColor.h"
 #include <QProxyStyle>
 #include <QPixmap>
 #include <QGroupBox>
 #include <QComboBox>
 #include <QLineEdit>
 #include <QScopeGuard>
+#include <QScopedValueRollback>
 #include <QTemporaryDir>
 #include <QToolButton>
 #include <QTreeWidget>
@@ -282,6 +287,100 @@ private slots:
         QCOMPARE(serverAppearanceMode({}), QStringLiteral("default"));
     }
 
+    void focusColorRoundTrip()
+    {
+        auto palette = AppearancePalette::builtinForScheme(QStringLiteral("light"));
+        QVERIFY(!palette.advancedSelection);
+        palette.initializeSelection();
+        QVERIFY(palette.selection.automaticHover);
+        QCOMPARE(palette.selection.hoverFill(31).alpha(), 31);
+        QCOMPARE(palette.selection.hoverFill(36).alpha(), 36);
+        QCOMPARE(palette.selection.message.alpha(), 34);
+        QCOMPARE(palette.selection.messageHover.alpha(), 40);
+        QCOMPARE(palette.selection.menu, palette.accent);
+        QCOMPARE(palette.selection.buttonText, palette.accentText);
+        QCOMPARE(palette.selection.vimFocus, palette.accent);
+        palette.selection.vimFocus = QColor("#123456");
+        palette.selection.automaticHover = false;
+        palette.selection.hover = QColor("#00eefaff");
+        palette.selection.message = QColor("#40654321");
+        palette.selection.button = QColor("#30abcdef");
+        palette.selection.menu = QColor("#80ddeeff");
+        AppearanceCatalog catalog;
+        for (bool enabled : {true, false}) {
+            palette.advancedSelection = enabled;
+            auto entry = palette.toEntry(QStringLiteral("Theme A"), false);
+            QVERIFY(catalog.setEntry(QStringLiteral("custom-theme-a"), entry));
+            const auto restored = AppearancePalette::fromEntry(
+                AppearanceCatalog::fromJson(catalog.toJson()).entry(QStringLiteral("custom-theme-a")));
+            QCOMPARE(restored.selection.vimFocus, palette.selection.vimFocus);
+            QCOMPARE(restored.selection.hover, palette.selection.hover);
+            QCOMPARE(restored.selection.menu, palette.selection.menu);
+            QCOMPARE(restored.advancedSelection, enabled);
+            QCOMPARE(restored.selection.button, palette.selection.button);
+            QCOMPARE(restored.selection.message, palette.selection.message);
+            auto colors = entry.value("colors").toObject();
+            colors.insert("selectedMenuText", "#80000000");
+            entry.insert("colors", colors);
+            QVERIFY(!AppearanceCatalog::validEntry(entry));
+            for (const auto* key : {"selectedMenuText", "activeButton", "activeButtonText",
+                                    "selectedChatMessage", "hoveredChatMessage", "automaticHover"})
+                colors.remove(key);
+            entry.insert("colors", colors);
+            const auto legacy = AppearancePalette::fromEntry(entry);
+            QCOMPARE(legacy.selection.button, palette.selection.menu);
+            QCOMPARE(legacy.selection.messageHover, palette.selection.hover);
+            colors.insert("hover", "invalid");
+            entry.insert("colors", colors);
+            QVERIFY(!AppearanceCatalog::validEntry(entry));
+        }
+    }
+
+    void advancedThemeModes()
+    {
+        auto old = AppearancePalette::builtinForScheme("light").toEntry("Scheme A", false);
+        auto malformed = old;
+        auto chat = old.value("chat").toObject();
+        chat.insert("threadAccents", "invalid");
+        malformed.insert("chat", chat);
+        QVERIFY(!AppearanceCatalog::validEntry(malformed));
+        auto roles = old.value("colors").toObject();
+        roles.remove("advanced");
+        roles.insert("unreadChannel", "#123456");
+        old.insert("colors", roles);
+        const auto legacy = AppearancePalette::fromEntry(old).desktopColors();
+        QCOMPARE(legacy.unreadChannel, QColor("#123456"));
+        QVERIFY(!legacy.selection.menu.isValid());
+        QVERIFY(!legacy.toEntry("Scheme A", false).value("colors").toObject().contains("advanced"));
+
+        auto colors = AppearancePalette::builtinForScheme(QStringLiteral("amber-dusk"));
+        QVERIFY(colors.advancedSelection);
+        colors.selection.sidebarHover = QColor("#40566778");
+        colors.selection.composerTextSelection = QColor("#3056789a");
+        colors.selection.chatTextSelection = QColor("#40456789");
+        colors.sidebarHeader = QColor("#112233");
+        colors.advancedSelection = false;
+        colors.window = QColor("#556677");
+        const auto entry = colors.toEntry(QStringLiteral("Theme A"), true);
+        AppearanceCatalog catalog;
+        QVERIFY(catalog.setEntry(QStringLiteral("custom-a"), entry));
+        auto draft = AppearancePalette::fromEntry(catalog.entry(QStringLiteral("custom-a")));
+        QCOMPARE(draft.desktopColors().sidebarHeader, colors.window);
+        QCOMPARE(draft.desktopColors().headerText, colors.text);
+        QCOMPARE(draft.desktopColors().unreadChannel, colors.text);
+        draft.advancedSelection = true;
+        QCOMPARE(draft.desktopColors().sidebarHeader, colors.sidebarHeader);
+        QCOMPARE(draft.selection.sidebarHover, colors.selection.sidebarHover);
+        QCOMPARE(draft.selection.composerTextSelection, colors.selection.composerTextSelection);
+        QCOMPARE(draft.selection.chatTextSelection, colors.selection.chatTextSelection);
+        draft.resetAdvanced();
+        QCOMPARE(draft.sidebarHeader, colors.window);
+        QCOMPARE(draft.selection.sidebarHover.alpha(), 31);
+        QCOMPARE(draft.selection.buttonHover.alpha(), 36);
+        QCOMPARE(draft.selection.messageText, colors.text);
+        QCOMPARE(draft.selection.menuBackground, colors.window);
+    }
+
     void appearancePaletteRoundTrip()
     {
         for (const auto& id : AppearanceCatalog::builtinIds()) {
@@ -289,16 +388,69 @@ private slots:
             const auto entry = palette.toEntry(AppearanceCatalog::builtinName(id), AppearanceCatalog::builtinDark(id));
             QVERIFY(AppearanceCatalog::validEntry(entry));
             const bool amber = id == QLatin1String("amber-dusk");
-            QCOMPARE(palette.unreadChannel, amber ? QColor("#92bf8e") : palette.text);
-            QCOMPARE(palette.sidebarBackground, amber ? palette.window : palette.chat.background);
-            QCOMPARE(palette.header, palette.window);
-            QCOMPARE(palette.sidebarHeader, palette.window);
-            QCOMPARE(palette.sidebarText, palette.text);
-            QCOMPARE(palette.sidebarHeaderText, palette.headerText);
-            QCOMPARE(AppearancePalette::mobileForScheme(id).header == palette.window, amber);
+            const bool mixed = id == QLatin1String("mattermostish");
+            if (mixed) {
+                QVERIFY(!AppearanceCatalog::builtinDark(id));
+                QVERIFY(palette.advancedSelection);
+                QCOMPARE(palette.sidebarBackground, QColor("#1e325c"));
+                QCOMPARE(palette.sidebarHeader, palette.surface);
+                QCOMPARE(palette.sidebarHeaderText, QColor(Qt::white));
+                QCOMPARE(palette.sidebarText, QColor(Qt::white));
+                QCOMPARE(palette.unreadChannel, palette.sidebarText);
+                QCOMPARE(palette.selection.sidebarSelected, QColor("#28427b"));
+                QCOMPARE(palette.selection.sidebarHoverText, palette.sidebarText);
+                QCOMPARE(palette.accent, QColor("#5d89ea"));
+                const auto ui = palette.widgetPalette();
+                QVERIFY(AppearancePalette::contrastRatio(palette.placeholder, palette.surface) >= 7.0);
+                QVERIFY(AppearancePalette::contrastRatio(palette.muted, palette.window) >= 4.5);
+                QVERIFY(AppearancePalette::contrastRatio(palette.text, ui.color(QPalette::AlternateBase)) >= 4.5);
+                QCOMPARE(palette.selection.composerPlaceholder, QColor("#686c77"));
+                QCOMPARE(palette.selection.chatMuted, QColor("#686c77"));
+                QCOMPARE(palette.selection.menuMuted, QColor("#686c77"));
+                QCOMPARE(palette.selection.sidebarMuted, QColor("#b4c2dc"));
+                for (const auto& background : {palette.chat.background, palette.chat.incoming, palette.chat.outgoing})
+                    QVERIFY(AppearancePalette::contrastRatio(palette.selection.chatMuted, background) >= 4.5);
+                auto legacy = entry;
+                auto fields = legacy.value("colors").toObject();
+                for (const auto* key : {"menuMuted", "sidebarMuted", "chatMuted"}) fields.remove(key);
+                for (const auto& key : fields.keys())
+                    if (key.startsWith("destination")) fields.remove(key);
+                legacy.insert("colors", fields);
+                const auto restored = AppearancePalette::fromEntry(legacy);
+                QCOMPARE(palette.selection.destinationBackground, palette.surface);
+                QCOMPARE(restored.selection.destinationBackground, palette.window);
+                QVERIFY(!(restored.selection.destinationButtons != palette.selection.sidebarButtons));
+                QCOMPARE(restored.selection.chatMuted, palette.selection.chatMuted);
+                QCOMPARE(restored.selection.menuMuted, palette.selection.menuMuted);
+                QCOMPARE(restored.selection.sidebarMuted, palette.selection.sidebarMuted);
+                QCOMPARE(palette.selection.sidebarButtons.active, QColor("#314a78"));
+                QCOMPARE(palette.selection.menu, QColor("#335d89ea"));
+                QCOMPARE(palette.selection.menuText, QColor("#3f4350"));
+                QCOMPARE(palette.selection.chatButtons.activeText, palette.selection.messageText);
+                QCOMPARE(palette.header, QColor(Qt::white));
+                QCOMPARE(palette.chat.patternOpacity, qreal(0.16));
+                QCOMPARE(palette.chat.background, QColor(Qt::white));
+            } else {
+                QCOMPARE(palette.unreadChannel, amber ? QColor("#92bf8e") : palette.text);
+                QCOMPARE(palette.sidebarBackground, amber ? palette.header : palette.chat.background);
+                QCOMPARE(palette.sidebarHeader, palette.header);
+                QCOMPARE(palette.sidebarText, palette.text);
+                QCOMPARE(palette.sidebarHeaderText, palette.headerText);
+            }
+            if (!mixed && !amber) QCOMPARE(palette.header, palette.window);
+            QCOMPARE(AppearancePalette::mobileForScheme(id).header == palette.header, amber || mixed);
             if (amber) {
+                QCOMPARE(palette.window, QColor("#181b21"));
+                QCOMPARE(palette.header, QColor("#1c1f26"));
+                QCOMPARE(palette.selection.destinationBackground, palette.header);
+                QCOMPARE(palette.chat.background, QColor("#242730"));
+                QCOMPARE(palette.selection.composerBackground, palette.chat.background);
                 QVERIFY(AppearanceCatalog::builtinDark(id));
                 QCOMPARE(palette.accent, QColor("#d9b445"));
+                QCOMPARE(palette.chat.patternOpacity, qreal(0.0));
+                QVERIFY(palette.advancedSelection);
+                QCOMPARE(palette.selection.hover, QColor("#1a9cadd6"));
+                QCOMPARE(palette.selection.menu, QColor("#313542"));
                 QVERIFY(!palette.threads.randomHues);
                 QCOMPARE(palette.threads.accents.size(), 10);
                 QCOMPARE(palette.threads.opacity, qreal(0.07));
@@ -314,9 +466,9 @@ private slots:
             legacy.insert("colors", colors);
             QVERIFY(AppearanceCatalog::validEntry(legacy));
             const auto legacyPalette = AppearancePalette::fromEntry(legacy);
-            QCOMPARE(legacyPalette.unreadChannel, palette.text);
+            QCOMPARE(legacyPalette.unreadChannel, legacyPalette.sidebarText);
             QCOMPARE(legacyPalette.sidebarBackground, palette.chat.background);
-            QCOMPARE(legacyPalette.sidebarText, palette.text);
+            QCOMPARE(legacyPalette.sidebarText, AppearancePalette::receiptColor(palette.text, palette.chat.background));
             QCOMPARE(legacyPalette.header, QColor("#123456"));
             QCOMPARE(legacyPalette.sidebarHeader, QColor("#123456"));
             colors.insert("sidebarBackground", palette.text.name());
@@ -608,6 +760,34 @@ private slots:
         auto* mode = page->findChild<QWidget*>(QStringLiteral("appearanceMode"));
         auto* light = page->findChild<QComboBox*>(QStringLiteral("systemLightScheme"));
         auto* dark = page->findChild<QComboBox*>(QStringLiteral("systemDarkScheme"));
+        auto* rounded = page->findChild<QCheckBox*>(QStringLiteral("roundedCorners"));
+        QVERIFY(rounded);
+        const bool initialCorners = options->value<bool>(APPEARANCE_ROUNDED_CORNERS, false);
+        auto* radius = page->findChild<QSpinBox*>(QStringLiteral("cornerRadius"));
+        QVERIFY(radius);
+        QCOMPARE(radius->isEnabled(), initialCorners);
+        const int initialRadius = options->value<int>(APPEARANCE_CORNER_RADIUS, 5);
+        QCOMPARE(radius->value(), initialRadius);
+        auto* offset = page->findChild<QSpinBox*>(QStringLiteral("windowOffset"));
+        QVERIFY(offset);
+        QCOMPARE(offset->isEnabled(), initialCorners);
+        const int initialOffset = options->value<int>(APPEARANCE_WINDOW_OFFSET, WINDOW_OFFSET_DEFAULT);
+        QCOMPARE(offset->value(), initialOffset);
+        rounded->click();
+        QCOMPARE(options->value<bool>(APPEARANCE_ROUNDED_CORNERS, false), !initialCorners);
+        rounded->setChecked(true);
+        QVERIFY(radius->isEnabled());
+        QVERIFY(offset->isEnabled());
+        offset->setValue(initialOffset == 0 ? 8 : 0);
+        QCOMPARE(options->value<int>(APPEARANCE_WINDOW_OFFSET, WINDOW_OFFSET_DEFAULT), offset->value());
+        radius->setValue(initialRadius == 9 ? 8 : 9);
+        QCOMPARE(options->value<int>(APPEARANCE_CORNER_RADIUS, 5), radius->value());
+        QVERIFY(form->discard());
+        QCOMPARE(radius->value(), initialRadius);
+        QCOMPARE(options->value<int>(APPEARANCE_CORNER_RADIUS, 5), initialRadius);
+        QCOMPARE(offset->value(), initialOffset);
+        QCOMPARE(options->value<int>(APPEARANCE_WINDOW_OFFSET, WINDOW_OFFSET_DEFAULT), initialOffset);
+        QCOMPARE(options->value<bool>(APPEARANCE_ROUNDED_CORNERS, false), initialCorners);
         auto* placement = page->findChild<QCheckBox*>(QStringLiteral("topRightToolbar"));
         QVERIFY(placement);
         const bool originalPosition = options->value<bool>(TOP_RIGHT_TOOLBAR, false);
@@ -627,6 +807,8 @@ private slots:
         QVERIFY(light->isEnabled());
         QVERIFY(light->currentData().toString().isEmpty());
         QVERIFY(!page->findChild<QComboBox*>(QStringLiteral("appearanceColorScheme")));
+        QVERIFY(light->findData(QStringLiteral("mattermostish")) >= 0);
+        QCOMPARE(dark->findData(QStringLiteral("mattermostish")), -1);
         QVERIFY(dark->findData(QStringLiteral("amber-dusk")) >= 0);
         QCOMPARE(light->findData(QStringLiteral("amber-dusk")), -1);
         const QString id = QStringLiteral("custom-preview-test");
@@ -1151,6 +1333,63 @@ private slots:
         const auto originalStyle = QApplication::style()->objectName();
         initializeApplicationAppearance(*qApp);
         verifyMenuIconColumnFollowsFont();
+        {
+            QMenu popup;
+            popup.ensurePolished();
+            const QColor hover("#ddeeff"), selected("#aaccee");
+            const QScopedValueRollback<SelectionColors> restoreSelection(selectionColors());
+            selectionColors().hover = hover;
+            selectionColors().menu = selected;
+            QStyleOptionMenuItem item;
+            item.initFrom(&popup);
+            item.state |= QStyle::State_Selected;
+            item.rect = QRect(0, 0, 200, 32);
+            item.text = QStringLiteral("Action A");
+            const auto sample = [&] {
+                QImage image(item.rect.size(), QImage::Format_ARGB32);
+                image.fill(Qt::transparent);
+                QPainter painter(&image);
+                popup.style()->drawControl(QStyle::CE_MenuItem, &item, &painter, &popup);
+                painter.end();
+                return image.pixelColor(160, 16);
+            };
+            QCOMPARE(sample(), selected);
+            QMouseEvent move(QEvent::MouseMove, QPointF(1, 1), QPointF(1, 1),
+                             Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(&popup, &move);
+            QCOMPARE(sample(), hover);
+            selectionColors().hover = QColor(10, 20, 30, 0);
+            QCOMPARE(sample(), item.palette.color(QPalette::Window));
+            item.state |= QStyle::State_Sunken;
+            QCOMPARE(sample(), selected);
+            item.state &= ~QStyle::State_Sunken;
+            QTest::keyClick(&popup, Qt::Key_Down);
+            QCOMPARE(sample(), selected);
+            item.checked = true;
+            item.checkType = QStyleOptionMenuItem::NonExclusive;
+            const auto render = [&](bool active) {
+                item.state.setFlag(QStyle::State_Selected, active);
+                QImage image(item.rect.size(), QImage::Format_ARGB32);
+                image.fill(Qt::white);
+                QPainter painter(&image);
+                popup.style()->drawControl(QStyle::CE_MenuItem, &item, &painter, &popup);
+                painter.end();
+                return image;
+            };
+            for (int alpha : {0, 128, 255}) {
+                selectionColors().menu.setAlpha(alpha);
+                QVERIFY(render(true) != render(false));
+            }
+            item.menuItemType = QStyleOptionMenuItem::Separator;
+            item.text.clear();
+            item.rect.setHeight(33);
+            selectionColors().menuBackground = QColor("#ffffff");
+            selectionColors().menuNormalText = QColor("#000000");
+            QCOMPARE(sample(), QColor("#cccccc"));
+            selectionColors().menuBackground = QColor("#000000");
+            selectionColors().menuNormalText = QColor("#ffffff");
+            QCOMPARE(sample(), QColor("#333333"));
+        }
         verifyDocumentTabActivationRepaintsWholeBar();
         QMenu menu;
         menu.ensurePolished();
@@ -1190,6 +1429,7 @@ private slots:
         options->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, QString());
         QTRY_COMPARE(effectiveApplicationColorScheme(), QStringLiteral("dark"));
         auto dark = AppearancePalette::builtinForScheme(QStringLiteral("dark"));
+        dark.advancedSelection = true;
         dark.unreadChannel = QColor("#123456");
         AppearanceCatalog catalog;
         QVERIFY(catalog.setEntry(QStringLiteral("dark"), dark.toEntry(QStringLiteral("Theme A"), true)));

@@ -1,9 +1,22 @@
+#include "ui/ButtonFeedback.h"
+#include "SettingsWindow.h"
 #include "ui/ApplicationAppearance.h"
 #include "ui/ColorSchemeEditor.h"
 #include "options/ApplicationSettings.h"
 #include <QDialog>
 #include <QCheckBox>
+#include <QComboBox>
+#include <QLineEdit>
+#include <QGroupBox>
+#include <QScrollArea>
+#include <QTextBrowser>
 #include <QSpinBox>
+#include <QColorDialog>
+#include <QInputDialog>
+#include <QTreeWidget>
+#include <QTabWidget>
+#include <QTabBar>
+#include <QScrollBar>
 #include <QToolButton>
 #include <algorithm>
 
@@ -45,6 +58,7 @@
 #include "AccountTestSession.h"
 #include "chat-area/PostListWidget.h"
 #include "chat-area/ChatArea.h"
+#include "chat-area/ChatLogWidget.h"
 #include "graphics/AppearancePalette.h"
 #include "chat-area/post/ThreadSummaryWidget.h"
 #include "backend/FollowingModel.h"
@@ -166,6 +180,36 @@ private slots:
         }
     }
 
+    void settingsButtonContrast()
+    {
+        const auto saved = selectionColors();
+        const auto restore = qScopeGuard([saved] { selectionColors() = saved; });
+        SettingsWindow settings;
+        auto* edit = settings.findChild<QPushButton*>("editColorSchemes");
+        QVERIFY(edit);
+        for (const auto* id : {"mattermostish", "amber-dusk", "light"}) {
+            auto theme = AppearancePalette::builtinForScheme(QString::fromLatin1(id));
+            theme.initializeSelection();
+            QCOMPARE(theme.selection.buttonNormalText, theme.text);
+            QCOMPARE(theme.selection.buttonHoverText, theme.text);
+            // Imported schemes can retain a general foreground for light surfaces.
+            selectionColors() = theme.selection;
+            selectionColors().buttonNormalText = selectionColors().buttonHoverText = theme.window;
+            settings.setPalette(theme.widgetPalette());
+            edit->setAttribute(Qt::WA_UnderMouse, false);
+            QCOMPARE(buttonInk(*edit, buttonColors(*edit), Qt::transparent), theme.text);
+            edit->setAttribute(Qt::WA_UnderMouse);
+            QCOMPARE(buttonInk(*edit, buttonColors(*edit), Qt::transparent), theme.text);
+            QCOMPARE(buttonColors(*edit).hover, theme.selection.buttonHover);
+            edit->setDown(true);
+            QCOMPARE(buttonInk(*edit, buttonColors(*edit), Qt::transparent), theme.selection.buttonText);
+            edit->setDown(false);
+            edit->setEnabled(false);
+            QCOMPARE(buttonInk(*edit, buttonColors(*edit), theme.muted), theme.muted);
+            edit->setEnabled(true);
+        }
+    }
+
     void threadAccentEditor()
     {
         ApplicationSettingsFeatures features;
@@ -184,38 +228,288 @@ private slots:
             auto* chat = dialog->findChild<QPushButton*>("schemeColor_background");
             auto* preview = dialog->findChild<QListWidget*>();
             QVERIFY(unread && sidebar && text && header && headerText && chat && preview);
-            QCOMPARE(sidebar->y(), text->y());
+            auto* mode = dialog->findChild<QComboBox*>("schemeMode");
+            auto* reset = dialog->findChild<QPushButton*>("schemeResetAdvanced");
+            QVERIFY(mode && reset);
+            auto* scroll = dialog->findChild<QScrollArea*>("schemeColorScroll");
+            QVERIFY(scroll);
+            const auto groups = scroll->widget()->findChildren<QGroupBox*>(QString(), Qt::FindDirectChildrenOnly);
+            QCOMPARE(groups.size(), 5);
+            auto* vimFocus = dialog->findChild<QPushButton*>("schemeColor_vimFocus");
+            QVERIFY(vimFocus && !vimFocus->isVisible());
+            QCOMPARE(vimFocus->parentWidget(), groups.first());
+            for (const auto* zone : {"sidebar", "destination", "header", "chat", "composer"}) {
+                auto* active = dialog->findChild<QPushButton*>(QStringLiteral("schemeColor_")
+                    + QString::fromLatin1(zone) + QStringLiteral("ButtonActive"));
+                QVERIFY(active && !active->isVisible());
+            }
+            for (auto* box : groups) QVERIFY(box->isFlat());
+            QCOMPARE(mode->currentIndex(), 0);
+            QVERIFY(sidebar->isVisible() && chat->isVisible());
+            QVERIFY(!text->isVisible() && !header->isVisible() && !unread->isVisible());
+            mode->setCurrentIndex(1);
+            QVERIFY(text->isVisible() && header->isVisible() && unread->isVisible());
+            QVERIFY(vimFocus->isVisible());
+            for (auto* box : groups) {
+                QVERIFY(box->isVisible() && !box->isFlat());
+                QVERIFY(!box->title().isEmpty());
+            }
+            auto* bar = dialog->findChild<QPushButton*>("schemeColor_destinationBackground");
+            auto* icon = dialog->findChild<QPushButton*>("schemeColor_destinationButtonText");
+            QVERIFY(bar && icon && bar->isVisible() && icon->isVisible());
+            QCOMPARE(bar->y(), icon->y());
+            QCOMPARE(bar->x(), sidebar->x());
+            QCOMPARE(icon->x(), text->x());
             QCOMPARE(header->y(), headerText->y());
-            QVERIFY(!sidebar->geometry().intersects(text->geometry()));
             QVERIFY(!header->geometry().intersects(headerText->geometry()));
-            QVERIFY(sidebar->geometry().bottom() < header->y());
-            QVERIFY(header->geometry().bottom() < unread->y());
-            QVERIFY(unread->geometry().bottom() < chat->y());
             QCOMPARE(preview->item(0)->background().color(), QColor(header->toolTip()));
-            QCOMPARE(preview->item(0)->foreground().color(), QColor(headerText->toolTip()));
-            QCOMPARE(preview->item(1)->foreground().color(), QColor(unread->toolTip()));
-            QCOMPARE(sidebar->toolTip(), chat->toolTip());
-            QCOMPARE(preview->palette().color(QPalette::Base), QColor(sidebar->toolTip()));
-            QCOMPARE(preview->palette().color(QPalette::Text), QColor(text->toolTip()));
+            auto* hover = dialog->findChild<QPushButton*>("schemeColor_sidebarHover");
+            auto* hoverText = dialog->findChild<QPushButton*>("schemeColor_sidebarHoverText");
+            auto* selected = dialog->findChild<QPushButton*>("schemeColor_sidebarSelected");
+            auto* menu = dialog->findChild<QPushButton*>("schemeColor_hover");
+            auto* composerAlpha = dialog->findChild<QPushButton*>("schemeColor_composerTextSelection");
+            auto* input = dialog->findChild<QLineEdit*>("schemeComposerPreview");
+            QVERIFY(hover && selected && menu && hoverText && composerAlpha && input);
+            QVERIFY(!dialog->findChild<QSpinBox*>("schemeOpacity_sidebarHover"));
+            QCoreApplication::processEvents();
+            QCOMPARE(hover->y(), hoverText->y());
+            QCOMPARE(hover->x(), sidebar->x());
+            QCOMPARE(hoverText->x(), text->x());
+            QVERIFY(hover->x() < hoverText->x());
+            const auto changeAlpha = [](QPushButton* button, int alpha, bool accept = true) {
+                QTimer::singleShot(0, button, [button, alpha, accept] {
+                    auto* picker = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                    QVERIFY(picker);
+                    const auto cancel = qScopeGuard([picker] { if (picker->isVisible()) picker->reject(); });
+                    auto* spin = picker->findChild<QSpinBox*>("paletteAlpha");
+                    QVERIFY(spin && spin->isVisible());
+                    QCOMPARE(spin->value(), qRound(QColor(button->toolTip()).alphaF() * 100));
+                    spin->setValue(qRound(alpha * 100.0 / 255));
+                    if (accept) picker->accept();
+                    else picker->reject();
+                });
+                button->click();
+            };
+            QCOMPARE(QColor(menu->toolTip()).alpha(), 31);
+            changeAlpha(menu, 100, false);
+            QCOMPARE(QColor(menu->toolTip()).alpha(), 31);
+            changeAlpha(composerAlpha, 102);
+            QCOMPARE(input->palette().color(QPalette::Highlight).alpha(), 102);
+            changeAlpha(hover, 51);
+            changeAlpha(selected, 128);
+            QCOMPARE(preview->item(1)->background().color().alpha(), 51);
+            QCOMPARE(preview->palette().color(QPalette::Highlight).alpha(), 128);
+            mode->setCurrentIndex(0);
+            QVERIFY(!reset->isVisible() && !hover->isVisible());
+            mode->setCurrentIndex(1);
+            QCOMPARE(QColor(hover->toolTip()).alpha(), 51);
+            QCOMPARE(QColor(selected->toolTip()).alpha(), 128);
+            reset->click();
+            QCOMPARE(QColor(hover->toolTip()).alpha(), 31);
+            QCOMPARE(QColor(selected->toolTip()).alpha(), 255);
+            mode->setCurrentIndex(0);
             auto* toggle = dialog->findChild<QToolButton*>("schemeThreadAccents");
             auto* opacity = dialog->findChild<QSpinBox*>("schemeThreadOpacity");
             auto* last = dialog->findChild<QPushButton*>("schemeThreadColor11");
             auto* randomColors = dialog->findChild<QCheckBox*>("schemeRandomThreadColors");
             QVERIFY(toggle && opacity && last && randomColors);
+            const auto saved = selectionColors();
+            const auto restore = qScopeGuard([saved] { selectionColors() = saved; });
+            const auto mixed = AppearancePalette::builtinForScheme(QStringLiteral("mattermostish"));
+            selectionColors() = mixed.selection;
+            selectionColors().buttonNormalText = selectionColors().buttonHoverText = mixed.selection.messageText;
+            dialog->setPalette(mixed.widgetPalette());
+            QCOMPARE(buttonInk(*toggle, buttonColors(*toggle), Qt::transparent), mixed.text);
             QVERIFY(!opacity->isVisible() && !last->isVisible());
             toggle->click();
+            QCOMPARE(buttonInk(*toggle, buttonColors(*toggle), Qt::transparent), mixed.selection.buttonText);
             QVERIFY(randomColors->isChecked() && !last->isVisible());
             randomColors->click();
             QVERIFY(opacity->isVisible() && last->isVisible());
+            auto* add = dialog->findChild<QPushButton*>("schemeAddThreadColor");
+            auto* bubble = dialog->findChild<QWidget*>("schemeThreadPreview");
+            QVERIFY(add && bubble);
+            add->click();
+            auto* added = dialog->findChild<QPushButton*>("schemeThreadColor12");
+            QVERIFY(added);
+            QCOMPARE(dialog->findChild<QPushButton*>("schemeThreadColor11"), last);
+            QTimer::singleShot(0, dialog, [] {
+                auto* picker = qobject_cast<QColorDialog*>(QApplication::activeModalWidget());
+                QVERIFY(picker);
+                picker->setCurrentColor(QColor("#123456"));
+                picker->accept();
+            });
+            added->click();
+            QCOMPARE(bubble->grab().toImage().pixelColor(1, 4), QColor("#123456"));
+            for (int index = 13; index < 64; ++index) add->click();
+            QVERIFY(!add->isEnabled());
+            QVERIFY(dialog->findChild<QPushButton*>("schemeThreadColor63"));
+            QCOMPARE(dialog->findChild<QPushButton*>("schemeThreadColor12"), added);
             randomColors->click();
             QVERIFY(opacity->isVisible() && !last->isVisible());
             QCOMPARE(opacity->value(), 7);
             opacity->setValue(0);
+            QCOMPARE(dialog->findChild<QPushButton*>("schemeThreadColor11"), last);
             toggle->click();
             QVERIFY(!opacity->isVisible());
         });
         editColorSchemes(*form, nullptr);
         QCOMPARE(form->values(), original);
+    }
+
+    void namedThemeColors()
+    {
+        SettingsForm::Form form({QVariantMap{{"key", APPEARANCE_CUSTOM_SCHEMES}, {"type", "string"}, {"default", QString()}}},
+            [](const QVariantMap&) { return QVariant(QString()); }, [](const QVariantMap&) { return true; });
+        QTimer::singleShot(0, this, [] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([dialog] { if (dialog->isVisible()) dialog->reject(); });
+            auto* schemes = dialog->findChild<QComboBox*>("colorSchemeEditorSchemes");
+            auto* toggle = dialog->findChild<QToolButton*>("schemePalette");
+            auto* rows = dialog->findChild<QTreeWidget*>("schemePaletteRows");
+            auto* hover = dialog->findChild<QPushButton*>("schemeColor_sidebarHover");
+            QVERIFY(schemes && toggle && rows && hover);
+            for (const auto* id : {"amber-dusk", "mattermostish"}) {
+                schemes->setCurrentIndex(schemes->findData(QString::fromLatin1(id)));
+                QVERIFY(toggle->isVisible() && !rows->isVisible());
+                toggle->click();
+                QCoreApplication::processEvents();
+                QVERIFY(rows->isVisible() && rows->topLevelItemCount() > 1);
+                QCOMPARE(rows->verticalScrollBar()->maximum(), 0);
+                QVERIFY(rows->viewport()->rect().contains(rows->visualItemRect(
+                    rows->topLevelItem(rows->topLevelItemCount() - 1))));
+                for (const auto* name : {"Surface 0", "Surface 1", "Text", "Accent"})
+                    QCOMPARE(rows->findItems(QString::fromLatin1(name), Qt::MatchExactly, 1).size(), 1);
+                const auto linkPixels = [](QPushButton* button) {
+                    const auto image = button->icon().pixmap(button->iconSize()).toImage();
+                    return image.copy(image.width() * 2 / 3, 0, image.width() / 3, image.height());
+                };
+                auto* avatar = dialog->findChild<QPushButton*>("schemeColor_avatar");
+                QVERIFY(avatar);
+                QCOMPARE(hover->size(), avatar->size());
+                const auto manual = linkPixels(avatar);
+                QImage blank = manual;
+                blank.fill(Qt::transparent);
+                QCOMPARE(manual, blank);
+                QVERIFY(linkPixels(hover) != blank);
+                const auto savedPalette = hover->palette();
+                auto colors = savedPalette;
+                colors.setColor(QPalette::ButtonText, QColor("#121212"));
+                hover->setPalette(colors);
+                const auto darkIcon = linkPixels(hover);
+                colors.setColor(QPalette::ButtonText, QColor("#efefef"));
+                hover->setPalette(colors);
+                QVERIFY(linkPixels(hover) != darkIcon);
+                hover->setPalette(savedPalette);
+                QTimer::singleShot(0, dialog, [] {
+                    auto* picker = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                    QVERIFY(picker);
+                    const auto cancel = qScopeGuard([picker] { if (picker->isVisible()) picker->reject(); });
+                    auto* tabs = picker->findChild<QTabWidget*>();
+                    auto* choices = picker->findChild<QTreeWidget*>("paletteChoices");
+                    auto* alpha = picker->findChild<QSpinBox*>("paletteAlpha");
+                    QVERIFY(tabs && choices && alpha);
+                    QCOMPARE(tabs->currentIndex(), 1);
+                    QCOMPARE(tabs->widget(0), picker->findChild<QColorDialog*>());
+                    QVERIFY(tabs->tabBar()->width() >= tabs->tabBar()->sizeHint().width());
+                    QVERIFY(tabs->tabBar()->rect().contains(tabs->tabBar()->tabRect(1)));
+                    QVERIFY(!tabs->widget(0)->isEnabled() && alpha->isEnabled());
+                    QTreeWidgetItem* linked = nullptr;
+                    for (int i = 0; i < choices->topLevelItemCount(); ++i)
+                        if (!choices->topLevelItem(i)->icon(0).isNull()) linked = choices->topLevelItem(i);
+                    QVERIFY(linked);
+                    choices->itemClicked(linked, 1);
+                    QVERIFY(tabs->widget(0)->isEnabled());
+                    choices->itemClicked(linked, 1);
+                    QVERIFY(!tabs->widget(0)->isEnabled());
+                    alpha->setValue(29);
+                    picker->accept();
+                });
+                hover->click();
+                QCOMPARE(QColor(hover->toolTip().section(QLatin1Char('\n'), -1)).alpha(), 74);
+                auto* accent = dialog->findChild<QPushButton*>("schemeColor_accent");
+                QVERIFY(accent);
+                auto* row = rows->findItems("Accent", Qt::MatchExactly, 1).first();
+                QTimer::singleShot(0, dialog, [] {
+                    auto* picker = qobject_cast<QColorDialog*>(QApplication::activeModalWidget());
+                    QVERIFY(picker);
+                    picker->setCurrentColor(QColor("#123456"));
+                    picker->accept();
+                });
+                rows->itemClicked(row, 0);
+                QCOMPARE(accent->toolTip(), QStringLiteral("Accent\n#123456"));
+                QCOMPARE(avatar->toolTip(), AppearancePalette::builtinForScheme(id).avatar.name());
+                if (QString::fromLatin1(id) == "mattermostish") {
+                    QCOMPARE(hover->toolTip(), QStringLiteral("Accent\n#4a123456"));
+                    auto* selection = dialog->findChild<QPushButton*>("schemeColor_chatTextSelection");
+                    QVERIFY(selection);
+                    QCOMPARE(selection->toolTip(), QStringLiteral("LightAccent\n#e85d89ea"));
+                    for (const auto* name : {"Base", "LightBase", "LightText", "LightSubtext", "LightAccent"})
+                        QCOMPARE(rows->findItems(QString::fromLatin1(name), Qt::MatchExactly, 1).size(), 1);
+                }
+                QTimer::singleShot(0, dialog, [] {
+                    auto* prompt = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+                    QVERIFY(prompt);
+                    prompt->setTextValue("Color A");
+                    prompt->accept();
+                });
+                rows->itemActivated(row, 1);
+                QCOMPARE(accent->toolTip(), QStringLiteral("Color A\n#123456"));
+            }
+            dialog->accept();
+        });
+        editColorSchemes(form, nullptr);
+        const auto catalog = AppearanceCatalog::fromJson(form.values().value(APPEARANCE_CUSTOM_SCHEMES).toString());
+        for (const auto* id : {"amber-dusk", "mattermostish"}) {
+            auto entry = catalog.entry(id);
+            auto links = entry.value("links").toObject();
+            QVERIFY(!links.isEmpty());
+            QVERIFY(!links.contains("avatar"));
+            QVERIFY(links.contains("vimFocus"));
+            QCOMPARE(links.value("vimFocus"), links.value("accent"));
+            for (const auto& item : entry.value("palette").toArray()) {
+                const auto target = item.toObject().value("id");
+                if (QString::fromLatin1(id) == "amber-dusk" && target == links.value("window"))
+                    QCOMPARE(item.toObject().value("name").toString(), QStringLiteral("Base 0"));
+                if (QString::fromLatin1(id) == "amber-dusk" && target == links.value("background"))
+                    QCOMPARE(item.toObject().value("name").toString(), QStringLiteral("Base 2"));
+                int uses = 0;
+                for (const auto& value : links) if (value == target) ++uses;
+                if (target.toString() == "Base" && QString::fromLatin1(id) == "mattermostish") {
+                    QCOMPARE(links.value("window"), target);
+                    QCOMPARE(item.toObject().value("rgb").toString(), AppearancePalette::builtinForScheme(id).window.name());
+                } else {
+                    QVERIFY(uses > 1);
+                }
+            }
+            if (QString::fromLatin1(id) == "amber-dusk") {
+                QCOMPARE(entry.value("chat").toObject().value("threadAccents").toArray().at(8).toString(),
+                         QStringLiteral("#123456"));
+                QVERIFY(links.contains("window"));
+                QCOMPARE(links.value("window"), links.value("accentText"));
+                QVERIFY(links.contains("background"));
+                QCOMPARE(links.value("composerBackground"), links.value("background"));
+                QVERIFY(links.value("window") != links.value("header"));
+                QVERIFY(!links.contains("thread2"));
+                QVERIFY(links.contains("thread0"));
+                QCOMPARE(links.value("thread0"), links.value("link"));
+            } else {
+                for (const auto& key : links.keys()) QVERIFY(!key.startsWith("thread"));
+                QCOMPARE(links.value("sidebarHover"), links.value("accent"));
+                QCOMPARE(links.value("window").toString(), QStringLiteral("Base"));
+                QCOMPARE(links.value("destinationBackground").toString(), QStringLiteral("Surface 0"));
+                QCOMPARE(links.value("destinationButtonText"), links.value("sidebarText"));
+                QCOMPARE(links.value("sidebarText").toString(), QStringLiteral("Text"));
+                QCOMPARE(links.value("background").toString(), QStringLiteral("LightBase"));
+                QCOMPARE(links.value("messageText").toString(), QStringLiteral("LightText"));
+                QCOMPARE(links.value("chatTextSelection").toString(), QStringLiteral("LightAccent"));
+                QCOMPARE(links.value("chatTextSelectionText").toString(), QStringLiteral("LightAccentText"));
+            }
+            links.insert("accent", "unknown");
+            entry.insert("links", links);
+            QVERIFY(!AppearanceCatalog::validEntry(entry));
+        }
     }
 
     void inlineHoverCoversThreadBarAndBackground()
@@ -234,7 +528,54 @@ private slots:
         account.setThreadMode(channel->id, ThreadDisplayMode::Inline);
         const auto restore = qScopeGuard([&] { account.setThreadMode(channel->id, ThreadDisplayMode::Classic); });
         QVERIFY(account.inlineThreads(channel->id));
+        const auto previousBackground = selectionColors().composerBackground;
+        const auto restoreBackground = qScopeGuard([previousBackground] {
+            selectionColors().composerBackground = previousBackground;
+        });
+        const QColor background("#465879");
+        selectionColors().composerBackground = background;
         ChatArea area(&account, *channel, QString(), false);
+        for (const auto* name : {"composerPanel", "composerInputContainer", "outgoingPostCreator",
+                                 "attachButton", "sendButton", "formattingToolbarOverlay"}) {
+            auto* part = area.findChild<QWidget*>(QString::fromLatin1(name));
+            QVERIFY(part);
+            QCOMPARE(part->palette().color(QPalette::Window), background);
+        }
+        auto* panel = area.findChild<QWidget*>("composerPanel");
+        QVERIFY(panel->autoFillBackground());
+        area.resize(640, 480);
+        area.show();
+        panel->show();
+        area.layout()->activate();
+        const int gapY = panel->y() - 1;
+        QVERIFY(gapY > area.chatLog()->geometry().bottom());
+        const auto gap = area.grab(QRect(0, gapY, area.width(), 1)).toImage();
+        QCOMPARE(gap.pixelColor(gap.width() / 2, 0), background);
+        auto* header = area.findChild<QWidget*>("headerPanel");
+        QVERIFY(header);
+        const auto chat = area.chatLog()->chatBackgroundColor();
+        const auto divider = selectionColors().chatDivider.isValid()
+            ? selectionColors().chatDivider : area.palette().color(QPalette::Mid);
+        const auto setSurface = [](QWidget* part, QColor color) {
+            auto palette = part->palette();
+            palette.setColor(QPalette::Window, color);
+            part->setPalette(palette);
+        };
+        for (bool matchHeader : {false, true}) {
+            for (bool matchComposer : {false, true}) {
+                setSurface(header, matchHeader ? chat : background);
+                setSurface(panel, matchComposer ? chat : background);
+                const auto pixels = area.grab().toImage();
+                const auto at = [&](int y) {
+                    return pixels.pixel(QPoint(0, y) * pixels.devicePixelRatio());
+                };
+                QCOMPARE(at(area.chatLog()->y() - 1), (matchHeader ? divider : background).rgba());
+                QCOMPARE(at(area.chatLog()->geometry().bottom() + 1), (matchComposer ? divider : background).rgba());
+                QCOMPARE(at(gapY), (matchComposer ? chat : background).rgba());
+            }
+        }
+        setSurface(panel, background);
+        area.hide();
         QVERIFY(area.inlineThreads());
         PostWidget widget(account, *reply, nullptr, &area);
         widget.resize(480, 100);
@@ -279,10 +620,25 @@ private slots:
             widget.setHovered(true, true);
             const auto hovered = render(widget);
             QCOMPARE(hovered.pixel(edge - 4, 5), normal.pixel(edge - 4, 5));
-            QVERIFY(hovered.pixel(edge - 1, 5) != normal.pixel(edge - 1, 5));
+            QCOMPARE(hovered.pixel(edge - 1, 5), normal.pixel(edge - 1, 5));
             QVERIFY(hovered.pixel(12, 5) != normal.pixel(12, 5));
             widget.setHovered(false, true);
             QCOMPARE(render(widget), normal);
+            const auto saved = selectionColors();
+            const auto reset = qScopeGuard([saved] { selectionColors() = saved; });
+            selectionColors().messageHover = QColor("#123456");
+            selectionColors().message = QColor("#abcdef");
+            widget.setWholeMessageSelected(true);
+            widget.setHovered(true, true);
+            QCOMPARE(render(widget).pixel(edge - 1, 5), normal.pixel(edge - 1, 5));
+            QCOMPARE(render(widget).pixelColor(edge + 1, 5), selectionColors().message);
+            selectionColors().message.setAlpha(128);
+            const auto translucent = render(widget);
+            widget.setHovered(false, true);
+            QCOMPARE(render(widget), translucent);
+            selectionColors().message.setAlpha(0);
+            QCOMPARE(render(widget), normal);
+            widget.setWholeMessageSelected(false);
         }
         auto& appearance = ThreadAppearance::instance();
         auto colors = appearance.colors();
@@ -480,20 +836,41 @@ private slots:
         QCOMPARE(summary->sizeHint(), summarySize);
         showFollow->setValue(true);
         QVERIFY(indicator->isVisible());
-        const auto checkSummary = [=](bool bold) {
+        const auto checkSummary = [=](bool bold, bool checkPixels = false) {
             const int extent = ReactionChipStyle::iconExtent(summary->font());
-            const auto color = qApp->palette().color(bold ? QPalette::Text : QPalette::PlaceholderText);
+            const auto color = summary->palette().color(bold ? QPalette::Text : QPalette::PlaceholderText);
             const auto expected = IconUtils::tintedSymbolicPixmap(QStringLiteral(":/icons/message-balloon"),
                 color, QSize(extent, extent), threadIcon->devicePixelRatioF());
             QCOMPARE(threadIcon->pixmap(Qt::ReturnByValue).toImage(), expected.toImage());
             QCOMPARE(count->font().bold(), bold);
             QVERIFY(!time->font().bold());
-            for (auto* label : {count, time}) {
-                QCOMPARE(label->palette().color(QPalette::WindowText),
-                         qApp->palette().color(QPalette::PlaceholderText));
+            QCOMPARE(time->palette().color(QPalette::WindowText), summary->palette().color(QPalette::PlaceholderText));
+            QCOMPARE(count->palette().color(count->foregroundRole()), color);
+            if (!checkPixels) return;
+            QImage glyph(count->size(), QImage::Format_ARGB32_Premultiplied);
+            glyph.fill(Qt::transparent);
+            count->render(&glyph, QPoint(), QRegion(), QWidget::DrawChildren);
+            QColor strongest(Qt::transparent);
+            for (int y = 0; y < glyph.height(); ++y) {
+                for (int x = 0; x < glyph.width(); ++x) {
+                    const auto pixel = glyph.pixelColor(x, y);
+                    if (pixel.alpha() > strongest.alpha()) strongest = pixel;
+                }
             }
+            QVERIFY(strongest.alpha() > 0);
+            QVERIFY(qAbs(strongest.red() - color.red()) <= 3);
+            QVERIFY(qAbs(strongest.green() - color.green()) <= 3);
+            QVERIFY(qAbs(strongest.blue() - color.blue()) <= 3);
         };
-        checkSummary(false);
+        const auto mixed = AppearancePalette::builtinForScheme(QStringLiteral("mattermostish"));
+        auto local = mixed.chatWidgetPalette();
+        widget.setPalette(local);
+        QCOMPARE(time->palette().color(QPalette::WindowText), mixed.selection.chatMuted);
+        checkSummary(false, true);
+        local.setColor(QPalette::PlaceholderText, QColor("#793a57"));
+        widget.setPalette(local);
+        QCOMPARE(count->palette().color(QPalette::WindowText), QColor("#793a57"));
+        checkSummary(false, true);
         // Inject a local snapshot without requiring a server refresh.
         auto& following = account.following();
         FollowingModel::Summary thread;
@@ -501,7 +878,8 @@ private slots:
         thread.id = root->id;
         thread.unreadReplies = 1;
         AccountTestSession::seedFollowing(following, thread);
-        checkSummary(true);
+        checkSummary(true, true);
+        widget.setPalette(QPalette());
         {
             const auto original = qApp->palette();
             const auto restorePalette = qScopeGuard([&] { qApp->setPalette(original); });
@@ -562,6 +940,49 @@ private slots:
         bubble.resize(1000, 400);
         bubble.show();
         QApplication::processEvents();
+        {
+            const auto previousColors = selectionColors();
+            const auto restoreSelection = qScopeGuard([previousColors] { selectionColors() = previousColors; });
+            selectionColors().messageHover = QColor("#123456");
+            selectionColors().message = QColor("#abcdef");
+            selectionColors().chatTextSelection = QColor("#80402010");
+            selectionColors().chatTextSelectionText = QColor("#ffeedd");
+            selectionColors().messageText = QColor("#213141");
+            selectionColors().messageHoverText = QColor("#324252");
+            selectionColors().messageSelectedText = QColor("#435363");
+            QPointer<QTextBrowser> browser = bubble.findChild<QTextBrowser*>("messageRichText");
+            QVERIFY(browser);
+            auto* document = browser->document();
+            auto* body = bubble.findChild<QWidget*>(QStringLiteral("postBody"));
+            QVERIFY(body);
+            const auto renderSurface = [&] {
+                QImage image(bubble.size(), QImage::Format_ARGB32_Premultiplied);
+                image.fill(Qt::transparent);
+                bubble.render(&image, QPoint(), QRegion(), QWidget::DrawWindowBackground);
+                return image;
+            };
+            bubble.setHovered(false, true);
+            const auto center = body->mapTo(&bubble, body->rect().center());
+            const auto originalFill = renderSurface().pixelColor(center);
+            bubble.setHovered(true, true);
+            QCOMPARE(browser->palette().color(QPalette::Text), selectionColors().messageHoverText);
+            const auto hoverImage = renderSurface();
+            QCOMPARE(hoverImage.pixelColor(1, 1), selectionColors().messageHover);
+            QCOMPARE(hoverImage.pixelColor(center), originalFill);
+            bubble.setWholeMessageSelected(true);
+            QCOMPARE(browser->palette().color(QPalette::Text), selectionColors().messageSelectedText);
+            const auto selectedImage = renderSurface();
+            QCOMPARE(selectedImage.pixelColor(1, 1), selectionColors().message);
+            QCOMPARE(selectedImage.pixelColor(center), originalFill);
+            bubble.setHovered(false, true);
+            bubble.setWholeMessageSelected(false);
+            QApplication::processEvents();
+            QVERIFY(browser);
+            QCOMPARE(browser->document(), document);
+            QCOMPARE(browser->palette().color(QPalette::Highlight), selectionColors().chatTextSelection);
+            QCOMPARE(browser->palette().color(QPalette::HighlightedText), selectionColors().chatTextSelectionText);
+            QCOMPARE(browser->palette().color(QPalette::Text), selectionColors().messageText);
+        }
         QTRY_VERIFY(bubbleThread->geometry().right() < list->x());
         // Other post content can finish measuring asynchronously after show.
         // Compare the exact height of the row that owns both controls.
@@ -930,6 +1351,34 @@ private slots:
                  static_cast<QObject*>(nullptr));
     }
 
+    void attachmentTextFollowsPostState()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("attachment-ink"));
+        const auto saved = selectionColors();
+        const auto restore = qScopeGuard([saved] { selectionColors() = saved; });
+        auto& roles = selectionColors();
+        roles.messageText = QColor("#123456");
+        roles.messageHoverText = QColor("#315273");
+        roles.messageSelectedText = QColor("#abcdef");
+        for (int count : {1, 4}) {
+            auto post = std::make_shared<BackendPost>(QJsonObject{
+                {"id", "post-a"}, {"channel_id", "channel-a"}, {"create_at", 1},
+                {"message", "Message A"}}, fixture.backend.getStorage());
+            for (int i = 0; i < count; ++i)
+                post->files.emplace_back(QJsonObject{{"id", QStringLiteral("file-%1").arg(i)},
+                    {"name", "file.bin"}, {"mime_type", "application/octet-stream"}, {"size", 1024}});
+            PostWidget row(fixture.account, *post, nullptr, nullptr);
+            auto* label = row.findChild<QLabel*>(count == 1 ? QStringLiteral("metadataLabel")
+                                                            : QStringLiteral("compactAttachmentName"));
+            QVERIFY(label);
+            QCOMPARE(label->palette().color(QPalette::WindowText), roles.messageText);
+            row.setHovered(true, true);
+            QCOMPARE(label->palette().color(QPalette::WindowText), roles.messageHoverText);
+            row.setWholeMessageSelected(true);
+            QCOMPARE(label->palette().color(QPalette::WindowText), roles.messageSelectedText);
+        }
+    }
+
     void floatingToolbarAndPostHoverFollowApplicationPaletteWithoutRecreation()
     {
         struct PaletteRestore {
@@ -1050,6 +1499,25 @@ private slots:
             QCOMPARE(glyph(buttons.at(i)),
                      whiteIcons.at(i));
         }
+
+        const auto originalColors = selectionColors();
+        const auto reset = qScopeGuard([originalColors] { selectionColors() = originalColors; });
+        auto& roles = selectionColors();
+        roles.menuBackground = QColor("#172738");
+        roles.menuNormalText = QColor("#d1e2f3");
+        roles.menuHoverText = QColor("#78c6ab");
+        roles.menuText = QColor("#fcd312");
+        roles.menu = QColor("#703824");
+        roles.hover = QColor("#213146");
+        roles.buttonNormalText = roles.buttonHoverText = roles.buttonText = QColor("#123abc");
+        list.updatePostHoverActionsPalette(*row);
+        QCOMPARE(toolbar->palette().color(QPalette::Window), roles.menuBackground);
+        follow->setAttribute(Qt::WA_UnderMouse, false);
+        QVERIFY(bellHasColor(roles.menuNormalText));
+        follow->setAttribute(Qt::WA_UnderMouse);
+        QVERIFY(bellHasColor(roles.menuHoverText));
+        follow->setDown(true);
+        QVERIFY(bellHasColor(roles.menuText));
     }
 
     void reactionCountTracksInheritedChatFont()

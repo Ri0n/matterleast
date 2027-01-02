@@ -30,6 +30,11 @@ public:
 
 protected:
     void paintEvent(QPaintEvent*) override;
+
+private:
+    QString renderedResource_;
+    QColor renderedInk_;
+    QIcon renderedIcon_;
 };
 
 inline constexpr char ComposerBusyTextProperty[] = "_mmqt_composer_busy_text";

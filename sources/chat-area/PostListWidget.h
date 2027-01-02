@@ -41,11 +41,16 @@ class PostListWidget : public LongListWidget
 public:
     explicit PostListWidget(QWidget* parent = nullptr);
     ~PostListWidget() override;
+    QColor chatBackgroundColor() const
+    {
+        return chatBackground_.isValid() ? chatBackground_ : viewport()->palette().color(QPalette::Base);
+    }
     static QColor postHoverOverlay(const QPalette& palette);
 
     // One floating action frame is owned by each list, never by its rows.
     void showPostHoverActions(PostWidget& post, bool visible, bool immediate);
     void positionPostHoverActions(const PostWidget& post);
+    static void styleHoverActions(QWidget& toolbar, const QColor& background, const QColor& outline);
     void updatePostHoverActionsPalette(const PostWidget& post);
     void noteMouseActivity(QWidget* receiver, const QPoint& local, bool moving);
     void clearTextSelections(const QWidget* receiver = nullptr);

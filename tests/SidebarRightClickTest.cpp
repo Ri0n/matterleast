@@ -11,6 +11,9 @@
 #include <QStandardPaths>
 #include <QScrollBar>
 #include <QScopeGuard>
+#include <QScopedValueRollback>
+#include <QPainter>
+#include "ui/FocusColor.h"
 
 #include "backend/Backend.h"
 #include "AccountTestSession.h"
@@ -60,6 +63,47 @@ private slots:
         view.setFlatTextFilter({});
         QVERIFY(!view.isNodeHidden(alpha));
         QVERIFY(!view.isNodeHidden(beta));
+    }
+
+    void categoryHoverUsesActiveSidebarButtonInk()
+    {
+        ChannelTree tree;
+        auto* category = tree.appendNode();
+        category->setText(QStringLiteral("Category A"));
+        category->setData(SidebarItem::KindRole, int(SidebarItem::Category));
+        category->setData(SidebarItem::CategoryActionRole, true);
+        auto* delegate = tree.itemDelegate();
+        const QScopedValueRollback<SelectionColors> restore(selectionColors(), SelectionColors{});
+        const auto render = [&](bool hover) {
+            QStyleOptionViewItem option;
+            option.initFrom(&tree);
+            option.rect = QRect(0, 0, 400, 40);
+            option.state.setFlag(QStyle::State_MouseOver, hover);
+            option.palette.setColor(QPalette::Highlight, QColor("#145ecc"));
+            QImage image(option.rect.size(), QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::transparent);
+            QPainter painter(&image);
+            delegate->paint(&painter, option, tree.indexFromItem(category));
+            painter.end();
+            return image;
+        };
+        const auto normal = render(false);
+        const auto nativeHover = render(true);
+        selectionColors().sidebarButtons.activeText = QColor("#ca1242");
+        QCOMPARE(render(false), normal);
+        const auto hovered = render(true);
+        QVERIFY(hovered != nativeHover);
+        const auto hasActiveInk = [&](int left, int right) {
+            for (int y = 0; y < hovered.height(); ++y) {
+                for (int x = left; x < right; ++x) {
+                    const auto pixel = hovered.pixelColor(x, y);
+                    if (pixel.alpha() > 50 && pixel.red() > 190 && pixel.green() < 30) return true;
+                }
+            }
+            return false;
+        };
+        QVERIFY(hasActiveInk(30, 300));
+        QVERIFY(hasActiveInk(370, 400));
     }
 
     void unreadCategoryToggleKeepsThePhysicalBranchExpanded_data()

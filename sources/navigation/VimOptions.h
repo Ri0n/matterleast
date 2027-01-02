@@ -8,6 +8,7 @@
 #include <QVector>
 
 namespace Mattermost::VimOptions {
+inline constexpr int ZoneBorderWidth = 2;
 enum Command {
     Down, Up, HalfDown, HalfUp, PreviousRow, NextRow, Back, Forward, Newest, NextTab, PreviousTab,
     Channels, Activity, Sidebar, SidebarTop, Personal, Drafts, Saved, Mentions, Pinned,

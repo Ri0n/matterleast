@@ -145,6 +145,13 @@ A stylesheet can materialize palette state for already-created picker children,
 leaving them in the old light/dark colors after `QApplication` changes
 palette. The custom category buttons read their current palette while painting.
 
+In Advanced mode the ranked composer strip, expanded picker, chooser
+window, skin-tone popup and composer completion list follow Context menus.
+Apply the menu palette at each popup root, including when only menu colors
+change. Category and emoji buttons reuse menu hover and selected feedback.
+Preserve full-color emoji artwork. The completion list keeps its keyboard
+selection independent of pointer hover.
+
 The picker root uses `QPalette::Base` as its background role rather than
 `QPalette::Window`. This intentionally tracks the theme's content surface
 (typically white in light themes and black/dark in dark themes) while still

@@ -26,7 +26,6 @@
 
 #include <algorithm>
 
-#include <QApplication>
 #include <QEvent>
 #include <QFont>
 #include <QHBoxLayout>
@@ -372,9 +371,13 @@ void ThreadSummaryWidget::refreshTheme()
         return;
     }
 
-    QPalette currentPalette = qApp ? qApp->palette() : palette();
+    QPalette currentPalette = palette();
     currentPalette.setColor(QPalette::WindowText, currentPalette.color(QPalette::PlaceholderText));
-    chipCount->setPalette(currentPalette);
+    const auto countColor = currentPalette.color(unreadEmphasis_ ? QPalette::Text : QPalette::WindowText);
+    QPalette countPalette;
+    countPalette.setColor(QPalette::WindowText, countColor);
+    countPalette.setColor(QPalette::Text, countColor);
+    chipCount->setPalette(countPalette);
     if (replyTime) {
         replyTime->setPalette(currentPalette);
         auto dotPalette = currentPalette;
@@ -384,11 +387,10 @@ void ThreadSummaryWidget::refreshTheme()
         separator->setPalette(dotPalette);
     }
 
-    const QColor iconColor = currentPalette.color(unreadEmphasis_ ? QPalette::Text : QPalette::WindowText);
     const int extent = ReactionChipStyle::iconExtent(font());
     iconDpr_ = chipIcon->devicePixelRatioF();
     chipIcon->setPixmap(IconUtils::tintedSymbolicPixmap(
-        QStringLiteral(":/icons/message-balloon"), iconColor, QSize(extent, extent), iconDpr_));
+        QStringLiteral(":/icons/message-balloon"), countColor, QSize(extent, extent), iconDpr_));
     chipIcon->update();
     chipCount->update();
 }

@@ -120,6 +120,11 @@ void InteractiveTextEdit::setCompletionRules(QVector<CompletionRule> rules)
     hideCompletion();
 }
 
+QListView* InteractiveTextEdit::completionList() const
+{
+    return completionView.data();
+}
+
 bool InteractiveTextEdit::completionPopupVisible() const
 {
     return completionView && completionView->isVisible();

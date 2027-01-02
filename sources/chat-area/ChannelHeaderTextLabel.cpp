@@ -23,7 +23,6 @@
 #include <cmath>
 
 #include <QAbstractAnimation>
-#include <QApplication>
 #include <QAbstractTextDocumentLayout>
 #include "LinkHover.h"
 #include <QDesktopServices>
@@ -343,7 +342,7 @@ void ChannelHeaderTextLabel::refreshPalette()
             }
         }
         if (popover) {
-            QPalette panelPalette = QApplication::palette();
+            QPalette panelPalette = topicPalette();
             panelPalette.setColor(QPalette::Base, panelPalette.color(QPalette::Window));
             if (popover->palette() != panelPalette)
                 popover->setPalette(panelPalette);
@@ -458,7 +457,7 @@ void ChannelHeaderTextLabel::ensurePopover()
     scrollArea->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     // Install the panel palette before any message children are rendered.
     // Animation/layout updates must not trigger a palette-driven rebuild.
-    QPalette panelPalette = QApplication::palette();
+    QPalette panelPalette = topicPalette();
     panelPalette.setColor(QPalette::Base, panelPalette.color(QPalette::Window));
     scrollArea->setPalette(panelPalette);
 

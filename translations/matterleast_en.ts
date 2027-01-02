@@ -4,6 +4,10 @@
 <context>
     <name>ApplicationSettings</name>
     <message>
+        <source>Mattermostish</source>
+        <translation>Mattermostish</translation>
+    </message>
+    <message>
         <source>Amber Dusk</source>
         <translation>Amber Dusk</translation>
     </message>
@@ -808,6 +812,18 @@
         <location filename="../sources/options/ApplicationSettings.cpp" line="133"/>
         <source>Light color scheme</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Window offset</source>
+        <translation>Window offset</translation>
+    </message>
+    <message>
+        <source>Corner radius</source>
+        <translation>Corner radius</translation>
+    </message>
+    <message>
+        <source>Rounded corners</source>
+        <translation>Rounded corners</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="135"/>
@@ -2232,6 +2248,98 @@
 <context>
     <name>ColorSchemeEditor</name>
     <message>
+        <source>Opacity</source>
+        <translation>Opacity</translation>
+    </message>
+    <message>
+        <source>Destination bar</source>
+        <translation>Destination bar</translation>
+    </message>
+    <message>
+        <source>Color schemes exceed the storage limit.</source>
+        <translation>Color schemes exceed the storage limit.</translation>
+    </message>
+    <message>
+        <source>Color name</source>
+        <translation>Color name</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Remove</translation>
+    </message>
+    <message>
+        <source>Rename</source>
+        <translation>Rename</translation>
+    </message>
+    <message>
+        <source>Linked</source>
+        <translation>Linked</translation>
+    </message>
+    <message>
+        <source>Palette color</source>
+        <translation>Palette color</translation>
+    </message>
+    <message>
+        <source>Manual color</source>
+        <translation>Manual color</translation>
+    </message>
+    <message>
+        <source>Palette</source>
+        <translation>Palette</translation>
+    </message>
+    <message>
+        <source>Vim focus</source>
+        <translation>Vim focus</translation>
+    </message>
+    <message>
+        <source>BG</source>
+        <translation>BG</translation>
+    </message>
+    <message>
+        <source>FG</source>
+        <translation>FG</translation>
+    </message>
+    <message>
+        <source>Normal</source>
+        <translation>Normal</translation>
+    </message>
+    <message>
+        <source>Advanced selection settings</source>
+        <translation>Advanced selection settings</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>Automatic</translation>
+    </message>
+    <message>
+        <source>Hover color</source>
+        <translation>Hover color</translation>
+    </message>
+    <message>
+        <source>Selected menu</source>
+        <translation>Selected menu</translation>
+    </message>
+    <message>
+        <source>Selected menu text</source>
+        <translation>Selected menu text</translation>
+    </message>
+    <message>
+        <source>Active button</source>
+        <translation>Active button</translation>
+    </message>
+    <message>
+        <source>Active button text</source>
+        <translation>Active button text</translation>
+    </message>
+    <message>
+        <source>Selected chat message</source>
+        <translation>Selected chat message</translation>
+    </message>
+    <message>
+        <source>Hovered chat message</source>
+        <translation>Hovered chat message</translation>
+    </message>
+    <message>
         <location filename="../sources/ui/ColorSchemeEditor.cpp" line="406"/>
         <source>Reply background opacity</source>
         <translation>Reply background opacity</translation>
@@ -2476,6 +2584,86 @@
         <location filename="../sources/ui/ColorSchemeEditor.cpp" line="678"/>
         <source>Could not save color schemes.</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Simple</source>
+        <translation>Simple</translation>
+    </message>
+    <message>
+        <source>Advanced</source>
+        <translation>Advanced</translation>
+    </message>
+    <message>
+        <source>Reset advanced colors</source>
+        <translation>Reset advanced colors</translation>
+    </message>
+    <message>
+        <source>Context menus</source>
+        <translation>Context menus</translation>
+    </message>
+    <message>
+        <source>Background</source>
+        <translation>Background</translation>
+    </message>
+    <message>
+        <source>Hover</source>
+        <translation>Hover</translation>
+    </message>
+    <message>
+        <source>Hover text</source>
+        <translation>Hover text</translation>
+    </message>
+    <message>
+        <source>Selected</source>
+        <translation>Selected</translation>
+    </message>
+    <message>
+        <source>Selected text</source>
+        <translation>Selected text</translation>
+    </message>
+    <message>
+        <source>Buttons</source>
+        <translation>Buttons</translation>
+    </message>
+    <message>
+        <source>Active</source>
+        <translation>Active</translation>
+    </message>
+    <message>
+        <source>Active text</source>
+        <translation>Active text</translation>
+    </message>
+    <message>
+        <source>Composer</source>
+        <translation>Composer</translation>
+    </message>
+    <message>
+        <source>Text selection</source>
+        <translation>Text selection</translation>
+    </message>
+    <message>
+        <source>Selection foreground</source>
+        <translation>Selection foreground</translation>
+    </message>
+    <message>
+        <source>Sidebar buttons</source>
+        <translation>Sidebar buttons</translation>
+    </message>
+    <message>
+        <source>Chat header buttons</source>
+        <translation>Chat header buttons</translation>
+    </message>
+    <message>
+        <source>Chat content buttons</source>
+        <translation>Chat content buttons</translation>
+    </message>
+    <message>
+        <source>Composer buttons</source>
+        <translation>Composer buttons</translation>
+    </message>
+    <message>
+        <source>Messages</source>
+        <translation>Messages</translation>
     </message>
 </context>
 <context>

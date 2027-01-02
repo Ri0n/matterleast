@@ -24,6 +24,7 @@
 #include "ui/ContextMenus.h"
 #include "InlineThreadExcerpt.h"
 #include "ui/ApplicationAppearance.h"
+#include "ui/FocusColor.h"
 #include "QuotedReplyController.h"
 #include <QToolButton>
 #include <QPushButton>
@@ -118,6 +119,11 @@ EmojiRegistry& ChatArea::emojiRegistry() const
     return account_.emojiRegistry();
 }
 
+QWidget* ChatArea::composerPanel() const
+{
+    return ui->composerPanel;
+}
+
 QRect ChatArea::composerFocusBounds() const
 {
     // The panel is a direct child. Its layout uses panel-local coordinates.
@@ -141,9 +147,7 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString teamContex
         defaultOuterLeftMargin = outerMargins.left();
         defaultOuterRightMargin = outerMargins.right();
     }
-    // The main channel surface always sits directly to the right of the
-    // sidebar splitter, so its outer left gutter should not decorate that
-    // one-pixel divider.
+    // Keep the timeline flush with the sidebar.
     setSplitterEdgeGutters(true, false);
     ui->listWidget->configure(account_, *this);
     bookmarks_ = new BookmarkBar(account_, *ui->statusLabel, this);
@@ -508,16 +512,36 @@ void ChatArea::paintEvent(QPaintEvent* event)
     QWidget::paintEvent(event);
     const int contentTop = pinnedPostsView && !pinnedPostsView->isHidden()
         ? pinnedPostsView->y() : ui->listWidget->y();
+    QPainter painter(this);
+    const auto chat = ui->listWidget->chatBackgroundColor();
+    const auto& divider = selectionColors().chatDivider;
+    const QColor rule = divider.isValid() ? divider : palette().color(QPalette::Mid);
+    // Keep the layout spacing used by Vim focus borders, but extend the
+    // composer surface through the gap below the timeline.
+    if (!ui->composerPanel->isHidden()) {
+        const int top = ui->listWidget->geometry().bottom() + 1;
+        const int gap = ui->composerPanel->y() - top;
+        if (gap > 0) {
+            const auto composer = ui->composerPanel->palette().brush(QPalette::Window);
+            painter.fillRect(0, top, width(), gap, composer);
+            if (composer.color() == chat)
+                painter.fillRect(0, top, width(), 1, rule);
+        }
+    }
     if (contentTop <= 0 || event->rect().top() >= contentTop)
         return;
 
-    QPainter painter(this);
-    painter.fillRect(0, 0, width(), contentTop - 1, headerPalette().brush(QPalette::Window));
-    painter.fillRect(0, contentTop - 1, width(), 1, palette().brush(QPalette::Mid));
+    const auto header = headerPalette().brush(QPalette::Window);
+    painter.fillRect(0, 0, width(), contentTop, header);
+    if (header.color() == chat)
+        painter.fillRect(0, contentTop - 1, width(), 1, rule);
 }
 
 void ChatArea::setupHeaderUi()
 {
+    setButtonZone(this, ButtonZone::Chat);
+    setButtonZone(ui->headerPanel, ButtonZone::Header);
+    followApplicationAppearance(this, [this] { refreshThreadColors(); update(); });
     defaultHeaderMargins = ui->headerLayout->contentsMargins();
     if (isThread) {
         connect(&channel, &BackendChannel::onPostEdited, this, [this](const BackendPost& post) {
@@ -560,6 +584,7 @@ void ChatArea::setupHeaderUi()
         if (channel.id == id && (root.isEmpty() || root_id == root)) refreshAlias();
     });
     ui->headerPanel->setPalette(documentHeaderPalette(palette()));
+    if (bookmarks_) bookmarks_->setPalette(headerPalette());
     // Topics and post bodies share the same team-scoped ~channel routing.
     ui->statusLabel->setLinkTeamName(conversationTeamName(channel, teamContextId()));
 
@@ -997,6 +1022,7 @@ void ChatArea::refreshHeaderAppearance()
     if (!ui)
         return;
     ui->headerPanel->setPalette(documentHeaderPalette(palette()));
+    if (bookmarks_) bookmarks_->setPalette(headerPalette());
     if (isThread) {
         refreshThreadTitleIcon();
         refreshHeaderTitle();
@@ -1018,9 +1044,6 @@ void ChatArea::refreshHeaderActionIcons()
     refreshCallButton();
     if (chatActionsButton)
         chatActionsButton->setIcon(IconUtils::tintedSymbolicIcon(QStringLiteral(":/icons/burger"), tint));
-    if (chatActionsMenu) {
-        IconUtils::refreshMenuActionIcons(*chatActionsMenu);
-    }
     if (threadFollowButton) {
         threadFollowButton->setProperty(
             ThemeIconResourceProperty,
@@ -1073,7 +1096,11 @@ void ChatArea::refreshThreadColors()
     const bool active = !inlineTarget.isEmpty();
     QPalette background;
     if (active) {
-        background.setColor(QPalette::Window, ThreadAppearance::instance().colors().composerBackground(inlineTarget, palette()));
+        // Parent palette changes arrive before the footer inherits the new brushes.
+        auto base = palette();
+        const auto& composer = selectionColors().composerBackground;
+        if (composer.isValid()) base.setColor(QPalette::Window, composer);
+        background.setColor(QPalette::Window, ThreadAppearance::instance().colors().composerBackground(inlineTarget, base));
         QPalette bar;
         bar.setColor(QPalette::Window, ThreadAppearance::instance().colors().accentFor(inlineTarget, palette()));
         threadBar->setPalette(bar);

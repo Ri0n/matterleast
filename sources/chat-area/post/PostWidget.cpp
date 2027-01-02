@@ -1,3 +1,4 @@
+#include "ui/FocusColor.h"
 #include "backend/ActiveDirectory.h"
 #include "ui/ContextMenus.h"
 #include <array>
@@ -191,17 +192,36 @@ void updateAuthorNameColor(QLabel* authorName, bool ownPost,
         return;
     }
 
-    QColor color = basePalette.color(QPalette::WindowText);
+    QColor color = selectionColors().messageText;
+    if (!color.isValid()) color = basePalette.color(QPalette::WindowText);
     if (ownPost) {
         color = basePalette.color(QPalette::Link);
     }
 
     QPalette authorPalette = authorName->palette();
     authorPalette.setColor(QPalette::WindowText, color);
+    authorPalette.setColor(QPalette::Text, color);
     authorName->setPalette(authorPalette);
 }
 
 } // namespace
+
+static void refreshEmbeddedSelection(MessageContentWidget* content)
+{
+    const auto& roles = selectionColors();
+    const auto apply = [&](QWidget* editor) {
+        auto palette = editor->palette();
+        const auto inherited = content->palette();
+        palette.setColor(QPalette::Highlight, roles.chatTextSelection.isValid()
+            ? roles.chatTextSelection : inherited.color(QPalette::Highlight));
+        palette.setColor(QPalette::HighlightedText, roles.chatTextSelectionText.isValid()
+            ? roles.chatTextSelectionText : inherited.color(QPalette::HighlightedText));
+        editor->setPalette(palette);
+    };
+    for (auto* editor : content->findChildren<QPlainTextEdit*>()) apply(editor);
+    for (auto* browser : content->findChildren<QTextBrowser*>())
+        if (browser->objectName() != QLatin1String("messageRichText")) apply(browser);
+}
 
 PostWidget::PostWidget(Account& account,
                        BackendPost& post,
@@ -424,6 +444,16 @@ PostWidget::PostWidget(Account& account,
     updateAuthorNameColor(ui->authorName, post.isOwnPost(), palette());
 
 	messageContent = new MessageContentWidget(this);
+    followApplicationAppearance(messageContent, [this] {
+        updateAuthorNameColor(ui->authorName, this->post.isOwnPost(), palette());
+        updateTimestampPalette();
+        refreshMessageInk();
+        update();
+        refreshEmbeddedSelection(messageContent);
+        for (const auto& content : structuredContent_)
+            if (content) refreshEmbeddedSelection(content);
+        updateHoverActionsPalette();
+    });
     bindMessageContent(messageContent);
     messageContent->setExternalImageService(&attachmentService());
     const int messageIndex = ui->verticalLayout->count();
@@ -566,6 +596,7 @@ PostWidget::PostWidget(Account& account,
 
 	if (!post.isDeleted && !post.files.empty()) {
 		attachments = std::make_unique<PostAttachmentList>(attachmentService(), this);
+        refreshMessageInk();
 		connect(attachments.get(), &PostAttachmentList::dimensionsChanged,
 		        this, &PostWidget::dimensionsChanged);
 		ui->verticalLayout->addWidget(attachments.get());
@@ -1015,6 +1046,11 @@ void PostWidget::contextMenuEvent(QContextMenuEvent* event)
     event->accept();
 }
 
+bool PostWidget::hasMessageHighlight() const
+{
+    return wholeMessageSelected_ || property("_mmqt_contextMenuActive").toBool();
+}
+
 void PostWidget::paintEvent(QPaintEvent* event)
 {
     QWidget::paintEvent(event);
@@ -1026,14 +1062,36 @@ void PostWidget::paintEvent(QPaintEvent* event)
     constexpr int barWidth = 3;
     const int avatarLeft = normalRowMargins_.left();
     const QRect threadBar(avatarLeft - barWidth, 0, barWidth, height());
+    QColor accent;
     if (inlineReply || starter) {
         QPainter painter(this);
         const auto& colors = ThreadAppearance::instance().colors();
-        const auto accent = colors.accentFor(inlineReply ? post.root_id : post.id, palette());
-        painter.fillRect(threadBar, accent);
+        accent = colors.accentFor(inlineReply ? post.root_id : post.id, palette());
         if (inlineReply)
             painter.fillRect(rect().adjusted(avatarLeft, 0, 0, 0), colors.tint(accent));
     }
+    const bool highlighted = hasMessageHighlight();
+    if (bubbleTheme_ && hovered_ && !highlighted && selectionColors().messageHover.isValid()) {
+        QPainter painter(this);
+        painter.fillRect(rect().adjusted(0, presentationHeaderHeight(), 0, 0), selectionColors().messageHover);
+    } else if (hovered_ && inlineReply && !(highlighted && selectionColors().message.isValid())) {
+        QPainter painter(this);
+        painter.setClipRect(rect().adjusted(0, presentationHeaderHeight(), 0, 0));
+        const auto overlay = PostListWidget::postHoverOverlay(palette());
+        if (!bubbleTheme_) painter.setOpacity(ThreadAppearance::instance().colors().opacity);
+        painter.fillRect(rect().adjusted(avatarLeft, 0, 0, 0), overlay);
+    }
+    // Row feedback belongs behind the message surface and below separators.
+    if (highlighted) {
+        auto selected = selectionColors().message;
+        if (!selected.isValid()) {
+            selected = palette().color(QPalette::Highlight);
+            selected.setAlpha(34);
+        }
+        QPainter painter(this);
+        painter.fillRect(rect().adjusted(0, presentationHeaderHeight(), 0, 0), selected);
+    }
+    if (accent.isValid()) QPainter(this).fillRect(threadBar, accent);
     if (bubbleTheme_) {
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
@@ -1049,28 +1107,6 @@ void PostWidget::paintEvent(QPaintEvent* event)
             BubbleSurface::draw(painter, path, bubbleIncomingColor_, text);
         }
     }
-    if (hovered_ && (inlineReply || starter)) {
-        QPainter painter(this);
-        painter.setClipRect(rect().adjusted(0, presentationHeaderHeight(), 0, 0));
-        const auto overlay = PostListWidget::postHoverOverlay(palette());
-        painter.fillRect(threadBar, overlay);
-        if (inlineReply) {
-            // Only compensate for the portion of viewport hover obscured by the tint.
-            if (!bubbleTheme_) painter.setOpacity(ThreadAppearance::instance().colors().opacity);
-            painter.fillRect(rect().adjusted(avatarLeft, 0, 0, 0), overlay);
-        }
-    }
-    if (!wholeMessageSelected_
-        && !property("_mmqt_contextMenuActive").toBool()) {
-        return;
-    }
-    QColor selected = palette().color(QPalette::Highlight);
-    selected.setAlpha(34);
-    QPainter painter(this);
-    QRect selectedArea = rect();
-    // Separators are not part of the selected message chrome.
-    selectedArea.setTop(presentationHeaderHeight());
-    painter.fillRect(selectedArea, selected);
 }
 
 PostListWidget* PostWidget::postListWidget() const
@@ -1127,9 +1163,30 @@ void PostWidget::setWholeMessageSelectionMode(bool enabled)
     update();
 }
 
+void PostWidget::refreshMessageInk()
+{
+    // Updating MessageContentWidget's own palette would rebuild the document.
+    const auto& roles = selectionColors();
+    const QColor ink = hasMessageHighlight() ? roles.messageSelectedText
+        : hovered_ ? roles.messageHoverText : roles.messageText;
+    messageContent->setProseColors(ink, roles.chatTextSelection, roles.chatTextSelectionText);
+    for (const auto& content : structuredContent_)
+        if (content) content->setProseColors(ink, roles.chatTextSelection, roles.chatTextSelectionText);
+    if (attachments) {
+        QPalette filePalette;
+        if (roles.chatDivider.isValid()) filePalette.setColor(QPalette::Mid, roles.chatDivider);
+        if (ink.isValid()) {
+            filePalette.setColor(QPalette::WindowText, ink);
+            filePalette.setColor(QPalette::Text, ink);
+        }
+        attachments->setPalette(filePalette);
+    }
+}
+
 void PostWidget::setWholeMessageSelected(bool selected)
 {
     wholeMessageSelected_ = selected;
+    refreshMessageInk();
     if (wholeMessageCheck_) {
         const QSignalBlocker blocker(wholeMessageCheck_);
         wholeMessageCheck_->setChecked(selected);
@@ -1148,9 +1205,11 @@ void PostWidget::setHovered(bool hovered, bool immediate)
         return;
     }
 
-    if (hovered_ != hovered && parentChatArea && parentChatArea->inlineThreads())
+    if (hovered_ != hovered && ((parentChatArea && parentChatArea->inlineThreads())
+        || (bubbleTheme_ && selectionColors().messageHover.isValid())))
         update();
     hovered_ = hovered;
+    if (selectionColors().messageHoverText.isValid()) refreshMessageInk();
     if (hovered_) {
         if (hoverActionsHideTimer_) {
             hoverActionsHideTimer_->stop();
@@ -2061,8 +2120,11 @@ void PostWidget::updateContinuationChrome(bool showTime)
 
 void PostWidget::updateTimestampPalette()
 {
-    QColor muted = palette().color(QPalette::WindowText);
-    muted.setAlphaF(0.73f);
+    QColor muted = selectionColors().chatMuted;
+    if (!muted.isValid()) {
+        muted = palette().color(QPalette::WindowText);
+        muted.setAlphaF(0.73f);
+    }
 
     QPalette timePalette = ui->time->palette();
     timePalette.setColor(QPalette::WindowText, muted);
@@ -2074,8 +2136,8 @@ void PostWidget::updateTimestampPalette()
     updateReceiptIndicator();
 
     if (continuationTime_) {
-        QColor continuationMuted = palette().color(QPalette::WindowText);
-        continuationMuted.setAlphaF(0.50f);
+        QColor continuationMuted = muted;
+        if (!selectionColors().chatMuted.isValid()) continuationMuted.setAlphaF(0.50f);
         QPalette continuationPalette = continuationTime_->palette();
         continuationPalette.setColor(QPalette::WindowText, continuationMuted);
         continuationPalette.setColor(QPalette::Text, continuationMuted);
@@ -2083,6 +2145,10 @@ void PostWidget::updateTimestampPalette()
     }
 
     if (dayBoundaryLabel_) {
+        QPalette rules;
+        if (selectionColors().chatDivider.isValid())
+            rules.setColor(QPalette::Mid, selectionColors().chatDivider);
+        dayBoundaryWidget_->setPalette(rules);
         // Follow the current post/theme foreground, including live palette
         // changes. Do not use Mid/Midlight as a label foreground role.
         QPalette dividerPalette = dayBoundaryLabel_->palette();
@@ -2142,29 +2208,8 @@ void PostWidget::updateHoverActionsPalette()
         return;
     }
 
-    const QColor background = palette().color(QPalette::Base);
-    const QColor outline = palette().color(QPalette::Mid);
-
-    QPalette toolbarPalette = hoverActions_->palette();
-    toolbarPalette.setColor(QPalette::Window, background);
-    toolbarPalette.setColor(QPalette::Button, background);
-    hoverActions_->setPalette(toolbarPalette);
-
-    const auto cssColor = [](const QColor& color) {
-        return QStringLiteral("rgba(%1,%2,%3,%4)")
-            .arg(color.red())
-            .arg(color.green())
-            .arg(color.blue())
-            .arg(color.alpha());
-    };
-    hoverActions_->setStyleSheet(QStringLiteral(
-        "QFrame#postHoverActions {"
-        " background-color: %1;"
-        " border: 1px solid %2;"
-        " border-radius: 5px;"
-        "}")
-        .arg(cssColor(background), cssColor(outline)));
-
+    PostListWidget::styleHoverActions(*hoverActions_, palette().color(QPalette::Base),
+                                      palette().color(QPalette::Mid));
 }
 
 void PostWidget::positionHoverActions()
@@ -2237,6 +2282,7 @@ QPushButton* PostWidget::createReactionGroup(QHBoxLayout* actions, QWidget*& slo
 QPushButton* PostWidget::createHoverButton(QWidget* parent, const QString& resource, const QString& tooltip)
 {
     auto* button = new ThemeIconButton(parent);
+    button->setProperty(MenuFeedbackProperty, true);
     button->setProperty(ThemeIconResourceProperty, resource);
     button->setProperty(ThemeIconToolbarProperty, true);
     button->setFlat(true);
@@ -2383,6 +2429,7 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos, bool resolveHit)
     }
 
     setProperty("_mmqt_contextMenuActive", true);
+    refreshMessageInk();
     update();
 
     QMenu menu(this);
@@ -2541,6 +2588,7 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos, bool resolveHit)
 
         menu.exec(globalPos);
         setProperty("_mmqt_contextMenuActive", false);
+        refreshMessageInk();
         update();
         return;
     }
@@ -2724,6 +2772,7 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos, bool resolveHit)
 
     menu.exec(globalPos);
     setProperty("_mmqt_contextMenuActive", false);
+    refreshMessageInk();
     update();
 }
 
@@ -3228,10 +3277,16 @@ void PostWidget::refreshMentionLinks()
 void PostWidget::bindMessageContent(MessageContentWidget* content)
 {
     if (!presentationActive()) return;
+    if (content != messageContent) {
+        structuredContent_.removeAll(QPointer<MessageContentWidget>());
+        structuredContent_.append(content);
+    }
     content->setEmojiRegistry(&emojiRegistry());
     connect(content, &MessageContentWidget::dimensionsChanged, this, &PostWidget::dimensionsChanged);
     connect(content, &MessageContentWidget::contentRebuilt, this, [this, content] {
         connectMessageLinks(content);
+        refreshMessageInk();
+        refreshEmbeddedSelection(content);
         updateBubbleWidth();
     });
 	connect(content, &MessageContentWidget::linkHovered,

@@ -16,6 +16,8 @@ class ServersSidebarPage final : public QWidget
     Q_OBJECT
 public:
     explicit ServersSidebarPage(AccountManager& accounts, QWidget* parent = nullptr);
+    QWidget* toolbar() const { return _toolbar; }
+    void applySidebarPalette(const QPalette& header, const QPalette& surface);
 
 signals:
     void viewOpenRequested(const QString& viewId, const QString& accountId);
@@ -29,6 +31,7 @@ private:
     void editLayout();
 
     AccountManager& _accounts;
+    QWidget* _toolbar = nullptr;
     QTreeView* _tree = nullptr;
 };
 

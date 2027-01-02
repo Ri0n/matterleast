@@ -4,6 +4,10 @@
 <context>
     <name>ApplicationSettings</name>
     <message>
+        <source>Mattermostish</source>
+        <translation>В стиле Mattermost</translation>
+    </message>
+    <message>
         <source>Amber Dusk</source>
         <translation>Янтарные сумерки</translation>
     </message>
@@ -985,6 +989,18 @@
         <location filename="../sources/options/ApplicationSettings.cpp" line="133"/>
         <source>Light color scheme</source>
         <translation>Светлая схема</translation>
+    </message>
+    <message>
+        <source>Window offset</source>
+        <translation>Отступ от края окна</translation>
+    </message>
+    <message>
+        <source>Corner radius</source>
+        <translation>Радиус скругления</translation>
+    </message>
+    <message>
+        <source>Rounded corners</source>
+        <translation>Скруглённые углы</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="135"/>
@@ -2329,6 +2345,98 @@
 <context>
     <name>ColorSchemeEditor</name>
     <message>
+        <source>Opacity</source>
+        <translation>Непрозрачность</translation>
+    </message>
+    <message>
+        <source>Destination bar</source>
+        <translation>Панель переходов</translation>
+    </message>
+    <message>
+        <source>Color schemes exceed the storage limit.</source>
+        <translation>Превышен лимит размера цветовых схем.</translation>
+    </message>
+    <message>
+        <source>Color name</source>
+        <translation>Название цвета</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Удалить</translation>
+    </message>
+    <message>
+        <source>Rename</source>
+        <translation>Переименовать</translation>
+    </message>
+    <message>
+        <source>Linked</source>
+        <translation>Связано</translation>
+    </message>
+    <message>
+        <source>Palette color</source>
+        <translation>Цвет палитры</translation>
+    </message>
+    <message>
+        <source>Manual color</source>
+        <translation>Выбор вручную</translation>
+    </message>
+    <message>
+        <source>Palette</source>
+        <translation>Палитра</translation>
+    </message>
+    <message>
+        <source>Vim focus</source>
+        <translation>Рамка фокуса Vim</translation>
+    </message>
+    <message>
+        <source>BG</source>
+        <translation>Фон</translation>
+    </message>
+    <message>
+        <source>FG</source>
+        <translation>Текст</translation>
+    </message>
+    <message>
+        <source>Normal</source>
+        <translation>Обычное</translation>
+    </message>
+    <message>
+        <source>Advanced selection settings</source>
+        <translation>Расширенные настройки выделения</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>Автоматически</translation>
+    </message>
+    <message>
+        <source>Hover color</source>
+        <translation>Цвет при наведении</translation>
+    </message>
+    <message>
+        <source>Selected menu</source>
+        <translation>Выбранный пункт меню</translation>
+    </message>
+    <message>
+        <source>Selected menu text</source>
+        <translation>Текст выбранного пункта меню</translation>
+    </message>
+    <message>
+        <source>Active button</source>
+        <translation>Активная кнопка</translation>
+    </message>
+    <message>
+        <source>Active button text</source>
+        <translation>Текст активной кнопки</translation>
+    </message>
+    <message>
+        <source>Selected chat message</source>
+        <translation>Выбранное сообщение</translation>
+    </message>
+    <message>
+        <source>Hovered chat message</source>
+        <translation>Сообщение при наведении</translation>
+    </message>
+    <message>
         <location filename="../sources/ui/ColorSchemeEditor.cpp" line="406"/>
         <source>Reply background opacity</source>
         <translation>Непрозрачность фона ответов</translation>
@@ -2573,6 +2681,86 @@
         <location filename="../sources/ui/ColorSchemeEditor.cpp" line="678"/>
         <source>Could not save color schemes.</source>
         <translation>Не удалось сохранить цветовые схемы.</translation>
+    </message>
+    <message>
+        <source>Simple</source>
+        <translation>Простой</translation>
+    </message>
+    <message>
+        <source>Advanced</source>
+        <translation>Расширенный</translation>
+    </message>
+    <message>
+        <source>Reset advanced colors</source>
+        <translation>Сбросить расширенные цвета</translation>
+    </message>
+    <message>
+        <source>Context menus</source>
+        <translation>Контекстные меню</translation>
+    </message>
+    <message>
+        <source>Background</source>
+        <translation>Фон</translation>
+    </message>
+    <message>
+        <source>Hover</source>
+        <translation>Наведение</translation>
+    </message>
+    <message>
+        <source>Hover text</source>
+        <translation>Текст при наведении</translation>
+    </message>
+    <message>
+        <source>Selected</source>
+        <translation>Выбор</translation>
+    </message>
+    <message>
+        <source>Selected text</source>
+        <translation>Текст при выборе</translation>
+    </message>
+    <message>
+        <source>Buttons</source>
+        <translation>Кнопки</translation>
+    </message>
+    <message>
+        <source>Active</source>
+        <translation>Активная</translation>
+    </message>
+    <message>
+        <source>Active text</source>
+        <translation>Текст активной кнопки</translation>
+    </message>
+    <message>
+        <source>Composer</source>
+        <translation>Поле ввода</translation>
+    </message>
+    <message>
+        <source>Text selection</source>
+        <translation>Выделение текста</translation>
+    </message>
+    <message>
+        <source>Selection foreground</source>
+        <translation>Цвет выделенного текста</translation>
+    </message>
+    <message>
+        <source>Sidebar buttons</source>
+        <translation>Кнопки боковой панели</translation>
+    </message>
+    <message>
+        <source>Chat header buttons</source>
+        <translation>Кнопки заголовка чата</translation>
+    </message>
+    <message>
+        <source>Chat content buttons</source>
+        <translation>Кнопки в чате</translation>
+    </message>
+    <message>
+        <source>Composer buttons</source>
+        <translation>Кнопки поля ввода</translation>
+    </message>
+    <message>
+        <source>Messages</source>
+        <translation>Сообщения</translation>
     </message>
 </context>
 <context>

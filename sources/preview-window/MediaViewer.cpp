@@ -137,13 +137,14 @@ protected:
             painter.drawRoundedRect(QRectF(rect()).adjusted(1, 1, -1, -1),
                                     Mattermost::CompactButtonRadius, Mattermost::CompactButtonRadius);
         }
-        Mattermost::paintButtonFeedback(painter, *this, Mattermost::ButtonSelection::Tinted);
+        const auto feedback = Mattermost::buttonColors(*this);
+        Mattermost::paintButtonFeedback(painter, *this, feedback, Mattermost::ButtonSelection::Tinted);
+        const auto ink = Mattermost::buttonInk(*this, feedback, palette().color(QPalette::ButtonText));
         painter.setOpacity(!isEnabled() ? 0.25 : isCheckable() && !isChecked() ? 0.47 : 1.0);
         if (fileState_ != -1) {
             painter.save();
             painter.translate((width() - 20) / 2.0, (height() - 20) / 2.0);
             painter.scale(20.0 / 24.0, 20.0 / 24.0);
-            const QColor ink = palette().color(QPalette::ButtonText);
             QPainterPath outline;
             outline.moveTo(5, 2);
             outline.lineTo(14, 2);
@@ -179,7 +180,7 @@ protected:
             painter.translate((width() - 20) / 2.0, (height() - 20) / 2.0);
             painter.scale(20.0 / 24.0, 20.0 / 24.0);
             painter.setBrush(Qt::NoBrush);
-            painter.setPen(QPen(palette().color(QPalette::ButtonText), 1.7,
+            painter.setPen(QPen(ink, 1.7,
                                 Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             if (categorySymbol_ == 1) {
                 painter.drawRoundedRect(QRectF(3, 5, 18, 14), 1.8, 1.8);

@@ -1,4 +1,5 @@
-#include "ui/ButtonFeedback.h"
+#include "ui/CompactPushButton.h"
+#include "ui/ApplicationAppearance.h"
 #include "EmojiPickerWidget.h"
 
 #include <algorithm>
@@ -93,6 +94,7 @@ public:
     explicit EmojiTabButton(QWidget* parent = nullptr)
         : QAbstractButton(parent)
     {
+        setProperty(MenuFeedbackProperty, true);
         setCheckable(true);
         setCursor(Qt::PointingHandCursor);
         setFocusPolicy(Qt::NoFocus);
@@ -118,7 +120,8 @@ protected:
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing, true);
 
-        paintButtonFeedback(painter, *this, ButtonSelection::Tinted);
+        const auto feedback = buttonColors(*this);
+        paintButtonFeedback(painter, *this, feedback, ButtonSelection::Tinted);
 
         if (!tabIcon_.isNull()) {
             const QSize iconSize(20, 20);
@@ -132,7 +135,7 @@ protected:
             return;
         }
 
-        painter.setPen(palette().color(QPalette::ButtonText));
+        painter.setPen(buttonInk(*this, feedback, palette().color(QPalette::ButtonText)));
         painter.setFont(font());
         painter.drawText(rect(), Qt::AlignCenter, text());
     }
@@ -151,12 +154,13 @@ private:
     QIcon tabIcon_;
 };
 
-class EmojiButton final : public QPushButton
+class EmojiButton final : public CompactPushButton
 {
 public:
     explicit EmojiButton(QWidget* parent = nullptr)
-        : QPushButton(parent)
+        : CompactPushButton(parent)
     {
+        setProperty(MenuFeedbackProperty, true);
         _longPressTimer.setSingleShot(true);
         _longPressTimer.setInterval(QApplication::startDragTime());
         QObject::connect(&_longPressTimer, &QTimer::timeout, this, [this] {
@@ -958,6 +962,7 @@ void EmojiPickerWidget::showSkinTonePopup(
     popup->setObjectName(QStringLiteral("emojiSkinTonePopup"));
     popup->setAttribute(Qt::WA_DeleteOnClose);
     popup->setFrameShape(QFrame::StyledPanel);
+    followMenuAppearance(popup);
 
     auto* layout = new QVBoxLayout(popup);
     layout->setContentsMargins(4, 4, 4, 4);
@@ -970,7 +975,8 @@ void EmojiPickerWidget::showSkinTonePopup(
         layout->addLayout(row);
         for (int tone = 0; tone < tones.size(); ++tone) {
             const Emoji variant = tones.at(tone);
-            auto* option = new QPushButton(variant.unicodeString, popup);
+            auto* option = new CompactPushButton(variant.unicodeString, popup);
+            option->setProperty(MenuFeedbackProperty, true);
             option->setObjectName(QStringLiteral("emojiSkinToneOption"));
             option->setFixedSize(EmojiButtonExtent, EmojiButtonExtent);
             option->setFlat(true);

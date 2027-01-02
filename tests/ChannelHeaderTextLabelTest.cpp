@@ -130,6 +130,13 @@ void ChannelHeaderTextLabelTest::existingHeaderFollowsPaletteChanges()
     QVERIFY(showPopover(label));
     auto* popup = host.findChild<QScrollArea*>(QStringLiteral("channelHeaderTextPopover"));
     QVERIFY(popup);
+    local.setColor(QPalette::Window, QColor("#fcfcfc"));
+    local.setColor(QPalette::Text, local.color(QPalette::WindowText));
+    host.setPalette(local);
+    QTRY_COMPARE(popup->palette().color(QPalette::Base), local.color(QPalette::Window));
+    QTRY_COMPARE(popup->palette().color(QPalette::Text), local.color(QPalette::WindowText));
+    QCOMPARE(popup->palette().color(QPalette::Link), local.color(QPalette::Link));
+    host.setPalette(QPalette());
     const auto light = AppearancePalette::forScheme(QStringLiteral("lavender")).widgetPalette();
     QApplication::setPalette(light);
     QTRY_VERIFY(hasColors(light));

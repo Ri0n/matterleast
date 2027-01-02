@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "ui/FocusColor.h"
 #include "ApplicationAppearance.h"
 #include "DocumentTabBar.h"
 #include "graphics/AppearancePalette.h"
@@ -12,11 +13,15 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QScopedValueRollback>
+#include <QScopeGuard>
 #include <QMenu>
+#include <QMouseEvent>
+#include <optional>
 #include <QPainter>
 #include <QProxyStyle>
 #include <QPointer>
 #include <QStyleOptionTab>
+#include <QStyleOptionTabBarBase>
 #include <QStyleOptionTabWidgetFrame>
 #include <QTextLayout>
 #include <QtMath>
@@ -27,7 +32,8 @@
 #endif
 #include <QStyleOptionMenuItem>
 #include <QTimer>
-#include <QTreeView>
+#include <QAbstractButton>
+#include <QAbstractItemView>
 #include <QToolButton>
 
 namespace Mattermost {
@@ -42,10 +48,112 @@ class MenuIconStyle final : public QProxyStyle
 public:
     using QProxyStyle::QProxyStyle;
 
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        // QMenu uses State_Selected for both keyboard and pointer navigation.
+        const auto type = event->type();
+        if (type == QEvent::MouseMove || type == QEvent::KeyPress || type == QEvent::MouseButtonPress
+            || type == QEvent::Leave || type == QEvent::Hide) {
+            if (auto* menu = qobject_cast<QMenu*>(watched)) {
+                const bool hover = type == QEvent::MouseMove
+                    && static_cast<QMouseEvent*>(event)->buttons() == Qt::NoButton;
+                if (hover != (hoveredMenu_ == menu)) {
+                    hoveredMenu_ = hover ? menu : nullptr;
+                    if (selectionColors().menu.isValid()) menu->update();
+                }
+            }
+        }
+        return QProxyStyle::eventFilter(watched, event);
+    }
+
+    void drawPrimitive(PrimitiveElement element, const QStyleOption* option, QPainter* painter,
+                       const QWidget* widget) const override
+    {
+        const auto& colors = selectionColors();
+        if (element == PE_PanelMenu && colors.menuBackground.isValid()) {
+            painter->fillRect(option->rect, colors.menuBackground);
+            painter->save();
+            painter->setPen(colors.menuSeparator());
+            painter->drawRect(option->rect.adjusted(0, 0, -1, -1));
+            painter->restore();
+            return;
+        }
+        QProxyStyle::drawPrimitive(element, option, painter, widget);
+    }
+
     void drawControl(ControlElement element, const QStyleOption* option, QPainter* painter,
                      const QWidget* widget) const override
     {
+        if (element == CE_MenuEmptyArea && selectionColors().menuBackground.isValid()) {
+            painter->fillRect(option->rect, selectionColors().menuBackground);
+            return;
+        }
         const auto* item = element == CE_MenuItem ? qstyleoption_cast<const QStyleOptionMenuItem*>(option) : nullptr;
+        const auto& menuColors = selectionColors();
+        if (item && menuColors.menuBackground.isValid()
+            && item->menuItemType == QStyleOptionMenuItem::Separator) {
+            painter->fillRect(item->rect, menuColors.menuBackground);
+            if (item->text.isEmpty() && item->icon.isNull()) {
+                const int inset = item->fontMetrics.height() / 2;
+                painter->fillRect(item->rect.left() + inset, item->rect.center().y(),
+                                  qMax(1, item->rect.width() - inset * 2), 1, menuColors.menuSeparator());
+            } else {
+                auto section = *item;
+                section.palette.setColor(QPalette::Window, menuColors.menuBackground);
+                section.palette.setColor(QPalette::Button, menuColors.menuBackground);
+                section.palette.setColor(QPalette::Mid, menuColors.menuSeparator());
+                section.palette.setColor(QPalette::WindowText, menuColors.menuNormalText);
+                section.palette.setColor(QPalette::ButtonText, menuColors.menuNormalText);
+                section.palette.setColor(QPalette::Text, menuColors.menuNormalText);
+                QProxyStyle::drawControl(element, &section, painter, widget);
+            }
+            return;
+        }
+        std::optional<QStyleOptionMenuItem> themed;
+        bool keyboardFocus = false;
+        const auto focus = qScopeGuard([&] {
+            if (keyboardFocus)
+                paintMenuFocus(*painter, themed->rect, themed->palette.window().color(), themed->palette.text().color());
+        });
+        if (item && ((item->state & State_Enabled) || menuColors.menuBackground.isValid()) && item->menuItemType != QStyleOptionMenuItem::Separator
+            && (menuColors.menuBackground.isValid() || item->checked || (item->state & State_Selected))
+            && menuColors.menu.isValid()) {
+            themed.emplace(*item);
+            const bool enabled = item->state & State_Enabled;
+            const bool pointer = enabled && widget && hoveredMenu_ == widget;
+            keyboardFocus = enabled && !pointer && (item->state & State_Selected) && !(item->state & State_Sunken);
+            const bool hover = pointer && (item->state & State_Selected) && !(item->state & State_Sunken);
+            const auto& roles = menuColors;
+            const bool selected = enabled && !hover && (item->checked || (item->state & State_Selected));
+            const auto base = roles.menuBackground.isValid() ? roles.menuBackground : item->palette.color(QPalette::Window);
+            const auto fill = roles.menuFill(selected, hover, base);
+            painter->fillRect(item->rect, fill);
+            themed->palette.setColor(QPalette::Button, fill);
+            themed->palette.setColor(QPalette::Window, fill);
+            auto ink = roles.menuInk(selected, hover);
+            if (!enabled) ink.setAlphaF(0.45f);
+            if (roles.menuMuted.isValid())
+                themed->palette.setColor(QPalette::PlaceholderText, (selected || hover) ? ink : roles.menuMuted);
+            if (ink.isValid()) {
+                for (auto role : {QPalette::Text, QPalette::ButtonText, QPalette::WindowText})
+                    themed->palette.setColor(role, ink);
+                // The native style draws this as a normal row. Supply the selected
+                // symbolic pixmap explicitly, leaving full-color artwork untouched.
+                const auto iconMode = hover ? QIcon::Active : QIcon::Selected;
+                if ((selected || hover) && item->icon.name() == QLatin1String(SymbolicMenuIconName)) {
+                    const int size = pixelMetric(PM_SmallIconSize, item, widget);
+                    const auto dpr = painter->device()->devicePixelRatioF();
+                    const int pixels = qRound(size * dpr);
+                    auto glyph = item->icon.pixmap(pixels, pixels, iconMode);
+                    glyph.setDevicePixelRatio(dpr);
+                    themed->icon = QIcon(glyph);
+                }
+            }
+            // Keep the native checkmarks and shortcut layout.
+            themed->state &= ~State_Selected;
+            item = &*themed;
+            option = item;
+        }
         if (item && widget && widget->property("_matterleast_alignShortcuts").toBool()) {
             const auto tab = item->text.indexOf('\t');
             if (tab >= 0) {
@@ -71,8 +179,9 @@ public:
                 const auto rect = alignedRect(item->direction, Qt::AlignRight | Qt::AlignVCenter,
                     QSize(qCeil(line.naturalTextWidth()), qCeil(line.height())), bounds);
                 painter->save();
-                painter->setPen(item->palette.color(item->state & State_Selected
-                    ? QPalette::HighlightedText : QPalette::Text));
+                painter->setPen(item->palette.color(themed && menuColors.menuMuted.isValid()
+                    ? QPalette::PlaceholderText
+                    : (item->state & State_Selected ? QPalette::HighlightedText : QPalette::Text)));
                 layout.draw(painter, rect.topLeft());
                 painter->restore();
                 return;
@@ -89,6 +198,9 @@ public:
             return qMax(native, widget->fontMetrics().height() - 4);
         return native;
     }
+
+private:
+    QPointer<QMenu> hoveredMenu_;
 };
 
 // QTabBar and QCommonStyle reserve four pixels beside a non-empty side
@@ -187,7 +299,15 @@ protected:
                 bar->update();
         }
         if (event->type() == QEvent::Polish) {
+            // Explicitly painted controls may change without a Qt palette event.
+            if (auto* view = qobject_cast<QAbstractItemView*>(watched))
+                connect(this, &ApplicationAppearance::applied, view->viewport(),
+                        qOverload<>(&QWidget::update), Qt::UniqueConnection);
+            if (auto* button = qobject_cast<QAbstractButton*>(watched))
+                connect(this, &ApplicationAppearance::applied, button, qOverload<>(&QWidget::update), Qt::UniqueConnection);
             auto* menu = qobject_cast<QMenu*>(watched);
+            if (menu)
+                connect(this, &ApplicationAppearance::applied, menu, qOverload<>(&QWidget::update), Qt::UniqueConnection);
             if (menu && !menu->testAttribute(Qt::WA_SetStyle)) {
                 // QProxyStyle takes ownership of its base. Never pass app_.style() itself.
                 if (!menuStyle_) {
@@ -195,6 +315,7 @@ protected:
                     menuStyle_->setParent(this);
                 }
                 menu->setStyle(menuStyle_);
+                menu->installEventFilter(menuStyle_);
             }
         }
         if (watched == &app_ && event->type() == QEvent::DynamicPropertyChange
@@ -299,6 +420,7 @@ private:
         if (custom) {
             const auto appearance = AppearancePalette::forScheme(effective);
             unread = appearance.unreadChannel;
+            selectionColors() = appearance.advancedSelection ? appearance.selection : SelectionColors{};
             ThreadAppearance::instance().apply(appearance.threads);
             const auto palette = appearance.widgetPalette();
             overridden_ = true;
@@ -306,17 +428,12 @@ private:
                 QApplication::setPalette(palette);
         } else if (overridden_) {
             ThreadAppearance::instance().apply({});
+            selectionColors() = {};
             overridden_ = false;
             QApplication::setPalette(QPalette());
         }
-        // A sidebar-only edit does not generate a Qt palette change.
-        if (app_.property(UnreadChannelProperty).value<QColor>() != unread) {
+        if (app_.property(UnreadChannelProperty).value<QColor>() != unread)
             app_.setProperty(UnreadChannelProperty, unread);
-            for (auto* widget : QApplication::allWidgets()) {
-                if (auto* tree = qobject_cast<QTreeView*>(widget))
-                    tree->viewport()->update();
-            }
-        }
         // Sidebar-only changes have no representation in the application
         // palette. Notify observers after resolving OS and server modes too.
         emit applied();
@@ -377,6 +494,27 @@ void followApplicationAppearance(QObject* context, std::function<void()> refresh
     refresh();
 }
 
+void followMenuAppearance(QWidget* popup)
+{
+    followApplicationAppearance(popup, [popup] {
+        const auto& colors = selectionColors();
+        QPalette palette;
+        if (colors.menuBackground.isValid()) {
+            for (auto role : {QPalette::Window, QPalette::Base, QPalette::Button, QPalette::AlternateBase})
+                palette.setColor(role, colors.menuBackground);
+            for (auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText}) {
+                palette.setColor(role, colors.menuNormalText);
+                palette.setColor(QPalette::Disabled, role, colors.menuMuted);
+            }
+            palette.setColor(QPalette::Mid, colors.menuSeparator());
+            palette.setColor(QPalette::PlaceholderText, colors.menuMuted);
+            palette.setColor(QPalette::Highlight, colors.menu);
+            palette.setColor(QPalette::HighlightedText, colors.menuText);
+        }
+        popup->setPalette(palette);
+    });
+}
+
 QColor desktopChatBackground(const QString& scheme, const AppearancePalette& colors)
 {
     return AppearanceScheme::desktopChatUsesBase(scheme, AppearanceCatalog::current())
@@ -426,6 +564,24 @@ DocumentTabBar::DocumentTabBar(Area area, QWidget* parent)
     setProperty(NavigationTabs, area == Area::Navigation);
     setStyle(documentTabs);
 #endif
+}
+
+void DocumentTabBar::drawBaseStrip(QPainter& painter, const QTabBar* tabs, const QRect& strip)
+{
+    QStyleOptionTabBarBase base;
+    base.initFrom(tabs);
+    base.shape = tabs->shape();
+    base.documentMode = tabs->documentMode();
+    base.tabBarRect = strip;
+    // Match QTabBar: styles query the overlap with a tab option.
+    // Zero overlap (Windows 11) paints the full base, not an empty strip.
+    QStyleOptionTab tab;
+    tab.shape = base.shape;
+    const int overlap = tabs->style()->pixelMetric(QStyle::PM_TabBarBaseOverlap, &tab, tabs);
+    base.rect = strip;
+    if (overlap > 0)
+        base.rect.setTop(strip.bottom() + 1 - overlap);
+    tabs->style()->drawPrimitive(QStyle::PE_FrameTabBarBase, &base, &painter, tabs);
 }
 
 QSize DocumentTabBar::tabSizeHint(int index) const

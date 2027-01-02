@@ -12,6 +12,8 @@
 #include "post/attachments/AttachmentSaveFile.h"
 #include "Settings.h"
 #include "ui/BusyIndicator.h"
+#include "ui/FocusColor.h"
+#include "ui/ThemeIconWidgets.h"
 #include "navigation/AppNavigationService.h"
 #include "ui/EmojiRaster.h"
 #include "ui/IconUtils.h"
@@ -48,9 +50,10 @@ constexpr auto dragFormat = "application/x-matterleast-channel-bookmark";
 }
 
 BookmarkBar::BookmarkBar(Account& owner, ChannelHeaderTextLabel& header, QWidget* chat)
-    : QWidget(chat), account_(owner), header_(header), more_(new QToolButton(this)), plus_(new QToolButton(this))
+    : QWidget(chat), account_(owner), header_(header), more_(new ThemeToolButton(this)), plus_(new ThemeToolButton(this))
 {
     setObjectName("channelBookmarkBar");
+    setButtonZone(this, ButtonZone::Header);
     setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     auto* box = new QHBoxLayout(this);
     box->setContentsMargins(4, 0, 4, 0);
@@ -212,7 +215,7 @@ void BookmarkBar::rebuild()
     buttons_.clear();
     for (const auto& value : rows_) {
         const auto row = value.toMap();
-        auto* button = new QToolButton(this);
+        auto* button = new ThemeToolButton(this);
         const auto title = row.value("display_name").toString();
         const auto name = row.value("emoji").toString();
         QString glyph;
@@ -221,8 +224,10 @@ void BookmarkBar::rebuild()
             const auto updateIcon = [button, &registry, name] {
                 if (const auto emoji = registry.lookupByName(name)) {
                     const auto path = EmojiRegistry::presentationImagePath(*emoji);
-                    if (!path.isEmpty())
+                    if (!path.isEmpty()) {
+                        button->setProperty(ThemeIconResourceProperty, QVariant());
                         button->setIcon(QIcon(EmojiRaster::sourcePath(path)));
+                    }
                 }
             };
             connect(&registry, &EmojiRegistry::customEmojiAdded, button, [updateIcon, name](const QString& added) {
@@ -235,9 +240,15 @@ void BookmarkBar::rebuild()
         }
         const auto caption = fontMetrics().elidedText(title, Qt::ElideRight, 180);
         button->setText((glyph.isEmpty() ? QString() : glyph + " ") + QString(caption).replace('&', "&&"));
-        if (glyph.isEmpty() && button->icon().isNull())
-            button->setIcon(row.value("type") == "file" ? style()->standardIcon(QStyle::SP_FileIcon)
-                                                        : IconUtils::symbolicIcon(QStringLiteral(":/icons/link")));
+        if (glyph.isEmpty() && button->icon().isNull()) {
+            if (row.value("type") == "file") {
+                button->setIcon(style()->standardIcon(QStyle::SP_FileIcon));
+            } else {
+                const auto link = QStringLiteral(":/icons/link");
+                button->setProperty(ThemeIconResourceProperty, link);
+                button->setIcon(IconUtils::tintedSymbolicIcon(link, palette().color(QPalette::ButtonText)));
+            }
+        }
         button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         button->setAutoRaise(true);
         button->setAccessibleName(title);

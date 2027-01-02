@@ -1,3 +1,5 @@
+#include "navigation/VimOptions.h"
+#include "ui/FocusColor.h"
 #include "options/ConversationAliases.h"
 #include "ChannelItemDelegate.h"
 #include "SidebarTreeView.h"
@@ -381,6 +383,7 @@ ChannelItemDelegate::ChannelItemDelegate(QObject* parent, const char* compactKey
 {
     if (!view_)
         return;
+    connect(VimOptions::enabled(), &MLOptionObject::changed, view_->viewport(), qOverload<>(&QWidget::update));
     const auto key = QString::fromLatin1(compactKey ? compactKey : SIDEBAR_COMPACT);
     const auto surface = key == QLatin1String(ACTIVITY_COMPACT) ? Aliases::activity : Aliases::channels;
     const auto refresh = [this, surface] {
@@ -680,7 +683,7 @@ void ChannelItemDelegate::paint(QPainter* painter,
 {
     if (index.data(SidebarItem::QueueDividerRole).toBool()) {
         painter->save();
-        painter->setPen(option.palette.color(QPalette::Mid));
+        painter->setPen(selectionColors().sidebarDivider.isValid() ? selectionColors().sidebarDivider : option.palette.color(QPalette::Mid));
         const int y = option.rect.center().y();
         painter->drawLine(option.rect.left() + 10, y, option.rect.right() - 10, y);
         painter->restore();
@@ -716,12 +719,16 @@ void ChannelItemDelegate::paint(QPainter* painter,
     }
     const int rowInset = (category || server) ? 0 : SidebarEdgeInset;
     content.rect.adjust(rowInset, geometry.before, -rowInset, -geometry.after);
+    const bool active = content.state.testFlag(QStyle::State_Selected);
+    const bool conversationSelected = active && isConversationRow(index);
+    const auto& roles = selectionColors();
+    const auto selection = conversationSelected
+        ? (roles.sidebarSelected.isValid() ? roles.sidebarSelected : roles.menu) : QColor();
 #ifdef Q_OS_WIN
     // Native Windows highlight brushes sometimes produce white selected text
     // over a light gray selection. Use contrast-safe pairs while keeping
     // separate light/dark desktop palettes.
-    if (content.state.testFlag(QStyle::State_Selected)
-        && isConversationRow(index)) {
+    if (conversationSelected && !selection.isValid()) {
         const bool dark = content.palette.color(QPalette::Base).lightness() < 128;
         const QColor selectedBackground = dark ? QColor(58, 79, 105)
                                                : QColor(211, 227, 245);
@@ -738,9 +745,10 @@ void ChannelItemDelegate::paint(QPainter* painter,
     painter->save();
     painter->setOpacity(painter->opacity() * (1.0 - collapse));
 
-    const bool selected = content.state.testFlag(QStyle::State_Selected);
+    // Focus rows retain the ordinary text, icons and badge palette.
+    const bool selected = active && !selection.isValid();
     const auto* tree = qobject_cast<SidebarTreeView*>(view_.data());
-    const bool hovered = !selected && content.state.testFlag(QStyle::State_Enabled)
+    const bool hovered = !active && content.state.testFlag(QStyle::State_Enabled)
         && (content.state.testFlag(QStyle::State_MouseOver) || (tree && tree->highlighted(index)));
     // Keep native item styles from adding a second hover background.
     content.state &= ~QStyle::State_MouseOver;
@@ -750,12 +758,19 @@ void ChannelItemDelegate::paint(QPainter* painter,
         tint.setAlphaF(0.18f);
         painter->fillRect(rowBackground, tint);
     }
-    QColor hoverColor = content.palette.color(QPalette::Highlight);
-    hoverColor.setAlphaF(0.12f);
-    if (selected)
+    if (selection.isValid()) {
+        const int inset = VimOptions::enabled()->value().toBool() ? VimOptions::ZoneBorderWidth : 0;
+        paintSidebarSelection(*painter, rowBackground, selection, content.palette.color(QPalette::Highlight), inset);
+    } else if (selected) {
         painter->fillRect(rowBackground, content.palette.brush(QPalette::Highlight));
-    else if (hovered && !category)
-        painter->fillRect(rowBackground, hoverColor);
+    } else if (hovered && !category) {
+        auto fill = roles.sidebarHover.isValid() ? roles.sidebarHover : roles.hoverFill(31);
+        if (!fill.isValid()) {
+            fill = content.palette.color(QPalette::Highlight);
+            fill.setAlphaF(0.12f);
+        }
+        painter->fillRect(rowBackground, fill);
+    }
 
     if (kind == SidebarItem::ThreadBranch || (kind == SidebarItem::Thread && index.parent().isValid())) {
         const bool folded = kind == SidebarItem::ThreadBranch;
@@ -792,8 +807,13 @@ void ChannelItemDelegate::paint(QPainter* painter,
         QStyleOptionViewItem labelOption(content);
         labelOption.rect.adjust(0, 0, -(showAdd ? CategoryActionHitWidth : 0)
                                         - (showMenu ? CategoryActionHitWidth : 0), 0);
-        const auto role = selected ? QPalette::HighlightedText
-            : category && hovered ? QPalette::Highlight : QPalette::Text;
+        auto role = selected ? QPalette::HighlightedText : QPalette::Text;
+        if (category && hovered) {
+            if (roles.sidebarButtons.activeText.isValid())
+                content.palette.setColor(QPalette::Text, roles.sidebarButtons.activeText);
+            else
+                role = QPalette::Highlight;
+        }
         QColor foreground = content.palette.color(role);
         if (index.data(SidebarItem::MutedRole).toBool())
             foreground.setAlphaF(foreground.alphaF() * 0.65);
@@ -906,10 +926,14 @@ void ChannelItemDelegate::paint(QPainter* painter,
     // Match Mattermost's sidebar: read labels use 64% of the theme
     // foreground, and muting multiplies that opacity by 0.4.
     // Keep selected rows and virtual destinations contrast-safe.
-    const qreal rowOpacity = selected ? 1.0
+    const qreal rowOpacity = active ? 1.0
         : (conversation && !unread ? 0.64 : 1.0) * (muted ? 0.4 : 1.0);
 
-    if (conversation && unread && !selected) {
+    if (selection.isValid()) {
+        content.palette.setColor(QPalette::Text, roles.sidebarSelectedText.isValid() ? roles.sidebarSelectedText : roles.menuText);
+    } else if (hovered && !category && roles.sidebarHoverText.isValid()) {
+        content.palette.setColor(QPalette::Text, roles.sidebarHoverText);
+    } else if (conversation && unread && !selected) {
         const QColor unreadColor = qApp->property(UnreadChannelProperty).value<QColor>();
         if (unreadColor.isValid())
             content.palette.setColor(QPalette::Text, unreadColor);
@@ -1043,7 +1067,11 @@ void ChannelItemDelegate::paint(QPainter* painter,
         }
         painter->save();
         painter->setFont(detailFont);
-        painter->setOpacity(painter->opacity() * (selected ? 0.88 : 0.68));
+        if (roles.sidebarMuted.isValid()) {
+            if (!selected && !active) painter->setPen(roles.sidebarMuted);
+        } else {
+            painter->setOpacity(painter->opacity() * (selected ? 0.88 : 0.68));
+        }
         drawConversationPreview(previewLines_, *painter, second, preview,
                                 previewEmojiRegistry ? previewEmojiRegistry(index) : nullptr);
         painter->restore();

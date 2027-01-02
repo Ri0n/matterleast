@@ -76,6 +76,7 @@ public:
     bool completionPopupVisible() const;
 
 protected:
+    QListView* completionList() const;
     void keyPressEvent(QKeyEvent* event) override;
     void keyReleaseEvent(QKeyEvent* event) override;
     void focusOutEvent(QFocusEvent* event) override;

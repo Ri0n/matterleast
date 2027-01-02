@@ -11,6 +11,9 @@
 #include <QTcpServer>
 #include <QSystemTrayIcon>
 #include <QTreeView>
+#include <QStandardItemModel>
+#include <QScopeGuard>
+#include "ui/FocusColor.h"
 
 #include "backend/Account.h"
 #include "backend/AccountManager.h"
@@ -53,6 +56,16 @@ private slots:
         auto* tree = page.findChild<QTreeView*>(
             QStringLiteral("serversWorkspaceTree"));
         QVERIFY(tree);
+        auto* toolbar = tabs->findChild<QWidget*>("serversToolbar");
+        auto* activity = tabs->findChild<QWidget*>("activityFilterToolbar");
+        auto* list = tabs->findChild<QAbstractItemView*>("unreadSidebarList");
+        QVERIFY(toolbar && activity && list);
+        page.show();
+        QTRY_COMPARE(toolbar->height(), activity->height());
+        QCOMPARE(toolbar->width(), tabs->currentWidget()->width());
+        QCOMPARE(tree->geometry().top(), toolbar->geometry().bottom() + 1);
+        QCOMPARE(toolbar->palette().window(), activity->palette().window());
+        QCOMPARE(tree->viewport()->palette().base(), list->viewport()->palette().base());
         QCOMPARE(tree->model(), accounts.workspaceTreeModel());
         QCOMPARE(tree->model()->rowCount(), 0);
 
@@ -84,6 +97,43 @@ private slots:
             QTRY_COMPARE(toolbar->height(), height + 6);
             QTRY_VERIFY(toolbar->rect().contains(add->geometry()));
             QTRY_VERIFY(toolbar->rect().contains(edit->geometry()));
+        }
+    }
+
+    void serverRowColors()
+    {
+        AccountManager accounts;
+        QVERIFY(accounts.load({}));
+        QStandardItemModel model;
+        model.appendRow(new QStandardItem(QStringLiteral("View A")));
+        ServersSidebarPage page(accounts);
+        auto* tree = page.findChild<QTreeView*>("serversWorkspaceTree");
+        QVERIFY(tree);
+        tree->setModel(&model);
+        const auto saved = selectionColors();
+        const auto restore = qScopeGuard([saved] { selectionColors() = saved; });
+        auto& colors = selectionColors();
+        colors.sidebarHover = QColor("#345678");
+        colors.sidebarSelected = QColor("#987654");
+        page.resize(260, 300);
+        page.show();
+        auto* viewport = tree->viewport();
+        QTRY_VERIFY(viewport->isVisible());
+        const auto row = tree->visualRect(model.index(0, 0));
+        const auto pixel = [viewport](int x, int y) {
+            return viewport->grab(QRect(x, y, 1, 1)).toImage().pixelColor(0, 0);
+        };
+        tree->clearSelection();
+        QTest::mouseMove(viewport, row.center());
+        QTRY_COMPARE_WITH_TIMEOUT(pixel(2, row.center().y()), colors.sidebarHover, 500);
+        QTest::mouseClick(viewport, Qt::LeftButton, Qt::NoModifier, row.center());
+        QTRY_COMPARE_WITH_TIMEOUT(pixel(viewport->width() - 5, row.center().y()), colors.sidebarSelected, 500);
+        QCOMPARE(pixel(viewport->width() - 4, row.center().y()), viewport->palette().highlight().color());
+        for (const QColor& base : {QColor("#eeeeee"), QColor("#222222")}) {
+            QPalette surface;
+            surface.setColor(QPalette::Base, base);
+            page.applySidebarPalette({}, surface);
+            QCOMPARE(pixel(3, viewport->height() - 5), base);
         }
     }
 

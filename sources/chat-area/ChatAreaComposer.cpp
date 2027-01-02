@@ -47,6 +47,8 @@
 
 #include "ChatLogWidget.h"
 #include "FormattingToolbarOverlay.h"
+#include "ui/ApplicationAppearance.h"
+#include "ui/FocusColor.h"
 #include "outgoing-post/ComposerPreviewMarkdown.h"
 #include "post/MessageContentWidget.h"
 #include "QuotedReplyController.h"
@@ -92,6 +94,25 @@ void ChatArea::setupComposerUi()
     auto* formattingOverlay = new FormattingToolbarOverlay(
         *this, *ui->outgoingPostCreator, *ui->formattingToolbar,
         *ui->footerLayout);
+    // The formatting panel is reparented when it floats above the footer.
+    for (auto* panel : {ui->composerPanel, formattingOverlay->panel()}) {
+        setButtonZone(panel, ButtonZone::Composer);
+        panel->setAutoFillBackground(true);
+        followApplicationAppearance(panel, [panel] {
+            QPalette surface;
+            const auto& colors = selectionColors();
+            if (colors.composerBackground.isValid()) {
+                // Quote cards and inline excerpts are siblings of the input.
+                // Keep the editor's text selection brushes local to the input.
+                surface.setColor(QPalette::Window, colors.composerBackground);
+                surface.setColor(QPalette::Base, colors.composerBackground);
+                surface.setColor(QPalette::WindowText, colors.composerText);
+                surface.setColor(QPalette::Text, colors.composerText);
+                surface.setColor(QPalette::PlaceholderText, colors.composerPlaceholder);
+            }
+            panel->setPalette(surface);
+        });
+    }
     connect(ui->outgoingPostCreator, &OutgoingPostCreator::composerHiddenByPermission,
             this, [this, formattingOverlay](bool hidden) {
         if (hidden) formattingOverlay->setExpanded(false);
@@ -274,11 +295,6 @@ void ChatArea::setupComposerUi()
                 this, channel.id, isThread ? root_id : QString());
     });
 
-    // Recreate palette-tinted icons before popup even if an inactive chat has
-    // missed the OS theme transition. KTalk keeps its plugin-owned icon.
-    connect(attachMenu, &QMenu::aboutToShow, attachMenu, [attachMenu] {
-        IconUtils::refreshMenuActionIcons(*attachMenu);
-    });
     ui->attachButton->setMenu(attachMenu);
 
     configureActionButton(*ui->sendButton);
@@ -414,9 +430,6 @@ void ChatArea::changeEvent(QEvent* event)
             ui->addEmojiButton->update();
             ui->attachButton->update();
             ui->sendButton->update();
-            if (QMenu* menu = ui->attachButton->menu()) {
-                IconUtils::refreshMenuActionIcons(*menu);
-            }
             refreshHeaderAppearance();
         }
     }

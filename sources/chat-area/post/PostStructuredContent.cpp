@@ -5,6 +5,7 @@
 #include <QEvent>
 #include <QFrame>
 #include <QPainter>
+#include "ui/FocusColor.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -71,7 +72,8 @@ private:
     void paintEvent(QPaintEvent*) override
     {
         QPainter painter(this);
-        const auto divider = palette().color(QPalette::Mid);
+        const auto divider = selectionColors().chatDivider.isValid()
+            ? selectionColors().chatDivider : palette().color(QPalette::Mid);
         painter.fillRect(0, 0, width(), 1, divider);
         painter.fillRect(0, height() - 1, width(), 1, divider);
         painter.fillRect(width() - 1, 0, 1, height(), divider);

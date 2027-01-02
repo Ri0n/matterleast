@@ -73,7 +73,10 @@ protected:
             : palette().color(QPalette::PlaceholderText);
         painter.drawPixmap(0, 0, IconUtils::tintedSymbolicPixmap(QStringLiteral(":/icons/message-balloon"),
             color, QSize(height(), height()), devicePixelRatioF()));
-        painter.setPen(palette().color(QPalette::PlaceholderText));
+        const auto secondary = palette().color(QPalette::PlaceholderText);
+        painter.setPen(selected && documentHeaderRole() != QPalette::Window
+            ? AppearancePalette::receiptColor(secondary, palette().color(documentHeaderRole()))
+            : secondary);
         painter.drawText(height(), parentWidget()->fontMetrics().ascent(), in);
     }
 private:

@@ -10,6 +10,7 @@ class DocumentTabBar : public QTabBar
 public:
     enum class Area { Navigation, Sidebar };
     DocumentTabBar(Area area, QWidget* parent);
+    static void drawBaseStrip(QPainter& painter, const QTabBar* tabs, const QRect& strip);
     QSize sizeHint() const override;
 
 protected:
