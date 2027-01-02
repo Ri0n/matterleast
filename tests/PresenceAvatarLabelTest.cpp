@@ -31,26 +31,26 @@ private slots:
     void sharedBusyAnimationRunsOnlyWhileRequested()
     {
         auto& animation = BusyIndicator::Animation::instance();
-        QVERIFY(!animation.isRunning());
-
-        BusyIndicatorWidget first;
-        BusyIndicatorWidget second;
-
+        QWidget host;
+        BusyIndicatorWidget first(&host), second(&host);
+        host.show();
+        QVERIFY(!first.isVisible() && !second.isVisible());
         first.setAnimating(true);
-        QVERIFY(animation.isRunning());
+        QVERIFY(first.isVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(animation.phase() != 0, 1500);
 
         second.setAnimating(true);
-        QVERIFY(animation.isRunning());
-
-        // QPixmap::cacheKey() is not a portable identity test for
-        // implicit-sharing copies (notably on Qt 5). The externally relevant
-        // contract is one shared animation clock whose lifetime follows demand;
-        // frame-cache reuse is an implementation detail of Animation::frame().
+        const int phase = animation.phase();
         first.setAnimating(false);
-        QVERIFY(animation.isRunning());
+        QVERIFY(!first.isVisible() && second.isVisible());
+        QCOMPARE(animation.phase(), phase);
+        QTRY_VERIFY_WITH_TIMEOUT(animation.phase() != phase, 1500);
 
         second.setAnimating(false);
-        QVERIFY(!animation.isRunning());
+        QVERIFY(!second.isVisible());
+        QCOMPARE(animation.phase(), 0);
+        QTest::qWait(2 * BusyIndicator::AnimationIntervalMs);
+        QCOMPARE(animation.phase(), 0);
     }
 
     void compactProfileBadge()
@@ -120,45 +120,51 @@ private slots:
 
     void clickingReconnectReversesOnlyItsSpinner()
     {
-        PresenceAvatarLabel label;
-        label.setFixedSize(144, 144);
+        using State = PresenceAvatarLabel::ConnectionIndicatorState;
+        PresenceAvatarLabel label, other;
         QPixmap avatar(144, 144);
         avatar.fill(Qt::gray);
-        label.setPixmap(avatar);
-        label.setStatus(QStringLiteral("online"));
-        label.setConnectionIndicatorState(
-            PresenceAvatarLabel::ConnectionIndicatorState::Connecting);
-        label.show();
+        for (auto* view : {&label, &other}) {
+            view->setFixedSize(avatar.size());
+            view->setPixmap(avatar);
+            view->setConnectionIndicatorState(State::Connecting);
+            view->show();
+        }
         QCoreApplication::processEvents();
-
         QSignalSpy reconnectSpy(&label, &PresenceAvatarLabel::reconnectRequested);
-        QVERIFY(!label.isConnectionAnimationReversed());
-        const QImage initial = renderLabel(label);
+        const auto& clock = BusyIndicator::Animation::instance();
+        const auto phase = [start = clock.phase()](int step) {
+            return (start + step) % BusyIndicator::AnimationSteps;
+        };
 
-        // The large badge makes a single 30-degree phase visually distinct.
-        const QPoint badgeCenter(125, 125);
-        QTest::mouseClick(&label, Qt::LeftButton, Qt::NoModifier, badgeCenter);
+        // Capture normal frames at known phases instead of guessing the timer delay.
+        const QImage initial = renderLabel(other);
+        QCOMPARE(renderLabel(label), initial);
+        QTRY_COMPARE_WITH_TIMEOUT(clock.phase(), phase(1), 2500);
+        const QImage next = renderLabel(other);
+        QVERIFY(next != initial);
+        QTRY_COMPARE_WITH_TIMEOUT(clock.phase(), phase(2), 2500);
+        const QImage forward = renderLabel(other);
+        const auto retry = [&] {
+            QTest::mouseClick(&label, Qt::LeftButton, Qt::NoModifier, QPoint(125, 125), 0);
+        };
+        retry();
         QCOMPARE(reconnectSpy.count(), 1);
-        QVERIFY(label.isConnectionAnimationReversed());
-        QVERIFY(renderLabel(label) != initial);
+        QCOMPARE(renderLabel(label), next);
+        QCOMPARE(renderLabel(other), forward);
 
-        // A repeated manual reconnect reverses the direction again.
-        QTest::mouseClick(&label, Qt::LeftButton, Qt::NoModifier, badgeCenter);
+        label.setConnectionIndicatorState(State::WaitingForReconnect);
+        QTRY_COMPARE_WITH_TIMEOUT(clock.phase(), phase(3), 2500);
+        QCOMPARE(renderLabel(label), initial);
+        QVERIFY(renderLabel(other) != initial);
+        retry();
         QCOMPARE(reconnectSpy.count(), 2);
-        QVERIFY(!label.isConnectionAnimationReversed());
+        QCOMPARE(renderLabel(label), next);
 
-        QTest::mouseClick(&label, Qt::LeftButton, Qt::NoModifier, badgeCenter);
-        QVERIFY(label.isConnectionAnimationReversed());
-        label.setConnectionIndicatorState(
-            PresenceAvatarLabel::ConnectionIndicatorState::WaitingForReconnect);
-        QVERIFY(label.isConnectionAnimationReversed());
-
-        label.setConnectionIndicatorState(
-            PresenceAvatarLabel::ConnectionIndicatorState::None);
-        QVERIFY(!label.isConnectionAnimationReversed());
-        label.setConnectionIndicatorState(
-            PresenceAvatarLabel::ConnectionIndicatorState::Connecting);
-        QVERIFY(!label.isConnectionAnimationReversed());
+        retry();
+        label.setConnectionIndicatorState(State::None);
+        label.setConnectionIndicatorState(State::Connecting);
+        QCOMPARE(renderLabel(label), renderLabel(other));
     }
 
     void reconnectRequestComesFromConnectionBadge()
