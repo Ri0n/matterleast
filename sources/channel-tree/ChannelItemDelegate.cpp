@@ -40,6 +40,7 @@
 #include "ui/EmojiRaster.h"
 #include "ui/EmojiFont.h"
 #include "ui/AvatarUtils.h"
+#include "graphics/SymbolicPixmap.h"
 #include "ui/IconUtils.h"
 
 namespace Mattermost {
@@ -83,16 +84,7 @@ void drawSymbol(QPainter& painter, const QRect& glyph, const QIcon& icon, const 
         painter.drawPixmap(glyph.topLeft(), mask);
         return;
     }
-    mask = QPixmap(glyph.size() * scale);
-    mask.setDevicePixelRatio(scale);
-    mask.fill(Qt::transparent);
-    {
-        QPainter layer(&mask);
-        const QRect bounds(QPoint(), glyph.size());
-        icon.paint(&layer, bounds);
-        layer.setCompositionMode(QPainter::CompositionMode_SourceIn);
-        layer.fillRect(bounds, ink);
-    }
+    mask = tintedIconPixmap(icon, ink, glyph.size(), scale);
     QPixmapCache::insert(key, mask);
     painter.drawPixmap(glyph.topLeft(), mask);
 }

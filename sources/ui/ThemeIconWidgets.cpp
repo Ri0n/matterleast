@@ -30,7 +30,7 @@
 #include "BusyIndicator.h"
 #include "FlowLayout.h"
 #include "IconUtils.h"
-#include "SvgRasterCache.h"
+#include "graphics/SymbolicPixmap.h"
 
 namespace Mattermost {
 namespace {
@@ -200,23 +200,6 @@ void syncFormattingToolbarButtonGeometry(QWidget* toolbar)
         toolbar->layout()->invalidate();
         toolbar->updateGeometry();
     }
-}
-
-void tintPixmap(QPixmap& pixmap, const QColor& color)
-{
-    if (pixmap.isNull()) {
-        return;
-    }
-
-    const qreal dpr = std::max<qreal>(1.0, pixmap.devicePixelRatioF());
-    QPainter painter(&pixmap);
-    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-    painter.fillRect(
-        QRectF(0.0,
-               0.0,
-               pixmap.width() / dpr,
-               pixmap.height() / dpr),
-        color);
 }
 
 } // namespace
@@ -438,24 +421,9 @@ void ThemeIconButton::paintEvent(QPaintEvent* event)
             || _renderedGlyphKey != glyphKey
             || _renderedSize != targetSize
             || _renderedDprMilli != currentDprMilli) {
-            if (!suppliedIcon.isNull()) {
-                const QSize deviceSize = targetSize * currentDpr;
-                _renderedPixmap = suppliedIcon.pixmap(deviceSize);
-                if (!_renderedPixmap.isNull()) {
-                    if (_renderedPixmap.size() != deviceSize)
-                        _renderedPixmap = _renderedPixmap.scaled(
-                            deviceSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-                    _renderedPixmap.setDevicePixelRatio(currentDpr);
-                    tintPixmap(_renderedPixmap, color);
-                }
-            } else if (toolbarAction || isFormattingToolbarIcon(objectName())) {
-                _renderedPixmap = SvgRasterCache::instance().raster(
-                    resource, targetSize, currentDpr);
-                tintPixmap(_renderedPixmap, color);
-            } else {
-                _renderedPixmap =
-                    IconUtils::tintedSymbolicIcon(resource, color).pixmap(targetSize);
-            }
+            _renderedPixmap = suppliedIcon.isNull()
+                ? IconUtils::tintedSymbolicPixmap(resource, color, targetSize, currentDpr)
+                : tintedIconPixmap(suppliedIcon, color, targetSize, currentDpr);
             _renderedTint = desiredTint;
             _renderedGlyphKey = glyphKey;
             _renderedSize = targetSize;

@@ -111,6 +111,14 @@ Changing saved state changes the SVG resource. The button paints it with
 the current palette. Compact file actions keep their platform icons, and
 media controls retain a translucent surface beneath the interaction tint.
 
+## Symbolic icons
+
+The widget or preview selects the foreground from its own palette and state.
+Use `IconUtils::tintedSymbolicPixmap` for SVG resources and `tintedIconPixmap`
+for supplied icons at a known logical size and device scale. Both color a copy
+of the alpha mask. For controls that need a QIcon, the same engine renders
+either source on demand. Keep the SVG cache independent of foreground colors.
+
 ## Desktop backgrounds
 
 Channel and thread headers and the selected navigation tab use **Header**.

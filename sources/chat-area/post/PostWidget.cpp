@@ -131,7 +131,6 @@
 #include "ui/TextLinkButton.h"
 #include "ui/ThemeIconWidgets.h"
 #include "application/ThreadFollowModel.h"
-#include "ui/SvgRasterCache.h"
 #include "ui/EmojiFont.h"
 #include "ui/UserStatusEmoji.h"
 #include "ui/HoverEmoji.h"
@@ -1717,14 +1716,9 @@ void PostWidget::updateEditedIndicator()
                                            editedIndicator_, 0, Qt::AlignVCenter);
     }
     const int size = qMax(10, QFontMetrics(ui->time->font()).height());
-    auto pixmap = SvgRasterCache::instance().raster(QStringLiteral(":/icons/edit"),
-                                                   QSize(size, size), devicePixelRatioF());
-    if (!pixmap.isNull()) {
-        QPainter painter(&pixmap);
-        painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-        painter.fillRect(QRectF(0, 0, size, size), ui->time->palette().color(QPalette::WindowText));
-    }
-    editedIndicator_->setPixmap(pixmap);
+    editedIndicator_->setPixmap(IconUtils::tintedSymbolicPixmap(
+        QStringLiteral(":/icons/edit"), ui->time->palette().color(QPalette::WindowText),
+        QSize(size, size), devicePixelRatioF()));
     editedIndicator_->setFixedSize(size, size);
     editedIndicator_->setToolTip(tr("Edited: %1").arg(
         PostTimestampPresentation::fullTimestamp(static_cast<qint64>(post.edit_at))));
@@ -1923,15 +1917,9 @@ void PostWidget::updateReceiptIndicator()
     const int extent = bubbleTheme_ ? markHeight : qBound(7, markHeight, 9);
     const int slotWidth = bubbleTheme_ ? readWidth : qRound(extent * 1.62);
     const int markWidth = state == 2 ? slotWidth : qRound(extent * 1.17);
-    auto pixmap = SvgRasterCache::instance().raster(
+    receiptIndicator_->setPixmap(IconUtils::tintedSymbolicPixmap(
         state == 2 ? QStringLiteral(":/icons/receipt-read") : QStringLiteral(":/icons/receipt-sent"),
-        QSize(markWidth, extent), devicePixelRatioF());
-    if (!pixmap.isNull()) {
-        QPainter painter(&pixmap);
-        painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-        painter.fillRect(QRectF(0, 0, markWidth, extent), colors.color(QPalette::WindowText));
-    }
-    receiptIndicator_->setPixmap(pixmap);
+        colors.color(QPalette::WindowText), QSize(markWidth, extent), devicePixelRatioF()));
     receiptIndicator_->setFixedSize(slotWidth, extent);
     // Continuation visibility is owned by the clock/receipt switch below.
     if (bubbleTheme_ || !authorRunContinuation_)
