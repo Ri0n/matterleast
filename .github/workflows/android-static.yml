@@ -13,6 +13,7 @@ on:
       - 'sources/mobile/CMakeLists.txt'
 permissions:
   contents: read
+  packages: read
 concurrency:
   group: android-static-${{ github.ref }}
   cancel-in-progress: true
@@ -25,15 +26,16 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: Ri0n/ci-toolkit/actions/setup-android-static@176914049d2d236a8ca645f6f2db9ddc18f13de9
-        id: kit
-      - run: tar -C "$RUNNER_TEMP/sdk" -czf android-static-sdk.tar.gz .
-      - uses: actions/upload-artifact@v4
+      - uses: docker/login-action@v3
         with:
-          name: android-static-sdk
-          path: android-static-sdk.tar.gz
-          retention-days: 7
-          if-no-files-found: error
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # Static ARM64 SDK tested and published by Ri0n/ci-toolkit run 53296646068.
+      - uses: Ri0n/ci-toolkit/actions/setup-android-static@77a1f692c1c3ca350bea96257222cda5182d3e5e
+        id: kit
+        with:
+          image-ref: ghcr.io/ri0n/ci-toolkit-android-static@sha256:c0fa9f6dda5dfb9cd55b346dff6e1712d9d90df2f3996843fdcf1cbc16825fb2
       - uses: actions/cache/restore@v4
         id: objects
         with:
@@ -50,7 +52,7 @@ jobs:
           ccache --set-config=max_size=1G
           ccache --set-config=compiler_check=content
           # QtQuick.Dialogs imports generic Controls. Limit its optional styles
-          # only in this build's scanner metadata, after archiving the shared kit.
+          # only in this build's local copy of the shared kit.
           sed -i '/^optional import QtQuick\.Controls\.Material auto$/d' "$sdk/qml/QtQuick/Controls/qmldir"
           sed -i '\|qml/+Material/|d' "$sdk/qml/QtQuick/Dialogs/quickimpl/qmldir"
           "$sdk/bin/qt-cmake" -S . -B static-build -G Ninja \
