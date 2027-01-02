@@ -269,6 +269,10 @@ public:
             icon = QIcon(recentMentionsPixmap(color));
         else if (name == QLatin1String("saved"))
             icon = QIcon(QStringLiteral(":/sidebar-icons/bookmark.svg"));
+        else if (name == QLatin1String("file"))
+            icon = QIcon(QStringLiteral(":/sidebar-icons/menu-file.svg"));
+        else if (name == QLatin1String("link"))
+            icon = QIcon(QStringLiteral(":/sidebar-icons/link.svg"));
         else if (name == QLatin1String("drafts"))
             icon = QIcon(QStringLiteral(":/sidebar-icons/edit.svg"));
         else if (name == QLatin1String("search"))

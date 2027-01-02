@@ -398,3 +398,10 @@ an explicit team keeps the user-style fallback. Group membership stays with the
 session-scoped MentionGroupService. There is no directory lookup for each row.
 MentionAutocompleteTest covers team precedence, invalid and foreign contexts
 and switching an active query between teams. CI and device verification pending.
+
+### Channel bookmark bar
+
+The horizontal bar keeps one continuous background through the fixed add
+action. A chosen emoji takes precedence over the theme-tinted document
+icon for file-backed Markdown pages or the link icon for URL bookmarks.
+Press feedback changes opacity without changing the bar surface.
