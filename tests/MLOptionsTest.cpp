@@ -270,20 +270,24 @@ private slots:
     void desktopAppearanceModeSelectsOnlyItsMappedPalette()
     {
         using namespace AppearanceScheme;
+        const QString system = QStringLiteral("default");
+        const QString missing = QStringLiteral("missing");
         const QString light = QStringLiteral("lavender");
         const QString dark = QStringLiteral("twilight");
-        QCOMPARE(desktopEffectiveScheme(QStringLiteral("default"), light, dark, false), light);
-        QCOMPARE(desktopEffectiveScheme(QStringLiteral("default"), light, dark, true), dark);
+        QCOMPARE(desktopEffectiveScheme(system, light, dark, false), light);
+        QCOMPARE(desktopEffectiveScheme(system, light, dark, true), dark);
         QCOMPARE(desktopEffectiveScheme(QStringLiteral("light"), light, dark, true), light);
         QCOMPARE(desktopEffectiveScheme(QStringLiteral("dark"), light, dark, false), dark);
-        QCOMPARE(desktopEffectiveScheme(QStringLiteral("dark"), light, QStringLiteral("default"), false),
-                 QStringLiteral("dark"));
+        QCOMPARE(desktopEffectiveScheme(QStringLiteral("dark"), light, system, false), QStringLiteral("dark"));
         QCOMPARE(desktopEffectiveScheme(QStringLiteral("light"), dark, light, false), QStringLiteral("light"));
         for (const bool nativeDark : {false, true}) {
-            QCOMPARE(desktopEffectiveScheme(QStringLiteral("default"), {}, {}, nativeDark), QStringLiteral("default"));
+            QCOMPARE(desktopEffectiveScheme(system, {}, {}, nativeDark), system);
+            QCOMPARE(desktopEffectiveScheme(system, system, system, nativeDark), system);
+            QCOMPARE(desktopEffectiveScheme(system, dark, light, nativeDark), system);
+            QCOMPARE(desktopEffectiveScheme(system, missing, missing, nativeDark), system);
             QCOMPARE(desktopEffectiveScheme(QStringLiteral("light"), {}, {}, nativeDark), QStringLiteral("light"));
             QCOMPARE(desktopEffectiveScheme(QStringLiteral("dark"), {}, {}, nativeDark), QStringLiteral("dark"));
-            QCOMPARE(desktopEffectiveScheme(QStringLiteral("dark"), light, QStringLiteral("missing"), nativeDark), QStringLiteral("dark"));
+            QCOMPARE(desktopEffectiveScheme(QStringLiteral("dark"), light, missing, nativeDark), QStringLiteral("dark"));
         }
     }
 

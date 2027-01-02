@@ -80,14 +80,4 @@ inline QString desktopEffectiveScheme(const QString& mode, const QString& light,
         : (darkMode ? QStringLiteral("builtin-dark") : QStringLiteral("builtin-light"));
 }
 
-// The requested mode stays unchanged when the OS appearance changes.
-// A missing/invalid mapping means the unmodified native system palette.
-inline QString effectiveScheme(const QString& requested, const QString& light,
-                               const QString& dark, bool systemDark)
-{
-    if (isManualScheme(requested))
-        return requested;
-    return desktopEffectiveScheme(QStringLiteral("default"), light, dark, systemDark);
-}
-
 } // namespace Mattermost::AppearanceScheme
