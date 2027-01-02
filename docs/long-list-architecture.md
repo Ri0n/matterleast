@@ -5,9 +5,9 @@ Mattermost-Qt. The first consumer is the chat log, but `LongListWidget` itself i
 message-aware.
 
 The six shared files listed in [AGENTS.md](../AGENTS.md#shared-long-list-sources) also ship in Psi.
-MatterLeast uses uniform estimates and the existing half-row wheel step (at least 24 pixels).
-Psi can supply cached heights for unmeasured rows and uses the chat font's line spacing per
-wheel line. Both modes honor Qt wheel settings and page limits. Native pixel gestures remain
+MatterLeast uses uniform estimates. Psi can supply cached heights for unmeasured rows.
+All lists use the current list font's line spacing per wheel line, independently of row height.
+Qt handles wheel line counts, fractional notches and page limits. Native pixel gestures remain
 one-to-one. A tail append requests estimates only for new slots. A structural insert can
 change the mapping of existing estimates, but preserves measured heights.
 

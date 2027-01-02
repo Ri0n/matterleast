@@ -320,10 +320,40 @@ private slots:
         QCOMPARE(list.contentHeight(), before);
     }
 
+    void wheelLineTracksLiveFontInsteadOfRowHeight()
+    {
+        const int lines = QApplication::wheelScrollLines();
+        const auto restore = qScopeGuard([lines] { QApplication::setWheelScrollLines(lines); });
+        QApplication::setWheelScrollLines(3);
+        TestLongListWidget list;
+        list.resize(420, 360);
+        list.setFactoryHeight(0, 3000);
+        list.setItemCount(1);
+        list.setRangeAvailable(0, 0);
+        list.show();
+        list.scrollToIndex(0, Mattermost::LongListWidget::Alignment::Top);
+        settleEvents();
+        auto* bar = list.verticalScrollBar();
+        QVERIFY(bar->maximum() > 2000);
+        for (int estimate : {60, 600}) {
+            list.setDefaultItemHeight(estimate);
+            for (int pixels : {14, 26}) {
+                QFont font = list.font();
+                font.setPixelSize(pixels);
+                list.setFont(font);
+                const int before = bar->value();
+                QWheelEvent pulse(QPointF(5, 5), QPointF(5, 5), QPoint(), QPoint(0, -120),
+                                  Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+                QApplication::sendEvent(list.viewport(), &pulse);
+                QCOMPARE(bar->value() - before, 3 * list.fontMetrics().lineSpacing());
+            }
+        }
+    }
+
     void wheelNotchNormalizesMouseAndTouchpad()
     {
         struct AcceleratedList : TestLongListWidget {
-            WheelStep wheelStep() const override { return WheelStep::HalfRow; }
+            bool animateWheelSteps() const override { return true; }
         } list;
         list.setSmoothScrollingEnabled(false);
         QFont font = list.font();
@@ -341,7 +371,7 @@ private slots:
         const int originalLines = QApplication::wheelScrollLines();
         const auto restore = qScopeGuard([originalLines] { QApplication::setWheelScrollLines(originalLines); });
         QApplication::setWheelScrollLines(5);
-        const int expected = 5 * std::max(24, list.defaultItemHeight() / 2);
+        const int expected = 5 * list.fontMetrics().lineSpacing();
         QVERIFY(expected > 0);
         const auto wheel = [&list](QPoint pixelDelta, QPoint angleDelta, Qt::ScrollPhase phase) {
             QWheelEvent event(QPointF(5, 5), QPointF(list.viewport()->mapToGlobal(QPoint(5, 5))),
@@ -397,7 +427,7 @@ private slots:
     void acceleratedWheelAccumulatesAndStopsOnNavigation()
     {
         struct AcceleratedList : TestLongListWidget {
-            WheelStep wheelStep() const override { return WheelStep::HalfRow; }
+            bool animateWheelSteps() const override { return true; }
         } list;
         list.resize(460, 320);
         list.setDefaultItemHeight(80);
@@ -408,7 +438,8 @@ private slots:
         settleEvents();
         auto* bar = list.verticalScrollBar();
         const int bottom = bar->value();
-        QVERIFY(bottom > 240);
+        const int notch = list.fontMetrics().lineSpacing() * QApplication::wheelScrollLines();
+        QVERIFY(bottom > 2 * notch);
         const auto up = [&] {
             QWheelEvent pulse(QPointF(10, 10), QPointF(10, 10), QPoint(), QPoint(0, 120),
                               Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
@@ -417,7 +448,7 @@ private slots:
         up();
         up();
         QCOMPARE(bar->value(), bottom);
-        QTRY_COMPARE(bar->value(), bottom - 240);
+        QTRY_COMPARE(bar->value(), bottom - 2 * notch);
 
         // High-rate wheel events must leave animation frames time to run.
         // Observe movement before stopping the input, not just the final offset.
@@ -504,7 +535,7 @@ private slots:
     void pageKeysShareWheelMomentum()
     {
         struct AcceleratedList : TestLongListWidget {
-            WheelStep wheelStep() const override { return WheelStep::HalfRow; }
+            bool animateWheelSteps() const override { return true; }
         } list;
         list.resize(460, 320);
         list.setDefaultItemHeight(80);
@@ -533,7 +564,7 @@ private slots:
                           Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
         QApplication::sendEvent(list.viewport(), &wheel);
         QCOMPARE(bar->value(), bottom - page);
-        QTRY_COMPARE(bar->value(), bottom - 3 * page - 120);
+        QTRY_COMPARE(bar->value(), bottom - 3 * page - list.fontMetrics().lineSpacing() * QApplication::wheelScrollLines());
 
         // Reverse while an upward page is still in flight.
         press(Qt::Key_PageUp);
