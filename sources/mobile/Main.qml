@@ -3287,6 +3287,7 @@ ApplicationWindow {
                 spacing: 0
                 visible: window.controller.bookmarks.rows.length > 0 && !window.controller.rootId.length
                 ListView {
+                    objectName: "channelBookmarkList"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
@@ -3296,11 +3297,25 @@ ApplicationWindow {
                     delegate: ToolButton {
                         required property var modelData
                         height: 44
-                        width: Math.min(implicitWidth, 200)
+                        width: Math.min(implicitWidth, 200, ListView.view.width)
                         id: bookmarkButton
+                        objectName: "channelBookmarkButton"
+                        horizontalPadding: 10
+                        background: Rectangle { color: "transparent" }
+                        opacity: down ? 0.6 : 1
                         Accessible.name: modelData.display_name
                         contentItem: RowLayout {
                             spacing: 6
+                            Image {
+                                objectName: "channelBookmarkIcon"
+                                visible: !bookmarkButton.modelData.emoji
+                                Layout.preferredWidth: 18
+                                Layout.preferredHeight: 18
+                                sourceSize: Qt.size(54, 54)
+                                source: visible ? "image://sidebar-icons/"
+                                    + (bookmarkButton.modelData.type === "file" ? "file" : "link")
+                                    + "/" + String(MobileTheme.primaryText).substring(1) : ""
+                            }
                             EmojiGlyph {
                                 visible: !!bookmarkButton.modelData.emoji
                                 Layout.preferredWidth: 18
@@ -3314,6 +3329,7 @@ ApplicationWindow {
                                 textFormat: Text.PlainText
                                 color: MobileTheme.primaryText
                                 elide: Text.ElideRight
+                                Layout.minimumWidth: 0
                                 Layout.fillWidth: true
                             }
                         }
@@ -3324,7 +3340,13 @@ ApplicationWindow {
                 ToolButton {
                     Layout.preferredWidth: 44
                     Layout.fillHeight: true
-                    text: "+"
+                    objectName: "channelBookmarkAdd"
+                    background: Rectangle { color: "transparent" }
+                    opacity: down ? 0.6 : 1
+                    icon.source: "qrc:/sidebar-icons/add.svg"
+                    icon.color: enabled ? MobileTheme.primaryText : MobileTheme.secondaryText
+                    icon.width: 20
+                    icon.height: 20
                     Accessible.name: qsTr("Add bookmark…")
                     enabled: !window.controller.bookmarks.busy && window.controller.bookmarks.rows.length < 50
                     onClicked: bookmarkDialog.edit({})

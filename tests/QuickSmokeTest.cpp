@@ -103,7 +103,7 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
     auto* sidebarIcons = static_cast<QQuickImageProvider*>(engine.imageProvider(QStringLiteral("sidebar-icons")));
     // Verify the resource aliases and shared glyphs before exercising QML.
     for (const auto* name : {"group", "private", "member", "thread",
-                             "mentions", "saved", "drafts", "favorite", "search"}) {
+                             "mentions", "saved", "drafts", "favorite", "search", "file", "link"}) {
         if (sidebarIcons->requestPixmap(QString::fromLatin1(name) + QStringLiteral("/b7ced9"),
                                          nullptr, QSize(72, 72)).isNull())
             return 1;
@@ -3391,7 +3391,7 @@ ListModel {
             };
             controller.openChannel(QStringLiteral("smoke-one"));
             auto* chatPage = loader->property("item").value<QObject*>();
-            const auto flatComposerAction = [chatPage](const char* name, const char* glyph) {
+            const auto flatChatAction = [chatPage](const char* name, const char* glyph) {
                 auto* button = chatPage ? chatPage->findChild<QQuickItem*>(QString::fromLatin1(name)) : nullptr;
                 if (!button)
                     return false;
@@ -3403,9 +3403,9 @@ ListModel {
             auto* formattingToolbar = chatPage ? chatPage->findChild<QQuickItem*>(QStringLiteral("composerFormattingToolbar")) : nullptr;
             if (!formattingToolbar || formattingToolbar->isVisible()
                 || chatPage->findChild<QQuickItem*>(QStringLiteral("composerFormattingButton"))
-                || !flatComposerAction("composerAttachButton", "paperclip.svg")
-                || !flatComposerAction("composerEmojiButton", "emoji.svg")
-                || !flatComposerAction("composerSendButton", "voice-microphone.svg")) {
+                || !flatChatAction("composerAttachButton", "paperclip.svg")
+                || !flatChatAction("composerEmojiButton", "emoji.svg")
+                || !flatChatAction("composerSendButton", "voice-microphone.svg")) {
                 qWarning("Composer smoke: unexpected formatting toolbar or flat shared icons missing");
                 app.exit(1);
                 return;
@@ -3433,10 +3433,24 @@ ListModel {
                 return;
             }
             const auto heightWithoutBookmarks = timelineViewport->height();
+            auto* bookmarks = findVisual(bookmarkBar, QStringLiteral("channelBookmarkList"));
+            if (!bookmarks || !flatChatAction("channelBookmarkAdd", "add.svg")) {
+                qWarning("Bookmark smoke: missing list or flat add action");
+                app.exit(1);
+                return;
+            }
             bookmarkBar->setVisible(true);
+            bookmarks->setProperty("model", QVariantList{QVariantMap{
+                {"id", "note"}, {"type", "file"}, {"display_name", "Note A"}}});
             const bool oneRow = waitFor([&] {
-                return bookmarkBar->height() == 44 && qAbs(timelineViewport->height() + 44 - heightWithoutBookmarks) <= 1;
+                auto* button = findVisual(bookmarks, QStringLiteral("channelBookmarkButton"));
+                auto* icon = findVisual(bookmarks, QStringLiteral("channelBookmarkIcon"));
+                return bookmarkBar->height() == 44 && qAbs(timelineViewport->height() + 44 - heightWithoutBookmarks) <= 1
+                    && button && icon && icon->isVisible() && icon->width() > 0
+                    && icon->property("source").toUrl().path().startsWith(QStringLiteral("/file/"))
+                    && QQmlProperty::read(button, QStringLiteral("background.color")).value<QColor>() == QColor(Qt::transparent);
             });
+            bookmarks->setProperty("model", QVariantList{});
             bookmarkBar->setVisible(false);
             if (!oneRow || !waitFor([&] { return qAbs(timelineViewport->height() - heightWithoutBookmarks) <= 1; })) {
                 qWarning("Bookmark smoke: bar must consume exactly one row of chat history");
