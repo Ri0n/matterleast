@@ -100,9 +100,6 @@ public:
     void restoreLogin(const BackendLoginData& credentials,
                       std::function<void(const QString&)> callback);
 
-    // Cancel an unfinished startup login without affecting stored credentials.
-    void cancelPendingLogin();
-
     // Stop old-session realtime and HTTP work while UI objects are still
     // alive; the owner then destroys them before logout() resets Storage.
     void prepareForLogout();

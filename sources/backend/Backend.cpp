@@ -703,19 +703,6 @@ void Backend::loginAttempt(const BackendLoginData& credentials,
 	}));
 }
 
-void Backend::cancelPendingLogin()
-{
-    if (isLoggedIn) return;
-    stopWebSocketRetry();
-    notifySessionEnding();
-    // Invalidate the HTTP generation before aborting replies so a late
-    // /users/me response cannot initialize a session after cancellation.
-    HTTPConnector::resetSessionTransports(&_networkSession);
-    _networkSession.clearToken();
-    _lastLoginFailureTransient = false;
-    CustomEmojiService::instance(*this).setRegistry(nullptr);
-}
-
 WebSocketConnector::ConnectionState Backend::webSocketConnectionState() const
 {
     return webSocketConnector.connectionState();

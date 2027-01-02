@@ -968,6 +968,7 @@ private slots:
         QVERIFY(replacement.listen(QHostAddress::LocalHost));
         AccountManager manager;
         auto* account = manager.createAccount();
+        int canceledCallbacks = 0;
         int callbacks = 0;
         bool authenticated = false;
         const auto done = [&](bool ok, const QString&) { ++callbacks; authenticated = ok; };
@@ -975,9 +976,11 @@ private slots:
         credentials.domain = QStringLiteral("http://127.0.0.1:%1/").arg(stalled.serverPort());
         credentials.username = QStringLiteral("old-user");
         credentials.token = QStringLiteral("old-token");
-        account->login(credentials, {}, done);
+        account->login(credentials, {}, [&](bool, const QString&) { ++canceledCallbacks; });
         QTRY_COMPARE(stalled.identityRequests, 1);
         account->cancelLogin();
+        QCOMPARE(account->state(), AccountConnectionState::AuthenticationRequired);
+        QCOMPARE(canceledCallbacks, 0);
         QVERIFY(!account->loginInProgress());
         QVERIFY(!account->backend());
 
@@ -990,51 +993,11 @@ private slots:
         QCOMPARE(replacement.identityRequests, 1);
         QCOMPARE(account->record()->loginName, credentials.username);
         QCOMPARE(account->record()->name, QStringLiteral("127.0.0.1 — test-user"));
-        QVERIFY(account->backend()->loggedIn());
-    }
-
-    void canCancelInFlightSavedSessionAndConnectToAnotherServer()
-    {
-        LoginHttpServer stalled;
-        LoginHttpServer replacement;
-        stalled.holdResponses = true;
-        replacement.offline = false;
-        QVERIFY(stalled.listen(QHostAddress::LocalHost));
-        QVERIFY(replacement.listen(QHostAddress::LocalHost));
-
-        Backend backend;
-        BackendLoginData oldLogin;
-        oldLogin.domain = QStringLiteral("http://127.0.0.1:%1/")
-            .arg(stalled.serverPort());
-        oldLogin.username = QStringLiteral("old-user");
-        oldLogin.token = QStringLiteral("old-session-token");
-
-        bool canceledCallbackInvoked = false;
-        backend.login(oldLogin, [&](const QString&) {
-            canceledCallbackInvoked = true;
-        });
-        QTRY_COMPARE(stalled.identityRequests, 1);
-        backend.cancelPendingLogin();
-        QVERIFY(!backend.loggedIn());
-
-        BackendLoginData newLogin;
-        newLogin.domain = QStringLiteral("http://127.0.0.1:%1/")
-            .arg(replacement.serverPort());
-        newLogin.username = QStringLiteral("new-user");
-        newLogin.token = QStringLiteral("new-session-token");
-        bool completed = false;
-        QString resultToken;
-        backend.login(newLogin, [&](const QString& token) {
-            resultToken = token;
-            completed = true;
-        });
-        QTRY_VERIFY(completed);
-        QCOMPARE(resultToken, newLogin.token);
-        QCOMPARE(replacement.identityRequests, 1);
-        QVERIFY(!canceledCallbackInvoked);
-        QVERIFY(backend.getStorage().loginUser);
-        QCOMPARE(backend.getStorage().loginUser->id,
-                 QStringLiteral("user-id"));
+        QCOMPARE(canceledCallbacks, 0);
+        QVERIFY(account->backend() && account->backend()->loggedIn());
+        QCOMPARE(account->backend()->networkSession().token(), credentials.token);
+        QVERIFY(account->backend()->getStorage().loginUser);
+        QCOMPARE(account->backend()->getStorage().loginUser->id, QStringLiteral("user-id"));
     }
 
     void doesNotEnterMainWindowWithEmptyProfileAndRecoversOnRetry()
